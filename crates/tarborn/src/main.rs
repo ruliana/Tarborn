@@ -518,6 +518,7 @@ fn draw(
     look: Res<Look>,
     tuning: Res<VisualTuning>,
     flow: Res<screens::RunFlow>,
+    bars: Res<visuals::HealthBars>,
     mut gizmos: Gizmos,
 ) {
     let (camera, projection) = camera.into_inner();
@@ -588,6 +589,8 @@ fn draw(
                 ink,
                 *look,
                 game.room == Room::Dark,
+                bars.shown(&tuning),
+                &tuning.baton,
             );
             // A tar ring on an enemy that is held or flying after a throw.
             if lines && (enemy.held || enemy.thrown) {
@@ -716,6 +719,8 @@ fn draw_enemy(
     ink: Ink,
     look: Look,
     dark: bool,
+    health_bar: bool,
+    baton: &visuals::baton::BatonLook,
 ) {
     let r = enemy.radius * PIXELS_PER_METER;
     let facing = Vec2::X * enemy.facing;
@@ -820,19 +825,16 @@ fn draw_enemy(
         gizmos.circle_2d(at + facing * r * 0.45 + Vec2::Y * r * 0.3, 2.5, color);
     }
 
-    // Guard shield and swing.
+    // Guard baton (the filled looks draw it as a mesh) and swing.
     if enemy.kind == EnemyKind::Guard {
-        let shield_up = matches!(
-            enemy.state,
-            State::Defending | State::Attacking(AttackPhase::Windup)
-        );
-        if shield_up {
-            let x = at + facing * (r * 0.8 + 6.0);
-            gizmos.line_2d(
-                x - Vec2::Y * r,
-                x + Vec2::Y * r,
-                ink.apply(Color::srgb(0.4, 0.95, 1.0)),
-            );
+        if lines {
+            let (grip, dir) = baton.target(enemy).place(r, enemy.facing);
+            let c = if enemy.baton_raised() {
+                Color::srgb(0.4, 0.95, 1.0)
+            } else {
+                color
+            };
+            gizmos.line_2d(at + grip, at + grip + dir * baton.length * r, ink.apply(c));
         }
         if enemy.striking() {
             let center = at + facing * GUARD_SWING_OFFSET * PIXELS_PER_METER;
@@ -881,7 +883,7 @@ fn draw_enemy(
         _ => {}
     }
 
-    if enemy.health < enemy.max_health && !dark {
+    if health_bar && enemy.health < enemy.max_health && !dark {
         let left = at + Vec2::new(-r, r + 6.0);
         let full = 2.0 * r;
         let filled = full * enemy.health / enemy.max_health;

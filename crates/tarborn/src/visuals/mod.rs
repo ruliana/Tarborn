@@ -2,6 +2,7 @@
 //! (see [`dressing`]) and a full-screen finish. V cycles between looks so they can be compared
 //! in play. Every number comes from `visuals.ron` (see [`tuning`]).
 
+pub mod baton;
 mod dressing;
 mod face;
 mod fill;
@@ -65,7 +66,9 @@ impl Plugin for VisualsPlugin {
         .init_resource::<Stains>()
         .init_resource::<Faces>()
         .init_resource::<OrganicChoice>()
+        .init_resource::<HealthBars>()
         .add_toggle("enemy_motion", "Enemy motion")
+        .add_toggle("enemy_health", "Enemy health bars")
         .add_toggle("look", "Look")
         .add_systems(Startup, (spawn_layers, organic::spawn_label))
         .add_systems(
@@ -74,6 +77,7 @@ impl Plugin for VisualsPlugin {
                 tuning::reload,
                 cycle_look,
                 cycle_organic,
+                toggle_health_bars,
                 organic::update_label,
                 apply_look,
                 dressing::systems(),
@@ -130,6 +134,33 @@ impl Ink {
         c.lightness = c.lightness.min(max);
         c.into()
     }
+}
+
+/// Whether enemies show a health bar once hurt. Off unless the toggle menu
+/// turns it on; the starting value is `enemy.health_bars` in `visuals.ron`.
+#[derive(Resource, Default)]
+pub struct HealthBars {
+    flipped: Option<bool>,
+}
+
+impl HealthBars {
+    pub fn shown(&self, tuning: &VisualTuning) -> bool {
+        self.flipped.unwrap_or(tuning.enemy.health_bars)
+    }
+}
+
+fn toggle_health_bars(
+    mut toggles: ResMut<Toggles>,
+    tuning: Res<VisualTuning>,
+    mut bars: ResMut<HealthBars>,
+) {
+    if toggles.pressed("enemy_health") {
+        bars.flipped = Some(!bars.shown(&tuning));
+    }
+    toggles.show(
+        "enemy_health",
+        if bars.shown(&tuning) { "on" } else { "off" },
+    );
 }
 
 /// The toggle menu's "Enemy motion" cycles the organic enemy motion
@@ -357,6 +388,7 @@ struct Faces {
     enemies: Vec<Mood>,
     gaze: Vec<Vec2>,
     motion: Vec<organic::Motion>,
+    batons: Vec<Option<baton::BatonPose>>,
     blob: Option<BlobMemory>,
     /// Seconds of wide eyes left on the blob.
     wide_left: f32,
@@ -488,6 +520,7 @@ fn build_actors(
     faces
         .motion
         .resize(sim.enemies.len(), organic::Motion::default());
+    faces.batons.resize(sim.enemies.len(), None);
     let variant = organic.current(&tuning.organic);
     let dt = time.delta_secs();
     let player = sim.blob.center() * PIXELS_PER_METER;
@@ -507,6 +540,7 @@ fn build_actors(
     for (i, enemy) in sim.enemies.iter().enumerate() {
         if !enemy.alive() {
             faces.enemies[i] = f.moods.unaware;
+            faces.batons[i] = None;
             continue;
         }
         let r = enemy.radius * PIXELS_PER_METER;
@@ -555,6 +589,22 @@ fn build_actors(
         );
         fill.star(middle, &body, color);
         stains.draw_enemy(&mut fill, i, at, r, enemy.facing, &pose, &tuning.stains);
+        if enemy.kind == EnemyKind::Guard {
+            let b = &tuning.baton;
+            let want = b.target(enemy);
+            let k = 1.0 - (-b.rate(enemy) * dt).exp();
+            let now_pose = faces.batons[i].map_or(want, |p| p.lerp(want, k));
+            faces.batons[i] = Some(now_pose);
+            let (grip, dir) = now_pose.place(r, enemy.facing);
+            baton::draw(
+                &mut fill,
+                b,
+                pose.apply(at + grip),
+                dir,
+                r,
+                ink.apply(crate::kind_color(enemy.kind)),
+            );
+        }
 
         // Where it looks.
         let set = f.eyes(enemy.kind);

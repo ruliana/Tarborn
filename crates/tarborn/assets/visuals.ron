@@ -78,6 +78,8 @@
         // Oklab lightness, so they read on the pale background.
         ink_max_lightness: 0.42,
         spit_radius_scale: 1.0,
+        // Health bars over hurt enemies at the start; the toggle menu (0) flips it.
+        health_bars: false,
     ),
 
     // Portals, where enemies come back from. Particles spiral into the mouth;
@@ -197,7 +199,7 @@
     // Speeds are m/s; spring stiffness is per s^2 and damping per s (lower
     // damping = more overshoot); sizes are fractions of the enemy radius.
     organic: (
-        start: 0,
+        start: 1,
         label_time: 2.5,
         label_size: 18.0,
         label_color: (0.97, 0.94, 0.88),
@@ -253,6 +255,27 @@
                 jelly: 0.035, jelly_lobes: 3.0, jelly_hz: 0.5, jelly_per_speed: 0.025,
             ),
         ],
+    ),
+
+    // The guard's baton: shield and weapon. Poses: grip from the body centre
+    // in body radii (x toward the facing side, y up) and angle in degrees
+    // (0 forward, 90 up). Raised = overhead, blocking hits from above; the
+    // guard does that whenever it sees the player jump.
+    baton: (
+        length: 1.7,
+        width: 5.0,
+        knob: 4.0,
+        color: (0.30, 0.22, 0.17),
+        outline: 1.5,
+        blend: 14.0,
+        swing_blend: 40.0,
+        held:    (grip: (0.95, -0.35), angle: 80.0),
+        raised:  (grip: (-0.75, 1.35), angle: 0.0),
+        windup:  (grip: (0.2, 0.9),    angle: 125.0),
+        strike:  (grip: (0.8, 0.3),    angle: -15.0),
+        recover: (grip: (0.8, -0.2),   angle: -65.0),
+        loose:   (grip: (0.85, -0.45), angle: -80.0),
+        prone:   (grip: (-0.6, -0.85), angle: 0.0),
     ),
 
     // Tar splats left by hits, on the enemy hit and the nearest surface.

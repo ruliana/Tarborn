@@ -305,3 +305,54 @@ fn a_slammed_grub_is_knocked_prone() {
     assert!(!hits(&events).is_empty(), "{events:?}");
     assert_eq!(sim.enemies[0].state, State::Prone);
 }
+
+#[test]
+fn a_guard_raises_its_baton_when_it_sees_the_player_jump() {
+    let mut sim = alert_guard(3.0);
+    run(&mut sim, Intent::default(), 0.2);
+    assert!(
+        !sim.enemies[0].baton_raised(),
+        "raised with the player on the ground"
+    );
+    sim.step(Intent {
+        jump_pressed: true,
+        jump_held: true,
+        ..Default::default()
+    });
+    run(
+        &mut sim,
+        Intent {
+            jump_held: true,
+            ..Default::default()
+        },
+        0.2,
+    );
+    assert!(sim.enemies[0].baton_raised());
+    // It comes down again a moment after the player lands.
+    run(&mut sim, Intent::default(), 2.0);
+    assert!(!sim.enemies[0].baton_raised());
+}
+
+#[test]
+fn a_raised_baton_blocks_a_slam() {
+    let mut sim = alert_guard(2.0);
+    // Hang well above the guard long enough for it to react, then slam.
+    for p in &mut sim.blob.positions {
+        *p += v(2.0, 5.0);
+    }
+    run(&mut sim, Intent::default(), 0.3);
+    assert!(sim.enemies[0].baton_raised());
+    // Right over it now (it walks toward the player meanwhile).
+    let over = sim.enemies[0].position + v(0.0, 2.0) - sim.blob.center();
+    for p in &mut sim.blob.positions {
+        *p += over;
+    }
+    let mut events = sim.step(lunge(v(0.0, -1.0)));
+    events.extend(run(&mut sim, Intent::default(), 0.4));
+    assert!(
+        events.iter().any(|e| matches!(e, Event::Blocked { .. })),
+        "{events:?}"
+    );
+    assert!(hits(&events).is_empty());
+    assert_eq!(sim.enemies[0].health, sim.enemies[0].max_health);
+}

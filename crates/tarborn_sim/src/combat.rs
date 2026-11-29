@@ -57,7 +57,7 @@ pub struct CombatParams {
 impl Default for CombatParams {
     fn default() -> Self {
         Self {
-            max_health: 5,
+            max_health: 2,
             hit_reach: 0.12,
             lunge_damage: 25.0,
             slam_damage: 40.0,
@@ -337,6 +337,7 @@ fn perceive_and_think(sim: &mut Sim) {
         let threat = closest(&|kind, at| {
             enemy.kind.fears(kind) && at.distance(enemy.position) < FEAR_DISTANCE
         });
+        let player_airborne = sim.blob.touching_count() == 0;
         let sees_player = !sim.dead
             && in_view(view, player, enemy.position)
             && line_of_sight(&sim.level, enemy.position, player);
@@ -345,6 +346,7 @@ fn perceive_and_think(sim: &mut Sim) {
             sees_player,
             prey,
             threat,
+            player_airborne,
         };
         enemy.think(senses, &sim.level, DT);
     }

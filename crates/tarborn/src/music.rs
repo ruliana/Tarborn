@@ -209,10 +209,20 @@ pub fn scene(sim: &Sim) -> Scene {
             .filter(|s| **s == State::Attacking(AttackPhase::Windup))
             .count() as u32,
         enemies: near.into_iter().map(state_name).collect(),
-        health: sim.health as f32 / sim.max_health.max(1) as f32,
+        health: health_margin(sim.health, sim.max_health),
         combo: sim.combo.count,
         dead: sim.dead,
     }
+}
+
+/// How far the player is from death, 0..1: 0 with one hit left, 1 at full
+/// health. Counting hits to spare, not the share of health, keeps "one hit
+/// from death" the most dangerous whatever the maximum is.
+fn health_margin(health: u32, max: u32) -> f32 {
+    if max <= 1 {
+        return 0.0;
+    }
+    (health.saturating_sub(1) as f32 / (max - 1) as f32).clamp(0.0, 1.0)
 }
 
 impl MusicCues {

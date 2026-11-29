@@ -15,6 +15,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  actions: write # to start the web build after a merge
 
 concurrency:
   group: automerge-${{ github.event.workflow_run.head_branch }}
@@ -54,6 +55,11 @@ jobs:
           fi
           gh pr merge "$number" --squash --match-head-commit "$HEAD_SHA"
           echo "Merged PR #$number."
+          # A merge made with GITHUB_TOKEN doesn't fire push workflows, so
+          # start the web build (and its GitHub Pages deploy) by hand.
+          gh workflow run web.yml --ref main \
+            && echo "Started the web build for main." \
+            || echo "Could not start the web build."
           gh api -X DELETE "repos/$GH_REPO/git/refs/heads/$HEAD_BRANCH" \
             && echo "Deleted branch $HEAD_BRANCH." \
             || echo "Could not delete branch $HEAD_BRANCH (already gone or protected)."

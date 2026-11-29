@@ -16,6 +16,12 @@ on:
       - .github/workflows/web.yml
   workflow_dispatch:
 
+# Auto-merge starts this with workflow_dispatch after each merge. When merges
+# land close together, only the newest main build carries on to deploy.
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
 

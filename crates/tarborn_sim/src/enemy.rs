@@ -947,6 +947,11 @@ impl Enemy {
         self.position += self.velocity * dt;
         self.on_ground = false;
         self.impact = 0.0;
+        self.collide_with_level(level);
+    }
+
+    /// Pushes the body out of the level and stops its motion into it.
+    pub(crate) fn collide_with_level(&mut self, level: &Level) {
         for solid in &level.solids {
             if let Some((normal, depth)) = solid.penetration(self.position, self.radius) {
                 self.position += normal * depth;

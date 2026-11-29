@@ -236,6 +236,59 @@ impl Blob {
         }
     }
 
+    /// True if `point` is inside the blob's outline (crossing-number test, so
+    /// it works for any shape the soft body squashes into).
+    pub fn contains(&self, point: Vec2) -> bool {
+        let p = &self.positions;
+        let mut inside = false;
+        let mut j = p.len() - 1;
+        for i in 0..p.len() {
+            let (a, b) = (p[i], p[j]);
+            if (a.y > point.y) != (b.y > point.y)
+                && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x
+            {
+                inside = !inside;
+            }
+            j = i;
+        }
+        inside
+    }
+
+    /// True if the straight path from `from` to `to` crosses the outline.
+    pub fn crosses(&self, from: Vec2, to: Vec2) -> bool {
+        let n = self.positions.len();
+        (0..n).any(|i| segments_cross(from, to, self.positions[i], self.positions[(i + 1) % n]))
+    }
+
+    /// How far the blob reaches along `axis`: the largest `point · axis`.
+    pub fn extent(&self, axis: Vec2) -> f32 {
+        self.positions
+            .iter()
+            .map(|q| q.dot(axis))
+            .fold(f32::NEG_INFINITY, f32::max)
+    }
+
+    /// Moves the whole body by `by`, then pushes any point that ended up in
+    /// the level back out of it, so a shove can never bury the blob in a wall.
+    pub fn shift(&mut self, by: Vec2, level: &Level) {
+        let radius = self.params.point_radius;
+        for q in &mut self.positions {
+            *q += by;
+            for solid in &level.solids {
+                if let Some((normal, depth)) = solid.penetration(*q, radius) {
+                    *q += normal * depth;
+                }
+            }
+        }
+    }
+
+    /// Adds `delta` to every point's velocity.
+    pub fn add_velocity(&mut self, delta: Vec2) {
+        for v in &mut self.velocities {
+            *v += delta;
+        }
+    }
+
     /// Removes part of the upward velocity, for variable jump height.
     pub fn cut_rise(&mut self, keep: f32) {
         for v in &mut self.velocities {
@@ -383,6 +436,19 @@ impl Blob {
         self.set_velocity(rebound);
         Some(normal)
     }
+}
+
+/// True if segment `a`-`b` and segment `c`-`d` intersect.
+fn segments_cross(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> bool {
+    let r = b - a;
+    let s = d - c;
+    let denom = r.perp_dot(s);
+    if denom == 0.0 {
+        return false;
+    }
+    let t = (c - a).perp_dot(s) / denom;
+    let u = (c - a).perp_dot(r) / denom;
+    (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u)
 }
 
 fn polygon_area(points: &[Vec2]) -> f32 {

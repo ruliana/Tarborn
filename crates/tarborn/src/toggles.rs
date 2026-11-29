@@ -287,3 +287,25 @@ fn draw_panel(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn order_from_the_file_then_as_added() {
+        let mut t = Toggles::default();
+        for id in ["mute", "extra", "look", "mute", "dressing"] {
+            t.add(id, id);
+        }
+        t.sort(&["dressing".into(), "look".into(), "mute".into()]);
+        let ids: Vec<_> = t.entries.iter().map(|e| e.id).collect();
+        assert_eq!(ids, ["dressing", "look", "mute", "extra"]);
+    }
+
+    #[test]
+    fn built_in_file_parses() {
+        let look: ToggleLook = ron::from_str(BUILT_IN).unwrap();
+        assert!(!look.order.is_empty());
+    }
+}

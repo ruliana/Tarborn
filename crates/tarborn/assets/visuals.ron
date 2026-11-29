@@ -80,6 +80,31 @@
         spit_radius_scale: 1.0,
     ),
 
+    // Portals, where enemies come back from. Particles spiral into the mouth;
+    // telegraphing (before a spit) speeds, tightens and reddens the swirl.
+    portal: (
+        particles: 18,
+        radius: 0.8,
+        inner: 0.15,
+        particle_size: 3.0,
+        charged_particle_size: 4.5,
+        swirl_hz: 0.25,
+        charged_swirl_hz: 1.8,
+        inflow_hz: 0.3,
+        charged_inflow_hz: 1.4,
+        charged_radius: 0.65,
+        curl: 2.5,
+        arms: 3.0,
+        fade: 0.25,
+        color: (0.45, 0.42, 0.38),
+        charged_color: (0.82, 0.27, 0.18),
+        mouth: 0.35,
+        mouth_color: (0.02, 0.02, 0.02),
+        burst_time: 0.3,
+        burst_radius: 1.6,
+        burst_width: 4.0,
+    ),
+
     // Eyes and body language. Each state has one mood shared by every enemy
     // kind; each kind has its own eyes. Sizes in eye sets are fractions of
     // the body radius. Mood fields: open (lids, 0 shut..1 open), scale (eye

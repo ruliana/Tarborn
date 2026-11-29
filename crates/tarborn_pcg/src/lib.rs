@@ -15,8 +15,8 @@ pub mod reach;
 pub mod tape;
 
 pub use chunk::{
-    Chunk, ChunkError, ChunkParams, EnemySlot, Meta, Route, Scores, Shape, Side, Socket,
-    SocketKind, solid_bounds,
+    Chunk, ChunkError, ChunkParams, EnemySlot, Meta, PortalSlot, Route, Scores, Shape, Side,
+    Socket, SocketKind, solid_bounds,
 };
 
 pub use beats::{Beat, BeatDetector, BeatKind, BeatParams};

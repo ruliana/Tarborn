@@ -8,17 +8,21 @@ pub mod arena;
 pub mod beat;
 pub mod blob;
 pub mod combat;
+pub mod contact;
 pub mod controller;
 pub mod enemy;
 pub mod level;
+pub mod portal;
 
 pub use arena::{ARENA_SPAWN, Arena, Phase};
 pub use beat::{BeatClock, BeatPosition, BeatSnap};
 pub use blob::{Blob, BlobParams, TarModes};
 pub use combat::{CombatParams, Projectile};
+pub use contact::ContactParams;
 pub use controller::{Controller, Event, FeelParams, HitKind, Intent};
 pub use enemy::{AttackPhase, Enemy, EnemyKind, State};
 pub use level::{Level, Solid};
+pub use portal::{Portal, PortalParams, PortalPhase};
 
 use glam::Vec2;
 
@@ -77,7 +81,11 @@ pub struct Sim {
     pub blob: Blob,
     pub controller: Controller,
     pub combat: CombatParams,
+    /// How the blob and enemies push each other apart.
+    pub contact: ContactParams,
     pub enemies: Vec<Enemy>,
+    /// Where enemies come back from. Dead enemies otherwise stay dead.
+    pub portals: Vec<Portal>,
     /// Regions that hurt the player on touch, such as spikes.
     pub hazards: Vec<Solid>,
     /// Tar drops that heal one health pip.
@@ -114,6 +122,9 @@ pub struct Sim {
     /// Time left counting the blob as standing on top of an enemy (not in
     /// the air, so it can't grab it). Refreshed while it rests on one.
     pub(crate) on_enemy_left: f32,
+    /// Each enemy's offset from the blob's centre at the end of the last
+    /// tick (None if it wasn't in contact), to catch fast passes.
+    pub(crate) contact_offsets: Vec<Option<Vec2>>,
 }
 
 impl Sim {
@@ -124,6 +135,7 @@ impl Sim {
             blob: Blob::new(spawn, BlobParams::default()),
             controller: Controller::new(FeelParams::default()),
             enemies: Vec::new(),
+            portals: Vec::new(),
             hazards: Vec::new(),
             pickups: Vec::new(),
             view: TRAINING_VIEW,
@@ -134,6 +146,8 @@ impl Sim {
             health: combat.max_health,
             max_health: combat.max_health,
             combat,
+            contact: ContactParams::default(),
+            contact_offsets: Vec::new(),
             dead: false,
             tick: 0,
             clock: BeatClock::default(),
@@ -148,7 +162,7 @@ impl Sim {
     }
 
     /// The test room with a dummy, grubs, guards, a spitter, a skitter, a brute
-    /// and spikes.
+    /// and spikes. Each enemy has a portal that brings it back.
     pub fn training_room(spawn: Vec2) -> Self {
         let v = Vec2::new;
         let mut sim = Self::new(Level::test_room(), spawn);
@@ -163,6 +177,14 @@ impl Sim {
             Enemy::brute(v(18.5, 4.9)),
         ];
         sim.hazards = vec![Solid::rect(v(-19.0, 0.0), v(-15.0, 0.3))];
+        // A practice room: every enemy comes back, out of a portal where it
+        // started.
+        sim.portals = sim
+            .enemies
+            .iter()
+            .enumerate()
+            .map(|(i, e)| Portal::keeping(i, e, e.position, Vec2::Y, PortalParams::default()))
+            .collect();
         sim
     }
 
@@ -179,6 +201,7 @@ impl Sim {
         let mut sim = Self::new(Level::arena(), ARENA_SPAWN);
         sim.hazards = arena::arena_hazards();
         sim.arena = Some(Arena::standard());
+        sim.portals = arena::grub_portals();
         // The arena camera is zoomed out to show the whole room.
         sim.view = ARENA_VIEW;
         sim
@@ -232,6 +255,16 @@ impl Sim {
         self.snap_windups();
         if let Some(arena) = &mut self.arena {
             arena.step(&mut self.enemies, DT, &mut events);
+        }
+        for (i, portal) in self.portals.iter_mut().enumerate() {
+            portal.step(
+                i,
+                &mut self.enemies,
+                &self.blob,
+                &self.level,
+                DT,
+                &mut events,
+            );
         }
         self.combo.update(&events, DT);
         events

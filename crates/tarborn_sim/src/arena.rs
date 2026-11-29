@@ -7,13 +7,15 @@ use glam::Vec2;
 use crate::controller::Event;
 use crate::enemy::{Enemy, EnemyKind};
 use crate::level::{Level, Solid};
+use crate::portal::{Portal, PortalParams};
 
 /// Where the player starts: on the high middle platform.
 pub const ARENA_SPAWN: Vec2 = Vec2::new(0.0, 9.0);
 /// Seconds between clearing a wave and the next one dropping in.
 pub const WAVE_BREAK: f32 = 2.5;
-/// Grubs kept alive in the arena at all times.
-const AMBIENT_GRUBS: [Vec2; 2] = [Vec2::new(-17.0, 0.35), Vec2::new(17.0, 0.35)];
+/// Portals in the corners that keep a grub around each, to throw or to
+/// feed the brutes.
+const GRUB_PORTALS: [Vec2; 2] = [Vec2::new(-17.0, 0.6), Vec2::new(17.0, 0.6)];
 
 /// One enemy of a wave: what, and where it drops in.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -106,7 +108,6 @@ impl Arena {
     /// Advances waves: starts the next one after a break, and starts a break
     /// once every enemy of the current wave is dead.
     pub(crate) fn step(&mut self, enemies: &mut Vec<Enemy>, dt: f32, events: &mut Vec<Event>) {
-        keep_grubs(enemies);
         match self.phase {
             Phase::Fighting => {
                 let alive = self.members.iter().any(|&i| enemies[i].alive());
@@ -129,7 +130,6 @@ impl Arena {
                 }
                 for drop in &self.waves[self.wave] {
                     let mut enemy = Enemy::new(drop.kind, drop.at);
-                    enemy.respawns = false;
                     // Face the middle of the room.
                     enemy.facing = if drop.at.x > 0.0 { -1.0 } else { 1.0 };
                     self.members.push(enemies.len());
@@ -143,12 +143,15 @@ impl Arena {
     }
 }
 
-/// Keeps the ambient grubs in the room: they respawn as usual, so they only
-/// need adding once.
-fn keep_grubs(enemies: &mut Vec<Enemy>) {
-    if !enemies.iter().any(|e| e.kind == EnemyKind::Grub) {
-        enemies.extend(AMBIENT_GRUBS.iter().map(|&at| Enemy::grub(at)));
-    }
+/// The arena's grub portals, spitting toward the middle of the room.
+pub(crate) fn grub_portals() -> Vec<Portal> {
+    GRUB_PORTALS
+        .iter()
+        .map(|&at| {
+            let inward = Vec2::new(-at.x.signum(), 1.0);
+            Portal::new(EnemyKind::Grub, at, inward, PortalParams::default())
+        })
+        .collect()
 }
 
 impl Level {

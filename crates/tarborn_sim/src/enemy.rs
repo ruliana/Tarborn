@@ -80,6 +80,8 @@ pub struct Senses {
     /// The closest enemy nearby that it is afraid of: brutes for skitters,
     /// brutes and skitters for grubs.
     pub threat: Option<Vec2>,
+    /// The player is off the ground (jumping, lunging, falling).
+    pub player_airborne: bool,
 }
 
 /// What happened when the player hit an enemy.
@@ -134,6 +136,11 @@ pub struct Enemy {
     pub thrown: bool,
     /// Fastest speed into a surface during the last step.
     pub impact: f32,
+    /// A guard: seconds left holding its baton up overhead, which it does
+    /// whenever it sees the player in the air.
+    pub baton_up: f32,
+    /// A guard: seconds it has seen the player in the air, toward raising.
+    raise_wait: f32,
 }
 
 /// Per-kind numbers.
@@ -221,6 +228,12 @@ pub const GUARD_RECOVER: f32 = 0.5;
 /// Centre of the guard's swing, ahead of it.
 pub const GUARD_SWING_OFFSET: f32 = 1.0;
 pub const GUARD_SWING_RADIUS: f32 = 0.75;
+/// Seeing the player in the air this long, a guard raises its baton overhead
+/// (a reaction delay, so a quick hop can still beat it).
+pub const GUARD_RAISE_DELAY: f32 = 0.12;
+/// Once raised, the baton stays up this long after the player was last seen
+/// in the air.
+pub const GUARD_RAISE_HOLD: f32 = 0.5;
 const PATROL_RANGE: f32 = 3.0;
 const SURPRISE_TIME: f32 = 0.6;
 const DIZZY_TIME: f32 = 1.5;
@@ -296,6 +309,8 @@ impl Enemy {
             held: false,
             thrown: false,
             impact: 0.0,
+            baton_up: 0.0,
+            raise_wait: 0.0,
         }
     }
 
@@ -337,6 +352,11 @@ impl Enemy {
         let from_front = direction.x * self.facing < -0.2;
         let guarded = self.kind == EnemyKind::Guard && shield_up && from_front;
         !guarded && self.kind != EnemyKind::Brute
+    }
+
+    /// A guard holding its baton up overhead, blocking hits from above.
+    pub fn baton_raised(&self) -> bool {
+        self.kind == EnemyKind::Guard && self.state == State::Defending && self.baton_up > 0.0
     }
 
     /// True while the attack can hurt.
@@ -417,6 +437,7 @@ impl Enemy {
         }
         // The hit comes from the side the enemy is facing when it travels against its facing.
         let from_front = direction.x * self.facing < -0.2;
+        let from_behind = direction.x * self.facing > 0.2;
         let from_above = matches!(kind, HitKind::Slam | HitKind::Pogo | HitKind::Shockwave);
         let heavy = from_above || kind == HitKind::Impact;
 
@@ -433,6 +454,11 @@ impl Enemy {
                     if from_front && !from_above =>
                 {
                     self.velocity = Vec2::new(direction.x.signum() * 2.0, 0.0);
+                    return HitOutcome::Blocked;
+                }
+                // The raised baton takes hits from above, unless they come
+                // from behind it.
+                State::Defending if from_above && !from_behind && self.baton_raised() => {
                     return HitOutcome::Blocked;
                 }
                 State::Unaware | State::Surprised => (3.0, State::Surprised),
@@ -583,6 +609,19 @@ impl Enemy {
     fn think_guard(&mut self, senses: Senses, dt: f32) {
         let stats = self.kind.stats();
         let t = self.state_time;
+        // Up goes the baton whenever it sees the player jump.
+        if senses.sees_player && senses.player_airborne && self.state == State::Defending {
+            self.raise_wait += dt;
+            if self.raise_wait >= GUARD_RAISE_DELAY {
+                self.baton_up = GUARD_RAISE_HOLD;
+            }
+        } else {
+            self.raise_wait = 0.0;
+            self.baton_up = (self.baton_up - dt).max(0.0);
+        }
+        if self.state != State::Defending {
+            self.baton_up = 0.0;
+        }
         // Guards attack skitters on sight, as well as the player.
         let sees = senses.sees_player || senses.prey.is_some();
         match self.state {
@@ -606,7 +645,8 @@ impl Enemy {
                 if let Some(target) = self.target {
                     self.turn_slowly(target, dt);
                     let gap = (target - self.position).length();
-                    if sees && gap < GUARD_REACH {
+                    // It holds the block while the baton is up, and swings once it's down.
+                    if sees && gap < GUARD_REACH && self.baton_up <= 0.0 {
                         self.set_state(State::Attacking(AttackPhase::Windup));
                     } else if gap > GUARD_REACH * 0.8 {
                         self.walk = self.facing * stats.run_speed;

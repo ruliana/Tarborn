@@ -6,6 +6,7 @@ use std::time::SystemTime;
 use bevy::prelude::*;
 use serde::Deserialize;
 
+use super::baton::BatonLook;
 use super::dressing::shape::ShapeParams;
 use super::face::FaceLook;
 use super::organic::OrganicLook;
@@ -38,6 +39,7 @@ pub struct VisualTuning {
     pub portal: PortalLook,
     pub face: FaceLook,
     pub organic: OrganicLook,
+    pub baton: BatonLook,
     pub stains: StainLook,
     pub post: PostLook,
 }
@@ -89,6 +91,8 @@ pub struct EnemyLook {
     pub coat_width: f32,
     pub ink_max_lightness: f32,
     pub spit_radius_scale: f32,
+    /// Health bars over hurt enemies at the start (the toggle menu flips it).
+    pub health_bars: bool,
 }
 
 /// Portals: a swirl of particles flowing into a mouth. While a portal

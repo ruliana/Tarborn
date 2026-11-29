@@ -235,7 +235,7 @@ fn hits_freeze_the_world_briefly_without_losing_input() {
 fn killing_drops_tar_that_heals() {
     let mut sim = facing_dummy(1.0);
     sim.enemies[0].health = 10.0;
-    sim.health = 3;
+    sim.health = sim.max_health - 1;
     let mut events = sim.step(lunge(v(1.0, 0.0)));
     events.extend(run(&mut sim, Intent::default(), 0.3));
     assert!(events.iter().any(|e| matches!(e, Event::Killed { .. })));
@@ -253,7 +253,7 @@ fn killing_drops_tar_that_heals() {
         events.iter().any(|e| matches!(e, Event::Healed { .. })),
         "never picked it up"
     );
-    assert_eq!(sim.health, 4);
+    assert_eq!(sim.health, sim.max_health);
 }
 
 #[test]

@@ -72,7 +72,7 @@ pub struct Scene {
     pub enemies: Vec<&'static str>,
     /// Enemies near enough winding up an attack.
     pub windups: u32,
-    /// Health left, 0..1.
+    /// Health left, 0..1 (0 = one hit from death).
     pub health: f32,
     /// Hits in the running combo.
     pub combo: u32,

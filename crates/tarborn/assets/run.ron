@@ -1,10 +1,10 @@
 // The run loop: start menu, loading, stages, pause menu, transitions, run
 // over. Times are seconds.
 (
-    // The stages of a run, in order, from assets/chunks/stages/. These two
-    // are placeholders until stages are assembled from the generated chunk
-    // library (pipeline step 10).
-    stages: ["intro", "climb"],
+    // The stages of a run, in order. A stage file in assets/stages/ is
+    // assembled fresh from the generated chunk library on every run; a name
+    // with no stage file plays assets/chunks/stages/<name>.ron on its own.
+    stages: ["level1"],
     // The debug rooms on the start menu: (room id, label).
     rooms: [
         ("training", "Training room"),

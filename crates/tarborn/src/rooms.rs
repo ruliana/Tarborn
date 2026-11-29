@@ -4,9 +4,10 @@
 
 use std::path::PathBuf;
 
-use bevy::log::warn;
+use bevy::log::{info, warn};
 use bevy::math::Vec2;
-use tarborn_pcg::{Chunk, ChunkParams, Goal};
+use tarborn_pcg::library::Library;
+use tarborn_pcg::{Assembler, Chunk, ChunkParams, Goal, RealiseParams, StageParams};
 use tarborn_sim::Sim;
 
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets");
@@ -67,12 +68,110 @@ pub struct Exit {
     pub outward: Vec2,
 }
 
-/// A run stage: its simulation, with every opening walled off, and its exit
-/// (inside the last socket). Read from `assets/chunks/stages/<id>.ron`.
-pub fn load_stage(id: &str, exit_depth: f32, seal: f32) -> Result<(Sim, Exit), String> {
+mod baked {
+    include!(concat!(env!("OUT_DIR"), "/baked.rs"));
+}
+
+/// A run stage: its simulation and its exit. A stage file
+/// (`assets/stages/<id>.ron`) is assembled from the generated chunk library,
+/// fresh for `seed`; otherwise `assets/chunks/stages/<id>.ron` is played as
+/// a single chunk with every opening walled off and its exit inside the
+/// last socket.
+pub fn load_stage(id: &str, seed: u64, exit_depth: f32, seal: f32) -> Result<(Sim, Exit), String> {
+    if let Some(stage) = stage_params(id) {
+        return assemble(&stage?, seed);
+    }
     let (sim, exit) = load_chunk(&format!("stages/{id}"), exit_depth, seal)?;
     let exit = exit.ok_or_else(|| format!("stage {id} has no exit socket"))?;
     Ok((sim, exit))
+}
+
+/// The stage file `id`, from disk or baked into the game; `None` if there
+/// is no such stage file.
+fn stage_params(id: &str) -> Option<Result<StageParams, String>> {
+    let path = PathBuf::from(DIR).join(format!("stages/{id}.ron"));
+    match std::fs::read_to_string(&path) {
+        Ok(text) => {
+            Some(StageParams::from_ron(&text).map_err(|e| format!("{}: {e}", path.display())))
+        }
+        Err(_) => baked::STAGES
+            .iter()
+            .find(|(name, _)| *name == id)
+            .map(|(_, text)| StageParams::from_ron(text).map_err(|e| e.to_string())),
+    }
+}
+
+/// The generated chunk library, from disk or baked into the game.
+pub fn library() -> Result<Vec<Chunk>, String> {
+    let params = params();
+    let dir = PathBuf::from(DIR);
+    let disk = Library::load(&dir.join("pcg/library.ron"))
+        .and_then(|index| index.load_chunks(&dir.join("chunks/library"), &params));
+    match disk {
+        Ok(chunks) if !chunks.is_empty() => Ok(chunks),
+        other => {
+            if let Err(e) = other {
+                warn!("{e}; using the library built into the game");
+            }
+            let index = baked::LIBRARY_INDEX.ok_or("no chunk library has been generated")?;
+            let index = Library::from_ron(index).map_err(|e| e.to_string())?;
+            index
+                .chunks
+                .iter()
+                .map(|entry| {
+                    let (_, text) = baked::LIBRARY
+                        .iter()
+                        .find(|(name, _)| *name == entry.id)
+                        .ok_or_else(|| format!("library chunk {} isn't built in", entry.id))?;
+                    Chunk::from_ron(text).map_err(|e| e.to_string())
+                })
+                .collect()
+        }
+    }
+}
+
+/// Assembles a stage from the library.
+fn assemble(stage: &StageParams, seed: u64) -> Result<(Sim, Exit), String> {
+    let chunks = library()?;
+    let realise =
+        RealiseParams::load(&PathBuf::from(DIR).join("pcg/realise.ron")).unwrap_or_default();
+    let assembler = Assembler {
+        library: &chunks,
+        stage,
+        realise: &realise,
+    };
+    let built = assembler.build(seed).ok_or_else(|| {
+        format!(
+            "stage {} couldn't be assembled from seed {seed}",
+            stage.name
+        )
+    })?;
+    let r = &built.report;
+    info!(
+        "stage {} from seed {}: {} chunks, {} ways through, {} loops, easiest band {}{}",
+        stage.name,
+        r.built_from,
+        r.chunks,
+        r.paths,
+        r.loops,
+        r.easy_band,
+        if r.broken.is_empty() {
+            String::new()
+        } else {
+            format!("; breaks {:?}", r.broken)
+        }
+    );
+    let (at, half) = built.exit;
+    let exit = Exit {
+        goal: Goal {
+            at,
+            half,
+            contact: false,
+            max_speed: f32::INFINITY,
+        },
+        outward: built.outward,
+    };
+    Ok((built.chunk.sim(), exit))
 }
 
 /// Any chunk file, `assets/chunks/<path>.ron`, played on its own: its
@@ -157,7 +256,7 @@ mod tests {
     fn every_stage_is_walled_in_and_exits_on_the_right() {
         for (id, text) in BUILT_IN_STAGES {
             let chunk = Chunk::from_ron(text).unwrap();
-            let (sim, exit) = load_stage(id, 1.0, 1.0).unwrap();
+            let (sim, exit) = load_stage(id, 1, 1.0, 1.0).unwrap();
             assert_eq!(
                 sim.level.solids.len(),
                 chunk.solids.len() + chunk.sockets.len(),

@@ -1,0 +1,90 @@
+(
+    id: "ind-0009",
+    meta: (
+        seed: 14646652180046636950,
+        derivation: "industrial 1x1: in0=c0.Low(Right) out1=c0.Top[b2] | c0 Gap[b0] Top<-Steps[b0] [Guard]",
+        generator: "tarborn_pcg realise v1",
+        set: Some("industrial"),
+        source: Some((
+            grammar: "industrial",
+            shape: "1x1",
+            cells: [(at: (0, 0), portals: [Low(Right), Top], section: Gap, band: 0, access: [(Top, Steps, 0)], enemies: [Guard], seed: 1459055344957770741)],
+            sockets: [(0, Low(Right)), (0, Top)],
+            bands: [0, 2],
+            links: [],
+            seed: 14646652180046636950,
+        )),
+    ),
+    bounds: ((0.0, 0.0), (22.0, 12.0)),
+    solids: [
+        Rect((0.0, 11.0), (9.5, 12.0)),
+        Rect((12.5, 11.0), (22.0, 12.0)),
+        Rect((0.0, 1.75), (1.0, 11.25)),
+        Rect((21.0, 7.25), (22.0, 11.25)),
+        Rect((12.5, 8.0), (16.5, 8.5)),
+        Rect((17.0, 7.0), (22.0, 7.5)),
+        Rect((21.0, 5.0), (22.0, 7.25)),
+        Rect((0.0, 0.25), (6.5, 2.0)),
+        Rect((13.5, 0.25), (22.0, 2.0)),
+        Rect((0.0, 0.0), (22.0, 0.5)),
+    ],
+    hazards: [
+        Rect((6.5, 0.5), (13.5, 0.8)),
+    ],
+    pickups: [],
+    overheal: [],
+    enemies: [
+        (
+            kind: Guard,
+            at: (16.075941, 2.6499999),
+            facing: 1.0,
+            state: Unaware,
+        ),
+    ],
+    portals: [],
+    sockets: [
+        (
+            side: Right,
+            at: 3.5,
+            width: 3.0,
+            kind: Walk,
+        ),
+        (
+            side: Top,
+            at: 11.0,
+            width: 3.0,
+            kind: Drop,
+        ),
+    ],
+    reward_slots: [
+        (
+            at: (19.0, 3.2),
+            socket: 0,
+        ),
+        (
+            at: (13.0, 3.2),
+            socket: 1,
+        ),
+    ],
+    routes: [
+        (
+            from: 0,
+            to: 1,
+            scores: Some((diversity: 2.7254806, complexity: 9.0, difficulty: 0.87945795, novelty: 0.7827838, length: 310.0)),
+            band: Some(2),
+            shortcut: false,
+            sticky: true,
+        ),
+        (
+            from: 1,
+            to: 0,
+            scores: Some((diversity: 1.5849626, complexity: 3.0, difficulty: 0.9165749, novelty: 0.7683502, length: 293.0)),
+            band: Some(2),
+            shortcut: false,
+            sticky: false,
+        ),
+    ],
+    spawn: None,
+    view: None,
+    waves: [],
+)

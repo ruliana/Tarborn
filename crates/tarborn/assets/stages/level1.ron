@@ -1,0 +1,53 @@
+// The first level: assembled fresh from the generated chunk library on
+// every run, from the run seed. Everything about its shape is here.
+(
+    name: "level1",
+    // The library's grammar, and the dressing set the stage is drawn with.
+    grammar: "industrial",
+    set: "industrial",
+    // How many chunks to place before choosing the exit, at least and at
+    // most (the search stops placing when it runs out of room).
+    chunks: (9, 14),
+    // A chunk may appear this many times in one stage.
+    max_repeats: 2,
+    // The search: placements tried per stage, and stages tried per seed
+    // before keeping the best one found.
+    step_budget: 4000,
+    retries: 40,
+    // If none of those gave a stage at all, keep trying seeds up to this
+    // many, so a run always gets a level.
+    max_tries: 1000,
+    // Weight for placing a branch chunk (3 or 4 sockets) over a single path.
+    branch_weight: 2.5,
+    // Weight for a placement that joins an open socket already in the
+    // stage, closing a loop: rejoining paths make the level interconnected.
+    rejoin_weight: 4.0,
+    // Weight multiplier for a chunk that would cut the easy way off: placed
+    // at a door the easy way reaches, with no easy way on from there.
+    hard_weight: 0.25,
+    // The rules a stage must meet (it is scored on how many it breaks):
+    // - the easiest way from entrance to exit stays at or below this band,
+    max_easy_band: 1,
+    // - at least this many ways from entrance to exit, and this many loops,
+    min_paths: 2,
+    min_loops: 1,
+    // - every harder way is shorter by this share, or pays more (holds a
+    //   reward the easy way doesn't),
+    harder_margin: 0.1,
+    // - difficulty rises along the way: the mean band of the last third of
+    //   the easy way is at least the first third's,
+    rising: true,
+    // - at least this many sticky routes on the ways through, one a shortcut.
+    min_sticky: 2,
+    min_shortcuts: 1,
+    // Paths counted up to this many (the search stops enumerating there).
+    path_limit: 64,
+    // Rewards in reward slots on harder ways: health back, or extra health
+    // above the maximum, by weight.
+    rewards: (heal: 3.0, overheal: 1.0),
+    // Spawn this far inside the entrance.
+    spawn_inset: 2.5,
+    // The exit pocket: a short corridor past the exit opening, where the
+    // gold frame is drawn.
+    exit_pocket: 3.0,
+)

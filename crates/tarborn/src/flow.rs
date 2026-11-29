@@ -17,8 +17,9 @@ pub const MAX_SEED: u64 = 999_999_999_999;
 /// Tunables for the run loop, from `assets/run.ron`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct RunParams {
-    /// The stages of a run, in order: chunk files in `assets/chunks/stages/`.
-    /// Placeholders until stages are assembled from the generated library.
+    /// The stages of a run, in order: stage files in `assets/stages/`
+    /// (assembled from the chunk library) or chunk files in
+    /// `assets/chunks/stages/`.
     pub stages: Vec<String>,
     /// The debug rooms on the start menu: (room id, label).
     pub rooms: Vec<(String, String)>,

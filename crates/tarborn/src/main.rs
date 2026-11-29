@@ -570,11 +570,18 @@ fn draw(
         gizmos.linestrip_2d(points, spike);
     }
 
-    // Tar drops that heal.
+    // Tar drops that heal, and the bigger ones that heal past the maximum.
     for pickup in sim.pickups.iter().filter(|_| lines) {
         gizmos.circle_2d(
             *pickup * PIXELS_PER_METER,
             0.2 * PIXELS_PER_METER,
+            Color::srgb(0.95, 0.75, 0.3),
+        );
+    }
+    for pickup in sim.overheal.iter().filter(|_| lines) {
+        gizmos.circle_2d(
+            *pickup * PIXELS_PER_METER,
+            0.32 * PIXELS_PER_METER,
             Color::srgb(0.95, 0.75, 0.3),
         );
     }
@@ -621,14 +628,16 @@ fn draw(
     let view = camera.translation.truncate();
     // Health pips in the top-left corner of the screen.
     let corner = view + Vec2::new(-half.x, half.y) + Vec2::new(24.0, -24.0) * zoom;
-    for i in 0..sim.max_health {
+    // Pips past the maximum (from rich drops) are drawn bigger.
+    for i in 0..sim.max_health.max(sim.health) {
         let at = corner + Vec2::X * (i as f32 * 22.0 * zoom);
         let color = if i < sim.health {
             Color::srgb(0.95, 0.75, 0.3)
         } else {
             Color::srgb(0.3, 0.3, 0.3)
         };
-        gizmos.circle_2d(at, 8.0 * zoom, ink.apply(color));
+        let size = if i >= sim.max_health { 10.0 } else { 8.0 };
+        gizmos.circle_2d(at, size * zoom, ink.apply(color));
     }
     draw_hud(&mut gizmos, sim, view, half, zoom, ink);
 

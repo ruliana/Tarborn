@@ -59,8 +59,10 @@
         rim_power: 2.5,
         // How much the state color also tints the body.
         tint_body: 0.12,
-        // Tar drops that heal.
+        // Tar drops that heal, and how much bigger the rich ones that heal
+        // past the maximum are.
         pickup_radius: 9.6,
+        overheal_scale: 1.6,
     ),
 
     enemy: (

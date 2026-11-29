@@ -432,6 +432,15 @@ impl Verifier {
                 scores: t.measured.as_ref().map(|m| m.scores),
                 band: None,
                 shortcut: false,
+                sticky: t.measured.as_ref().is_some_and(|m| {
+                    m.easiest.beats.iter().any(|k| {
+                        matches!(
+                            k,
+                            crate::beats::BeatKind::StickWall
+                                | crate::beats::BeatKind::StickCeiling
+                        )
+                    })
+                }),
             })
             .collect()
     }

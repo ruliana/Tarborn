@@ -1,0 +1,60 @@
+name: Web build
+
+# Builds the browser version (web/build.sh) and keeps it as a downloadable
+# workflow artifact. On main it also publishes it to GitHub Pages; that step
+# needs Pages turned on (Settings > Pages > Source: GitHub Actions) and is
+# allowed to fail until it is.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - web/**
+      - Cargo.toml
+      - Cargo.lock
+      - crates/tarborn/Cargo.toml
+      - .github/workflows/web.yml
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: web
+      - name: Install wasm-bindgen (the version in Cargo.lock)
+        run: |
+          version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          echo "WASM_BINDGEN_VERSION=$version" >> "$GITHUB_ENV"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ env.WASM_BINDGEN_VERSION }}
+      - name: Install wasm-opt
+        run: npm install -g binaryen
+      - run: web/build.sh dist
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

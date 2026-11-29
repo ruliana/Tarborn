@@ -2,7 +2,8 @@
 //! pad and pointer, builds stages off the main thread, and draws the start,
 //! loading, pause, transition and run-over screens over the world.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+// std's wall clock panics in the browser; this one doesn't.
+use web_time::{SystemTime, UNIX_EPOCH};
 
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};

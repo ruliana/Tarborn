@@ -35,6 +35,24 @@ On Linux you need the usual Bevy system packages first:
 sudo apt install libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev pkg-config
 ```
 
+## Playing in a browser
+
+The game also builds to WebAssembly and runs in any recent browser, with
+sound and music (click once so the browser allows audio):
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130   # match wasm-bindgen in Cargo.lock
+npm install -g binaryen                            # wasm-opt, optional but 3x smaller
+web/build.sh                                       # writes target/web-dist/
+python3 -m http.server -d target/web-dist 8000     # then open http://localhost:8000
+```
+
+The web build has every tunable baked in: the RON files are read at build
+time, and hot reload is desktop only. The `Web build` workflow builds it on
+every push to main (download it from the run's artifacts) and publishes it to
+GitHub Pages once Pages is turned on for the repo.
+
 ## Camera tuning
 
 The camera (look-ahead, zoom out at speed, zoom in while gripping, screen

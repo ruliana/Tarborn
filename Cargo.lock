@@ -4991,6 +4991,7 @@ dependencies = [
  "tarborn_pcg",
  "tarborn_sfx",
  "tarborn_sim",
+ "web-time",
 ]
 
 [[package]]

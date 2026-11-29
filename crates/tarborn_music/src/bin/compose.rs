@@ -38,14 +38,14 @@ fn preview(style: &Style, r: &Realized) -> Fragment {
         ..Fragment::default()
     };
     for layer in 0..style.layers.max(1) {
-        for s in 0..t.sections.len() {
+        for (s, section) in t.sections.iter().enumerate() {
             let offset = out.beats();
             for (lp, fs) in &r.parts {
                 if lp.section == s && lp.layer == layer {
                     append(&mut out, &fs[0], offset);
                 }
             }
-            out.bars += t.sections[s].bars;
+            out.bars += section.bars;
         }
     }
     let offset = out.beats();

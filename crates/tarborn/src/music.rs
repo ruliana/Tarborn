@@ -27,7 +27,7 @@ use std::num::NonZero;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 use tarborn_music::director::{Bar, Director, Input, Voicer};
 use tarborn_music::drummer::{Cue, Drummer, Moment};
 use tarborn_music::mood::{Mood, MoodParams, Scene};
@@ -41,6 +41,8 @@ use tarborn_sfx::soft_limit;
 use tarborn_sim::{
     AttackPhase, BeatClock, BeatSnap, DT, Event, HitKind, Sim, State, TICKS_PER_SECOND,
 };
+// The wall and monotonic clocks: std's panic in the browser, these don't.
+use web_time::{Instant, SystemTime as WallClock};
 
 /// The music file built into the game, used when the file on disk is missing.
 const BUILT_IN: &str = include_str!("../assets/music.ron");
@@ -470,8 +472,8 @@ fn music_data<T: serde::de::DeserializeOwned>(name: &str) -> Result<T, String> {
 }
 
 fn run_seed() -> u32 {
-    SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
+    WallClock::now()
+        .duration_since(WallClock::UNIX_EPOCH)
         .map_or(1, |d| d.subsec_nanos() ^ d.as_secs() as u32)
 }
 
@@ -503,8 +505,8 @@ impl Band {
 fn logging(log: &mut Option<RunLog>, enabled: bool) -> Option<&mut RunLog> {
     enabled.then(|| {
         log.get_or_insert_with(|| RunLog {
-            started: SystemTime::now()
-                .duration_since(SystemTime::UNIX_EPOCH)
+            started: WallClock::now()
+                .duration_since(WallClock::UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs()),
             ..Default::default()
         })

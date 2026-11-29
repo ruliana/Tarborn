@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tarborn</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #120f14; overflow: hidden; }
+  #tarborn { display: block; width: 100%; height: 100%; outline: none; }
+  #veil {
+    position: fixed; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 14px;
+    background: #120f14; color: #d8d2c8; cursor: pointer;
+    font: 16px/1.4 system-ui, sans-serif; text-align: center; padding: 16px;
+  }
+  #veil h1 { margin: 0; font-size: 44px; letter-spacing: 0.06em; color: #f2ede4; }
+  #veil .hint { opacity: 0.7; font-size: 14px; }
+  #veil.ready .loading { display: none; }
+  #veil:not(.ready) .play { display: none; }
+  #veil .play { font-size: 20px; color: #f2ede4; border: 1px solid #6b6260; padding: 10px 22px; border-radius: 6px; }
+  #veil .error { color: #e05a4f; white-space: pre-wrap; max-width: 640px; }
+</style>
+</head>
+<body>
+<canvas id="tarborn" tabindex="0"></canvas>
+<div id="veil">
+  <h1>TARBORN</h1>
+  <div class="loading">Loading…</div>
+  <div class="play">Click to play</div>
+  <div class="hint">Keyboard or gamepad. Click once so the browser lets the game make sound.</div>
+</div>
+<script>
+// Browsers keep audio silent until the page gets a click or key press. The
+// game opens its audio output at startup, before that, so remember every
+// AudioContext it makes and resume them all on the first gesture.
+(() => {
+  const contexts = [];
+  for (const name of ["AudioContext", "webkitAudioContext"]) {
+    const Original = window[name];
+    if (!Original) continue;
+    window[name] = new Proxy(Original, {
+      construct(target, args, newTarget) {
+        const ctx = Reflect.construct(target, args, newTarget);
+        contexts.push(ctx);
+        return ctx;
+      },
+    });
+  }
+  const resume = () => contexts.forEach((c) => c.state !== "running" && c.resume());
+  for (const ev of ["pointerdown", "keydown", "touchstart"]) {
+    window.addEventListener(ev, resume, { capture: true });
+  }
+  window.__tarbornAudio = contexts;
+})();
+</script>
+<script type="module">
+import init from "./tarborn.js";
+const veil = document.getElementById("veil");
+const canvas = document.getElementById("tarborn");
+veil.addEventListener("click", () => {
+  if (!veil.classList.contains("ready")) return;
+  veil.remove();
+  canvas.focus();
+});
+// The game ships gzipped (a quarter of the size); unpack it here so any
+// static host works, whatever it does about compression.
+async function wasmBytes() {
+  const response = await fetch("./tarborn_bg.wasm.gz");
+  if (!response.ok) throw new Error(`downloading the game: HTTP ${response.status}`);
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes; // host already unpacked it
+  const unpacked = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return new Uint8Array(await new Response(unpacked).arrayBuffer());
+}
+try {
+  await init({ module_or_path: await wasmBytes() });
+  veil.classList.add("ready");
+} catch (e) {
+  // Bevy's event loop throws a harmless "control flow" exception once it
+  // takes over the page; anything else is a real failure.
+  const text = String((e && e.message) || e);
+  if (text.includes("Using exceptions for control flow")) {
+    veil.classList.add("ready");
+  } else {
+    veil.querySelector(".loading").outerHTML = `<div class="error">The game failed to start:\n${text}</div>`;
+    throw e;
+  }
+}
+</script>
+</body>
+</html>

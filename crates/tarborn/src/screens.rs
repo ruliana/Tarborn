@@ -281,7 +281,6 @@ fn spawn_ui(mut commands: Commands, flow: Res<RunFlow>) {
                 width: Val::Percent(100.0),
                 height: Val::Percent(100.0),
                 flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 row_gap: Val::Px(p.text_size * 0.8),
                 ..default()
@@ -290,19 +289,37 @@ fn spawn_ui(mut commands: Commands, flow: Res<RunFlow>) {
             GlobalZIndex(100),
         ))
         .with_children(|root| {
-            root.spawn((
-                Label::Title,
-                Text::new(""),
-                font(p.title_size),
-                TextColor(INK),
-            ));
-            root.spawn((
-                Label::Lines,
-                Text::new(""),
-                font(p.text_size),
-                TextColor(DIM_INK),
-                TextLayout::justify(Justify::Center),
-            ));
+            // The menu holds still while the texts around it change: the
+            // space above and below it is split evenly whatever they hold,
+            // the title and lines grow up from the menu, and the help grows
+            // down from it. So a help that wraps to two lines moves nothing.
+            let around = |justify_content| Node {
+                width: Val::Percent(100.0),
+                flex_grow: 1.0,
+                flex_basis: Val::Px(0.0),
+                min_height: Val::Px(0.0),
+                flex_direction: FlexDirection::Column,
+                justify_content,
+                align_items: AlignItems::Center,
+                row_gap: Val::Px(p.text_size * 0.8),
+                ..default()
+            };
+            root.spawn(around(JustifyContent::End))
+                .with_children(|above| {
+                    above.spawn((
+                        Label::Title,
+                        Text::new(""),
+                        font(p.title_size),
+                        TextColor(INK),
+                    ));
+                    above.spawn((
+                        Label::Lines,
+                        Text::new(""),
+                        font(p.text_size),
+                        TextColor(DIM_INK),
+                        TextLayout::justify(Justify::Center),
+                    ));
+                });
             root.spawn(Node {
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
@@ -339,13 +356,16 @@ fn spawn_ui(mut commands: Commands, flow: Res<RunFlow>) {
                     );
                 }
             });
-            root.spawn((
-                Label::Help,
-                Text::new(""),
-                font(p.text_size * 0.75),
-                TextColor(DIM_INK),
-                TextLayout::justify(Justify::Center),
-            ));
+            root.spawn(around(JustifyContent::Start))
+                .with_children(|below| {
+                    below.spawn((
+                        Label::Help,
+                        Text::new(""),
+                        font(p.text_size * 0.75),
+                        TextColor(DIM_INK),
+                        TextLayout::justify(Justify::Center),
+                    ));
+                });
         });
 }
 

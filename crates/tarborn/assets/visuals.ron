@@ -193,7 +193,7 @@
     ),
 
     // Organic enemy motion, visual only (hitboxes and timings don't change).
-    // O cycles the variants in play; `start` is the one shown first.
+    // The toggle menu (0) cycles the variants in play; `start` is the one shown first.
     // Speeds are m/s; spring stiffness is per s^2 and damping per s (lower
     // damping = more overshoot); sizes are fractions of the enemy radius.
     organic: (

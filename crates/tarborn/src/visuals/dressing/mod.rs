@@ -34,6 +34,7 @@ use super::Look;
 use super::fill::Fill;
 use super::tuning::{VisualTuning, linear, srgb};
 use super::wfc::Rng;
+use crate::toggles::{AddToggle, Toggles};
 use crate::{Game, PIXELS_PER_METER};
 use set::DressingSet;
 use shape::Shape;
@@ -54,6 +55,7 @@ impl Plugin for DressingPlugin {
         app.add_plugins(Material2dPlugin::<BodyMaterial>::default())
             .init_resource::<Dressing>()
             .init_resource::<Built>()
+            .add_toggle("dressing", "Dressing")
             .add_systems(Startup, spawn);
     }
 }
@@ -154,11 +156,13 @@ fn reload_sets(
     }
 }
 
-fn cycle_set(keys: Res<ButtonInput<KeyCode>>, mut dressing: ResMut<Dressing>) {
-    if keys.just_pressed(KeyCode::KeyB) {
+/// The toggle menu's "Dressing" cycles the sets.
+fn cycle_set(mut toggles: ResMut<Toggles>, mut dressing: ResMut<Dressing>) {
+    if toggles.pressed("dressing") {
         dressing.current = (dressing.current + 1) % dressing.sets.len();
         info!("dressing: {}", dressing.set().name);
     }
+    toggles.show("dressing", &dressing.set().name);
 }
 
 // ---------------------------------------------------------------- entities

@@ -21,6 +21,8 @@ use std::time::{Duration, SystemTime};
 use tarborn_sfx::{Library, SAMPLE_RATE, Sfx};
 use tarborn_sim::{AttackPhase, DT, Enemy, Event, HitKind, Sim, State};
 
+use crate::toggles::{AddToggle, Toggles};
+
 /// The sound file built into the game, used when the file on disk is missing.
 const BUILT_IN: &str = include_str!("../assets/sfx.ron");
 
@@ -279,6 +281,7 @@ impl Plugin for SoundPlugin {
     fn build(&self, app: &mut App) {
         app.add_audio_source::<Synth>()
             .init_resource::<SoundCues>()
+            .add_toggle("mute", "Sound")
             .add_systems(Startup, load_bank)
             .add_systems(
                 Update,
@@ -476,9 +479,9 @@ fn reload_bank(
     }
 }
 
-/// M mutes and unmutes.
-fn toggle_mute(keys: Res<ButtonInput<KeyCode>>, mut bank: ResMut<SoundBank>) {
-    if keys.just_pressed(KeyCode::KeyM) {
+/// The toggle menu's "Sound" mutes and unmutes (the music shows it).
+fn toggle_mute(toggles: Res<Toggles>, mut bank: ResMut<SoundBank>) {
+    if toggles.pressed("mute") {
         bank.muted = !bank.muted;
     }
 }

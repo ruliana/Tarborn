@@ -25,6 +25,7 @@ use bevy::sprite_render::{AlphaMode2d, Material2d, Material2dPlugin};
 use tarborn_sim::combat::SPIT_RADIUS;
 use tarborn_sim::{AttackPhase, Enemy, EnemyKind, Event, HitKind, Portal, PortalPhase, Sim, State};
 
+use crate::toggles::{AddToggle, Toggles};
 use crate::{Game, InputLatch, PIXELS_PER_METER, Room};
 pub use dressing::Dressing;
 use face::{Eye, Mood, Pose};
@@ -64,6 +65,8 @@ impl Plugin for VisualsPlugin {
         .init_resource::<Stains>()
         .init_resource::<Faces>()
         .init_resource::<OrganicChoice>()
+        .add_toggle("enemy_motion", "Enemy motion")
+        .add_toggle("look", "Look")
         .add_systems(Startup, (spawn_layers, organic::spawn_label))
         .add_systems(
             Update,
@@ -129,24 +132,30 @@ impl Ink {
     }
 }
 
-/// O cycles the organic enemy motion variants (see [`organic`]).
+/// The toggle menu's "Enemy motion" cycles the organic enemy motion
+/// variants (see [`organic`]).
 fn cycle_organic(
-    keys: Res<ButtonInput<KeyCode>>,
+    mut toggles: ResMut<Toggles>,
     time: Res<Time>,
     tuning: Res<VisualTuning>,
     mut choice: ResMut<OrganicChoice>,
 ) {
     choice.label_left = (choice.label_left - time.delta_secs()).max(0.0);
-    if keys.just_pressed(KeyCode::KeyO) {
+    if toggles.pressed("enemy_motion") {
         choice.cycle(&tuning.organic);
         if let Some(v) = choice.current(&tuning.organic) {
             info!("enemy motion: {}", v.name);
         }
     }
+    let name = choice
+        .current(&tuning.organic)
+        .map_or("", |v| v.name.as_str());
+    toggles.show("enemy_motion", name);
 }
 
-fn cycle_look(keys: Res<ButtonInput<KeyCode>>, mut look: ResMut<Look>) {
-    if keys.just_pressed(KeyCode::KeyV) {
+/// The toggle menu's "Look" cycles lines, Pitch and dithered Pitch.
+fn cycle_look(mut toggles: ResMut<Toggles>, mut look: ResMut<Look>) {
+    if toggles.pressed("look") {
         *look = match *look {
             Look::Lines => Look::Pitch,
             Look::Pitch => Look::PitchDither,
@@ -154,6 +163,12 @@ fn cycle_look(keys: Res<ButtonInput<KeyCode>>, mut look: ResMut<Look>) {
         };
         info!("look: {:?}", *look);
     }
+    let name = match *look {
+        Look::Lines => "lines",
+        Look::Pitch => "Pitch",
+        Look::PitchDither => "Pitch, dithered",
+    };
+    toggles.show("look", name);
 }
 
 type AnyLayer = Or<(

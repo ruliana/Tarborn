@@ -236,6 +236,19 @@ impl Pose {
         }
     }
 
+    /// The pose with its height multiplied by `stretch` (the width follows
+    /// as it does for a mood's stretch), `shear` added, and everything scaled
+    /// by `swell`, still anchored at the feet.
+    pub fn bent(self, stretch: f32, shear: f32, swell: f32) -> Self {
+        let sy = (self.sy * stretch).max(0.05);
+        Self {
+            feet: self.feet,
+            sx: swell / sy.sqrt(),
+            sy: sy * swell,
+            shear: self.shear + shear,
+        }
+    }
+
     pub fn apply(&self, p: Vec2) -> Vec2 {
         let d = p - self.feet;
         self.feet + Vec2::new(d.x * self.sx + d.y * self.shear, d.y * self.sy)

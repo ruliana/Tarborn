@@ -92,6 +92,7 @@ Two buttons, plus the stick:
 | Switch room (arena / training / dressing) | T |               |
 | Mute    | M                      |                                 |
 | Cycle look (lines / Pitch / dithered) | V |                    |
+| Cycle enemy motion (original / soft / hoppy / gooey) | O |   |
 | Cycle level dressing (industrial / forest) | B |               |
 | Camera effects on/off (A/B) | C |                            |
 

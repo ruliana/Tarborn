@@ -18,7 +18,7 @@ const BUILT_IN_PARAMS: &str = include_str!("../../tarborn/assets/pcg/generate.ro
 /// Tunables for accepting chunks, from `assets/pcg/generate.ron`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GenerateParams {
-    pub distinct_branches: bool,
+    pub branch_bands: usize,
     pub tune_steps: usize,
     pub exploit_bands: usize,
     pub candidates: usize,
@@ -176,11 +176,11 @@ impl Generator {
                 d.bands[exit] = measured;
             }
         }
-        if self.params.distinct_branches && n > 2 {
+        if n > 2 {
             let mut seen = bands.clone();
             seen.sort();
             seen.dedup();
-            if seen.len() < bands.len() {
+            if seen.len() < self.params.branch_bands.min(bands.len()) {
                 return Outcome::Rejected(format!("branch exits share a band: {bands:?}"));
             }
         }

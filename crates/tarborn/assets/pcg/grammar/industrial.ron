@@ -42,9 +42,11 @@
         (pick: Burst, weight: 1.0),
     ],
     // Difficulty bands, by the bots' measured route difficulty (0 to 1).
+    // Set from the tertiles in assets/pcg/library_report.md, so each band
+    // holds about a third of the routes.
     bands: [
-        (name: "easy", max: 0.3),
-        (name: "medium", max: 0.6),
+        (name: "easy", max: 0.6),
+        (name: "medium", max: 0.78),
         (name: "hard", max: 1.0),
     ],
     band_weights: [3.0, 2.0, 1.5],

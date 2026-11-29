@@ -1,10 +1,10 @@
 // The offline chunk generator: what it takes for a realised chunk to enter
 // the library. Bands are the grammar's difficulty bands.
 (
-    // A branch's exits must land in different bands (after tuning and
-    // relabelling), or it is rejected: a branch whose ways out are all
-    // alike isn't a choice.
-    distinct_branches: true,
+    // A branch's exits must land in at least this many different bands
+    // (after tuning and relabelling), or it is rejected: a branch whose
+    // ways out are all alike isn't a choice.
+    branch_bands: 2,
     // Tuning: up to this many rounds of moving an off-band exit's features
     // one band toward its target and measuring again.
     tune_steps: 2,

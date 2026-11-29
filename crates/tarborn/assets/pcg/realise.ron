@@ -1,0 +1,63 @@
+// The realiser: turns a grammar derivation into chunk geometry. Units are
+// metres. Every chunk is a whole number of cells (one screen each), so
+// chunks line up when assembled. Per-band lists are indexed by difficulty
+// band (easy, medium, hard).
+(
+    // One cell: a screen, snapped to the 0.5 m chunk grid.
+    module: (22.0, 12.0),
+    // Raster cell for carving and merging. Must divide the module.
+    grid: 0.5,
+    // Outer walls, floor and the raised ledges, measured up from a cell's
+    // bottom edge.
+    wall: 1.0,
+    floor_low: 2.0,
+    floor_high: 7.0,
+    // Side openings are this tall; floor and ceiling holes this wide.
+    slot_height: 3.0,
+    hole_width: 3.0,
+    // Raised ledges reach this far in from the cell's edge.
+    ledge_length: 4.5,
+    ledge_thickness: 0.5,
+    // Flat floor kept clear next to every opening.
+    landing: 3.0,
+    // Gaps: pit width as a share of the running jump's reach, per band.
+    gap_share: [0.3, 0.45, 0.6],
+    min_gap: 2.0,
+    // Floor before a gap for the run-up.
+    run_up: 4.0,
+    pit_depth: 1.5,
+    spike_height: 0.3,
+    // Ceiling crawls: pit width as a share of the room between landings,
+    // and the ceiling's height over the floor, per band.
+    ceiling_share: [0.45, 0.55, 0.7],
+    ceiling_clearance: [2.6, 2.4, 2.2],
+    ceiling_thickness: 1.0,
+    ceiling_overhang: 1.0,
+    // Steps: each rise as a share of the move's peak height (a jump, or a
+    // charged burst for Burst access), per band; platform widths per band;
+    // horizontal space between platforms per band.
+    step_share: [0.55, 0.7, 0.85],
+    step_width: [4.0, 3.0, 2.0],
+    step_gap: [0.5, 1.0, 1.5],
+    // A column hanging from the ceiling next to a ceiling hole, to stick to
+    // and climb up into the hole (Wall access to the top). Its foot is this
+    // far above the floor, per band.
+    column_width: 2.0,
+    column_clearance: [2.5, 2.9, 3.3],
+    // Bumps on a traverse: up to this many, this tall and wide at most.
+    bumps: 2,
+    bump_height: 1.0,
+    bump_width: (1.5, 4.0),
+    // Enemies stand at least this far apart and from openings.
+    enemy_spacing: 3.0,
+    // Reward slots float this high over the floor, this far in from an exit.
+    reward_height: 1.2,
+    reward_inset: 2.0,
+    // Placements tried per feature before falling back to a simpler one.
+    tries: 12,
+    // Free space kept above each platform and pit for the blob.
+    headroom: 1.5,
+    // Merged solids overlap their solid neighbours this much, so the blob
+    // rolls over seams between them without catching.
+    overlap: 0.25,
+)

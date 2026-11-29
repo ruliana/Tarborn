@@ -313,6 +313,17 @@ impl Derivation {
         path
     }
 
+    /// The lowest and highest cell positions: the chunk's bounding box in cells.
+    pub fn cell_box(&self) -> ((i32, i32), (i32, i32)) {
+        let lo = self.cells.iter().fold((i32::MAX, i32::MAX), |m, c| {
+            (m.0.min(c.at.0), m.1.min(c.at.1))
+        });
+        let hi = self.cells.iter().fold((i32::MIN, i32::MIN), |m, c| {
+            (m.0.max(c.at.0), m.1.max(c.at.1))
+        });
+        (lo, hi)
+    }
+
     /// The beats the derivation asks for along the route from the entry to
     /// socket `exit`, from the productions it used.
     pub fn intended_beats(&self, exit: usize) -> Vec<BeatKind> {
@@ -392,7 +403,10 @@ impl Derivation {
                     (a == i && p == portal) || (b == i && p.opposite() == portal)
                 });
                 let socket = self.sockets.contains(&(i, portal));
-                if socket && across.is_some() {
+                let (lo, hi) = self.cell_box();
+                let (nx, ny) = (cell.at.0 + dx, cell.at.1 + dy);
+                let off_box = nx < lo.0 || nx > hi.0 || ny < lo.1 || ny > hi.1;
+                if socket && (across.is_some() || !off_box) {
                     return Err(format!("cell {i}: socket {portal:?} faces another cell"));
                 }
                 if !socket && !linked {
@@ -579,11 +593,21 @@ fn propose_once(grammar: &Grammar, sockets: Option<usize>, seed: u64) -> Option<
     }
 
     // Sockets: openings on edges that face out of the chunk.
+    let lo = at
+        .iter()
+        .fold((i32::MAX, i32::MAX), |m, c| (m.0.min(c.0), m.1.min(c.1)));
+    let hi = at
+        .iter()
+        .fold((i32::MIN, i32::MIN), |m, c| (m.0.max(c.0), m.1.max(c.1)));
     let mut free: Vec<(usize, Opening)> = Vec::new();
     for (i, &p) in at.iter().enumerate() {
         for portal in Opening::ALL {
             let (dx, dy) = portal.step();
-            if index_of((p.0 + dx, p.1 + dy)).is_none() {
+            // Only edges on the chunk's bounding box: the filler of an L or
+            // S shape is solid, and assembly treats it as taken.
+            let (nx, ny) = (p.0 + dx, p.1 + dy);
+            let outside = nx < lo.0 || nx > hi.0 || ny < lo.1 || ny > hi.1;
+            if outside {
                 free.push((i, portal));
             }
         }

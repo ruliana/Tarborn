@@ -43,8 +43,8 @@
     ],
     // Difficulty bands, by the bots' measured route difficulty (0 to 1).
     bands: [
-        (name: "easy", max: 0.45),
-        (name: "medium", max: 0.62),
+        (name: "easy", max: 0.8),
+        (name: "medium", max: 0.88),
         (name: "hard", max: 1.0),
     ],
     band_weights: [3.0, 2.0, 1.5],

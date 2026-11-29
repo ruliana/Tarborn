@@ -8,6 +8,7 @@ pub mod arena;
 pub mod beat;
 pub mod blob;
 pub mod combat;
+pub mod contact;
 pub mod controller;
 pub mod enemy;
 pub mod level;
@@ -16,6 +17,7 @@ pub use arena::{ARENA_SPAWN, Arena, Phase};
 pub use beat::{BeatClock, BeatPosition, BeatSnap};
 pub use blob::{Blob, BlobParams, TarModes};
 pub use combat::{CombatParams, Projectile};
+pub use contact::ContactParams;
 pub use controller::{Controller, Event, FeelParams, HitKind, Intent};
 pub use enemy::{AttackPhase, Enemy, EnemyKind, State};
 pub use level::{Level, Solid};
@@ -77,6 +79,8 @@ pub struct Sim {
     pub blob: Blob,
     pub controller: Controller,
     pub combat: CombatParams,
+    /// How the blob and enemies push each other apart.
+    pub contact: ContactParams,
     pub enemies: Vec<Enemy>,
     /// Regions that hurt the player on touch, such as spikes.
     pub hazards: Vec<Solid>,
@@ -114,6 +118,9 @@ pub struct Sim {
     /// Time left counting the blob as standing on top of an enemy (not in
     /// the air, so it can't grab it). Refreshed while it rests on one.
     pub(crate) on_enemy_left: f32,
+    /// Each enemy's offset from the blob's centre at the end of the last
+    /// tick (None if it wasn't in contact), to catch fast passes.
+    pub(crate) contact_offsets: Vec<Option<Vec2>>,
 }
 
 impl Sim {
@@ -134,6 +141,8 @@ impl Sim {
             health: combat.max_health,
             max_health: combat.max_health,
             combat,
+            contact: ContactParams::default(),
+            contact_offsets: Vec::new(),
             dead: false,
             tick: 0,
             clock: BeatClock::default(),

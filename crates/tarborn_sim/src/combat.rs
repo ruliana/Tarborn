@@ -116,9 +116,7 @@ pub(crate) fn resolve(sim: &mut Sim, intent: Intent, events: &mut Vec<Event>) {
         shockwave(sim, at, events);
     }
     sim.on_enemy_left = (sim.on_enemy_left - DT).max(0.0);
-    for i in 0..sim.enemies.len() {
-        push_blob_out(sim, i);
-    }
+    crate::contact::resolve(sim);
     hazards(sim, events);
     pickups(sim, events);
 }
@@ -499,37 +497,6 @@ fn eating(sim: &mut Sim, events: &mut Vec<Event>) {
             sim.enemies[j].die();
             sim.enemies[i].eat();
             events.push(Event::Eaten { enemy: i, prey: j });
-        }
-    }
-}
-
-/// Enemies are solid to the blob: push any point inside one back out.
-fn push_blob_out(sim: &mut Sim, i: usize) {
-    let enemy = &sim.enemies[i];
-    if !enemy.alive() || enemy.held || enemy.state == State::Dodging {
-        return;
-    }
-    let reach = enemy.radius + sim.blob.params.point_radius;
-    let footing = sim.controller.params.enemy_footing_normal_y;
-    for (q, v) in sim
-        .blob
-        .positions
-        .iter_mut()
-        .zip(sim.blob.velocities.iter_mut())
-    {
-        let offset = *q - enemy.position;
-        let distance = offset.length();
-        if distance >= reach {
-            continue;
-        }
-        let normal = offset.try_normalize().unwrap_or(Vec2::Y);
-        if normal.y > footing {
-            sim.on_enemy_left = sim.controller.params.enemy_footing_memory;
-        }
-        *q = enemy.position + normal * reach;
-        let into = (*v - enemy.velocity).dot(normal);
-        if into < 0.0 {
-            *v -= normal * into;
         }
     }
 }

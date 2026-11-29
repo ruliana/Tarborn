@@ -164,6 +164,14 @@ impl Socket {
     }
 }
 
+/// A point where assembly may place a reward: just inside `socket`, so a
+/// way that comes in through that socket passes it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RewardSlot {
+    pub at: Vec2,
+    pub socket: usize,
+}
+
 /// An enemy placed in a chunk.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EnemySlot {
@@ -252,6 +260,9 @@ pub struct Route {
     /// shortcut.
     #[serde(default)]
     pub shortcut: bool,
+    /// Its easiest way sticks to a wall or ceiling.
+    #[serde(default)]
+    pub sticky: bool,
 }
 
 /// Where a chunk came from.
@@ -289,6 +300,9 @@ pub struct Chunk {
     /// Tar drops that heal.
     #[serde(default)]
     pub pickups: Vec<Vec2>,
+    /// Drops that give health above the maximum.
+    #[serde(default)]
+    pub overheal: Vec<Vec2>,
     #[serde(default)]
     pub enemies: Vec<EnemySlot>,
     /// Where enemies come back from. Dead enemies otherwise stay dead.
@@ -298,7 +312,7 @@ pub struct Chunk {
     pub sockets: Vec<Socket>,
     /// Points where assembly may place a reward.
     #[serde(default)]
-    pub reward_slots: Vec<Vec2>,
+    pub reward_slots: Vec<RewardSlot>,
     #[serde(default)]
     pub routes: Vec<Route>,
     /// Where the blob starts, for a room played on its own.
@@ -399,7 +413,7 @@ impl Chunk {
             self.reward_slots
                 .iter()
                 .enumerate()
-                .map(|(i, &p)| (format!("reward slot {i}"), p, true)),
+                .map(|(i, r)| (format!("reward slot {i}"), r.at, true)),
         );
         points.extend(
             self.enemies
@@ -533,6 +547,7 @@ impl Chunk {
             .collect();
         sim.hazards = self.hazards.iter().map(Shape::solid).collect();
         sim.pickups = self.pickups.clone();
+        sim.overheal = self.overheal.clone();
         if let Some(view) = self.view {
             sim.view = view;
         }
@@ -593,6 +608,7 @@ impl Chunk {
             solids: sim.level.solids.iter().map(Shape::from_solid).collect(),
             hazards: sim.hazards.iter().map(Shape::from_solid).collect(),
             pickups: sim.pickups.clone(),
+            overheal: sim.overheal.clone(),
             enemies: sim.enemies.iter().map(slot).collect(),
             portals: sim
                 .portals

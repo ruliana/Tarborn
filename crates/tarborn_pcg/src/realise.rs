@@ -22,7 +22,7 @@ use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tarborn_sim::EnemyKind;
 
-use crate::chunk::{Chunk, EnemySlot, Meta, Shape, Side, Socket, SocketKind};
+use crate::chunk::{Chunk, EnemySlot, Meta, RewardSlot, Shape, Side, Socket, SocketKind};
 use crate::grammar::{Access, CellPlan, Derivation, Opening, Section};
 use crate::reach::ReachModel;
 use crate::{ChunkError, Rng};
@@ -377,6 +377,7 @@ impl Realiser {
             solids: Vec::new(),
             hazards: Vec::new(),
             pickups: Vec::new(),
+            overheal: Vec::new(),
             enemies: Vec::new(),
             portals: Vec::new(),
             sockets: Vec::new(),
@@ -414,11 +415,9 @@ impl Realiser {
                 .sockets
                 .push(p.socket(self.origin(d, cell), opening, access));
         }
-        // Reward slots: just inside every exit aimed above the easiest band.
-        for (i, &(cell, opening)) in d.sockets.iter().enumerate().skip(1) {
-            if d.bands[i] == 0 {
-                continue;
-            }
+        // Reward slots: just inside every socket. Assembly fills the ones a
+        // harder way comes in through.
+        for (i, &(cell, opening)) in d.sockets.iter().enumerate() {
             let o = self.origin(d, cell);
             let point = p.opening_point(opening);
             let inward = match opening {
@@ -432,7 +431,7 @@ impl Realiser {
             };
             let at = o + Vec2::new(point.x, floor + p.reward_height) + inward * p.reward_inset;
             if !raster.solid_at(at) {
-                chunk.reward_slots.push(at);
+                chunk.reward_slots.push(RewardSlot { at, socket: i });
             }
         }
         chunk.solids = raster

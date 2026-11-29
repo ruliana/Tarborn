@@ -1,0 +1,73 @@
+//! Stage assembly from the generated library: every seed gives a stage
+//! whose exit is reachable the easy way, that is one valid walled-in
+//! chunk, that starts the blob in open air, and that is the same stage
+//! every time for the same seed.
+
+use std::time::Instant;
+
+use tarborn_pcg::library::Library;
+use tarborn_pcg::{Assembler, Chunk, ChunkParams, RealiseParams, Shape, StageParams, assets_dir};
+
+fn setup() -> (Vec<Chunk>, StageParams) {
+    let index = Library::load(&assets_dir().join("pcg/library.ron")).unwrap();
+    let chunks = index
+        .load_chunks(
+            &assets_dir().join("chunks/library"),
+            &ChunkParams::default(),
+        )
+        .unwrap();
+    let stage = StageParams::load(&assets_dir().join("stages/level1.ron")).unwrap();
+    (chunks, stage)
+}
+
+#[test]
+fn every_seed_gives_a_playable_first_level() {
+    let (chunks, stage) = setup();
+    let realise = RealiseParams::default();
+    let assembler = Assembler {
+        library: &chunks,
+        stage: &stage,
+        realise: &realise,
+    };
+    let params = ChunkParams::default();
+    let mut slowest = 0.0f32;
+    for seed in 0..24 {
+        let clock = Instant::now();
+        let built = assembler
+            .build(seed)
+            .unwrap_or_else(|| panic!("seed {seed}: no stage"));
+        slowest = slowest.max(clock.elapsed().as_secs_f32());
+        let r = &built.report;
+        assert!(r.chunks >= stage.chunks.0, "seed {seed}: {r:?}");
+        assert!(r.easy_band <= stage.max_easy_band, "seed {seed}: {r:?}");
+        assert!(r.paths >= 1, "seed {seed}: {r:?}");
+        assert!(
+            !r.broken.iter().any(|b| b.contains("can't be reached")),
+            "seed {seed}: {r:?}"
+        );
+        let chunk = &built.chunk;
+        chunk
+            .validate(&params)
+            .unwrap_or_else(|e| panic!("seed {seed}: {e}"));
+        assert!(
+            chunk.sockets.is_empty(),
+            "seed {seed}: the stage is walled in"
+        );
+        // Validation puts the spawn in open air; the exit must be too.
+        assert!(chunk.spawn.is_some(), "seed {seed}: a stage has a spawn");
+        let (at, half) = built.exit;
+        assert!(half.min_element() > 0.0, "seed {seed}: exit region {half}");
+        let inside = |s: &Shape| match s {
+            Shape::Rect(a, b) => at.cmpgt(*a).all() && at.cmplt(*b).all(),
+            Shape::Poly(_) => false,
+        };
+        assert!(
+            !chunk.solids.iter().any(inside),
+            "seed {seed}: exit {at} inside a solid"
+        );
+        // The same seed builds the same stage.
+        let again = assembler.build(seed).unwrap();
+        assert_eq!(again.placed, built.placed, "seed {seed}");
+    }
+    assert!(slowest < 5.0, "assembly took {slowest} s");
+}

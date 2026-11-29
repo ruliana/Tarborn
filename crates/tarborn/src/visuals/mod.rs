@@ -771,6 +771,14 @@ fn build_actors(
         fill.circle(at, r, 16, tar);
         fill.circle(at + Vec2::new(-0.3, 0.35) * r, r * 0.22, 8, shine);
     }
+    // Rich drops: bigger, with a second shine.
+    let rich = r * tuning.tar.overheal_scale;
+    for pickup in &sim.overheal {
+        let at = *pickup * PIXELS_PER_METER;
+        fill.circle(at, rich, 20, tar);
+        fill.circle(at + Vec2::new(-0.3, 0.35) * rich, rich * 0.22, 8, shine);
+        fill.circle(at + Vec2::new(0.3, -0.2) * rich, rich * 0.12, 8, shine);
+    }
 
     blob_eyes(
         &mut eyes,

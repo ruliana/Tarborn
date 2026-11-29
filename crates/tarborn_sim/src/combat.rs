@@ -16,6 +16,8 @@ use crate::{DT, Sim, TarModes};
 #[derive(Clone, Debug, PartialEq)]
 pub struct CombatParams {
     pub max_health: u32,
+    /// Health a rich drop can give above `max_health`, at most.
+    pub overheal_cap: u32,
     /// Extra reach beyond the shapes when checking contact. Generous on purpose.
     pub hit_reach: f32,
     pub lunge_damage: f32,
@@ -58,6 +60,7 @@ impl Default for CombatParams {
     fn default() -> Self {
         Self {
             max_health: 2,
+            overheal_cap: 2,
             hit_reach: 0.12,
             lunge_damage: 25.0,
             slam_damage: 40.0,
@@ -588,13 +591,20 @@ pub(crate) fn hurt_player(sim: &mut Sim, away: f32, events: &mut Vec<Event>) {
 }
 
 fn pickups(sim: &mut Sim, events: &mut Vec<Event>) {
-    if sim.health >= sim.max_health {
-        return;
-    }
     let center = sim.blob.center();
     let reach = sim.combat.pickup_radius + sim.blob.params.radius;
-    if let Some(index) = sim.pickups.iter().position(|p| p.distance(center) < reach) {
+    if sim.health < sim.max_health
+        && let Some(index) = sim.pickups.iter().position(|p| p.distance(center) < reach)
+    {
         sim.pickups.remove(index);
+        sim.health += 1;
+        events.push(Event::Healed { health: sim.health });
+    }
+    // Rich drops heal past the maximum, up to the cap.
+    if sim.health < sim.max_health + sim.combat.overheal_cap
+        && let Some(index) = sim.overheal.iter().position(|p| p.distance(center) < reach)
+    {
+        sim.overheal.remove(index);
         sim.health += 1;
         events.push(Event::Healed { health: sim.health });
     }

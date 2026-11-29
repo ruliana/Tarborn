@@ -196,6 +196,10 @@ impl Generator {
                     scores,
                     band: scores.map(|s| self.grammar.band_of(s.difficulty)),
                     shortcut: t.from == 0 && shortcuts[t.to],
+                    sticky: t
+                        .measured
+                        .as_ref()
+                        .is_some_and(|m| sticky(&m.easiest.beats)),
                 }
             })
             .collect();

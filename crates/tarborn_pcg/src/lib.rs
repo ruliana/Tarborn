@@ -6,10 +6,13 @@
 //! metrics, the offline chunk generator and the runtime assembler all build
 //! on this crate, and none of it depends on Bevy.
 
+pub mod archive;
+pub mod assemble;
 pub mod beats;
 pub mod chunk;
 pub mod generate;
 pub mod grammar;
+pub mod library;
 pub mod metrics;
 pub mod planner;
 pub mod reach;
@@ -18,10 +21,11 @@ pub mod tape;
 pub mod verify;
 
 pub use chunk::{
-    Chunk, ChunkError, ChunkParams, EnemySlot, Meta, PortalSlot, Route, Scores, Shape, Side,
-    Socket, SocketKind, solid_bounds,
+    Chunk, ChunkError, ChunkParams, EnemySlot, Meta, PortalSlot, RewardSlot, Route, Scores, Shape,
+    Side, Socket, SocketKind, solid_bounds,
 };
 
+pub use assemble::{Assembler, Stage, StageParams, StageReport};
 pub use beats::{Beat, BeatDetector, BeatKind, BeatParams};
 pub use generate::{Accepted, GenerateParams, Generator, Outcome};
 pub use grammar::{

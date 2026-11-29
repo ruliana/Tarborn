@@ -3,7 +3,7 @@
 
 use glam::Vec2;
 use tarborn_pcg::{
-    Chunk, ChunkError, ChunkParams, Route, Shape, Side, Socket, SocketKind, chunk_dir,
+    Chunk, ChunkError, ChunkParams, RewardSlot, Route, Shape, Side, Socket, SocketKind, chunk_dir,
 };
 use tarborn_sim::{ARENA_SPAWN, Intent, Sim, Solid, TarModes};
 
@@ -152,6 +152,7 @@ fn corridor() -> Chunk {
         ],
         hazards: vec![],
         pickups: vec![],
+        overheal: vec![],
         enemies: vec![],
         portals: vec![],
         sockets: vec![
@@ -168,13 +169,17 @@ fn corridor() -> Chunk {
                 kind: SocketKind::Walk,
             },
         ],
-        reward_slots: vec![v(5.0, 2.0)],
+        reward_slots: vec![RewardSlot {
+            at: v(5.0, 2.0),
+            socket: 0,
+        }],
         routes: vec![Route {
             from: 0,
             to: 1,
             scores: None,
             band: None,
             shortcut: false,
+            sticky: false,
         }],
         spawn: None,
         view: None,
@@ -235,6 +240,7 @@ fn validation_catches_bad_chunks() {
         scores: None,
         band: None,
         shortcut: false,
+        sticky: false,
     });
     assert!(
         problems(&dangling)
@@ -243,7 +249,10 @@ fn validation_catches_bad_chunks() {
     );
 
     let mut buried = corridor();
-    buried.reward_slots.push(v(5.0, 0.5));
+    buried.reward_slots.push(RewardSlot {
+        at: v(5.0, 0.5),
+        socket: 0,
+    });
     assert!(
         problems(&buried)
             .iter()

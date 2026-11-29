@@ -209,13 +209,19 @@ fn run_flow(
                 let params = flow.0.params.clone();
                 let id = params.stages[stage].clone();
                 info!("loading stage {} ({id}) of seed {seed}", stage + 1);
-                // Stages are placeholders for now and ignore the seed; the
-                // assembler will build them from it.
+                // Each stage of a run gets its own seed from the run's.
+                let stage_seed = seed
+                    .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                    .wrapping_add(stage as u64);
                 let task = AsyncComputeTaskPool::get().spawn(async move {
-                    let (mut sim, exit) =
-                        rooms::load_stage(&id, params.exit_depth, params.seal_thickness)?;
+                    let (mut sim, exit) = rooms::load_stage(
+                        &id,
+                        stage_seed,
+                        params.exit_depth,
+                        params.seal_thickness,
+                    )?;
                     if let Some(health) = health {
-                        sim.health = health.clamp(1, sim.max_health);
+                        sim.health = health.clamp(1, sim.max_health + sim.combat.overheal_cap);
                     }
                     Ok((sim, Some(exit)))
                 });

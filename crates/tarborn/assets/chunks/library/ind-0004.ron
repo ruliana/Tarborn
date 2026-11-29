@@ -1,0 +1,101 @@
+(
+    id: "ind-0004",
+    meta: (
+        seed: 8195237237126968761,
+        derivation: "industrial 2x1: in0=c0.Low(Left) out1=c1.Bottom[b1] | c0 Encounter[b1] [Skitter, Skitter] | c1 Encounter[b1] [Guard, Grub]",
+        generator: "tarborn_pcg realise v1",
+        set: Some("industrial"),
+        source: Some((
+            grammar: "industrial",
+            shape: "2x1",
+            cells: [(at: (0, 0), portals: [Low(Left), Low(Right)], section: Encounter, band: 1, access: [], enemies: [Skitter, Skitter], seed: 15738578670294807556), (at: (1, 0), portals: [Low(Left), Bottom], section: Encounter, band: 1, access: [], enemies: [Guard, Grub], seed: 3007145120177899138)],
+            sockets: [(0, Low(Left)), (1, Bottom)],
+            bands: [0, 1],
+            links: [(0, Low(Right), 1)],
+            seed: 8195237237126968761,
+        )),
+    ),
+    bounds: ((0.0, 0.0), (44.0, 12.0)),
+    solids: [
+        Rect((0.0, 11.0), (44.0, 12.0)),
+        Rect((0.0, 5.0), (1.0, 11.25)),
+        Rect((43.0, 1.75), (44.0, 11.25)),
+        Rect((0.0, 0.0), (31.5, 2.0)),
+        Rect((34.5, 0.0), (44.0, 2.0)),
+    ],
+    hazards: [],
+    pickups: [],
+    overheal: [],
+    enemies: [
+        (
+            kind: Skitter,
+            at: (15.090475, 2.35),
+            facing: 1.0,
+            state: Unaware,
+        ),
+        (
+            kind: Skitter,
+            at: (11.313955, 2.35),
+            facing: -1.0,
+            state: Unaware,
+        ),
+        (
+            kind: Guard,
+            at: (27.87889, 2.6499999),
+            facing: 1.0,
+            state: Unaware,
+        ),
+        (
+            kind: Grub,
+            at: (37.231262, 2.3999999),
+            facing: -1.0,
+            state: Unaware,
+        ),
+    ],
+    portals: [],
+    sockets: [
+        (
+            side: Left,
+            at: 3.5,
+            width: 3.0,
+            kind: Walk,
+        ),
+        (
+            side: Bottom,
+            at: 33.0,
+            width: 3.0,
+            kind: Drop,
+        ),
+    ],
+    reward_slots: [
+        (
+            at: (3.0, 3.2),
+            socket: 0,
+        ),
+        (
+            at: (35.0, 3.2),
+            socket: 1,
+        ),
+    ],
+    routes: [
+        (
+            from: 0,
+            to: 1,
+            scores: Some((diversity: 1.5849626, complexity: 3.0, difficulty: 0.6632538, novelty: 0.64484125, length: 390.0)),
+            band: Some(1),
+            shortcut: false,
+            sticky: false,
+        ),
+        (
+            from: 1,
+            to: 0,
+            scores: Some((diversity: 1.8464394, complexity: 10.0, difficulty: 0.7049633, novelty: 0.76324224, length: 540.0)),
+            band: Some(1),
+            shortcut: false,
+            sticky: false,
+        ),
+    ],
+    spawn: None,
+    view: None,
+    waves: [],
+)

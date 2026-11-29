@@ -21,6 +21,7 @@ fn gap(landing: f32) -> (Chunk, Goal) {
         ],
         hazards: vec![],
         pickups: vec![],
+        overheal: vec![],
         enemies: vec![],
         portals: vec![],
         sockets: vec![],

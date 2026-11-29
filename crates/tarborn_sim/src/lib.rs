@@ -90,6 +90,9 @@ pub struct Sim {
     pub hazards: Vec<Solid>,
     /// Tar drops that heal one health pip.
     pub pickups: Vec<Vec2>,
+    /// Rich drops that give one pip even above the maximum, up to
+    /// `combat.overheal_cap` extra.
+    pub overheal: Vec<Vec2>,
     /// Enemy shots in flight.
     pub projectiles: Vec<Projectile>,
     /// Half the size of the screen around the player, in metres. Enemies see
@@ -138,6 +141,7 @@ impl Sim {
             portals: Vec::new(),
             hazards: Vec::new(),
             pickups: Vec::new(),
+            overheal: Vec::new(),
             view: TRAINING_VIEW,
             projectiles: Vec::new(),
             held: None,

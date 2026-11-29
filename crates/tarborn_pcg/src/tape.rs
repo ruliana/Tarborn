@@ -89,9 +89,15 @@ impl Tape {
     /// The simulation input for `tick`, the same way the game reads a
     /// controller: Jump counts as pressed on the tick it goes down.
     pub fn intent(&self, tick: u64) -> Intent {
+        self.intent_after(tick, Buttons::NONE)
+    }
+
+    /// Like [`Tape::intent`], for a tape that carries on from `last` being
+    /// held on the tick before it starts.
+    pub fn intent_after(&self, tick: u64, last: Buttons) -> Intent {
         let now = self.buttons_at(tick);
         let before = if tick == 0 {
-            Buttons::NONE
+            last
         } else {
             self.buttons_at(tick - 1)
         };
@@ -139,12 +145,25 @@ pub fn play_until(
     tape: &Tape,
     ticks: u64,
     params: &BeatParams,
+    done: impl FnMut(&Sim) -> bool,
+) -> Run {
+    play_after(sim, tape, Buttons::NONE, ticks, params, done)
+}
+
+/// Like [`play_until`], for a tape that carries on from `last` being held
+/// on the tick before it starts.
+pub fn play_after(
+    sim: &mut Sim,
+    tape: &Tape,
+    last: Buttons,
+    ticks: u64,
+    params: &BeatParams,
     mut done: impl FnMut(&Sim) -> bool,
 ) -> Run {
     let mut detector = BeatDetector::new(params.clone());
     let mut run = Run::default();
     for tick in 0..ticks {
-        let intent = tape.intent(tick);
+        let intent = tape.intent_after(tick, last);
         let events = sim.step(intent);
         detector.observe(tick, sim, intent, &events);
         run.events.extend(events.into_iter().map(|e| (tick, e)));

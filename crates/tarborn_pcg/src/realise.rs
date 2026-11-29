@@ -371,6 +371,7 @@ impl Realiser {
                 derivation: d.to_string(),
                 generator: format!("tarborn_pcg realise v{}", GENERATOR_VERSION),
                 set: Some(d.grammar.clone()),
+                source: Some(d.clone()),
             },
             bounds: (Vec2::ZERO, size),
             solids: Vec::new(),

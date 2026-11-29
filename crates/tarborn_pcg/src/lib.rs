@@ -8,6 +8,7 @@
 
 pub mod beats;
 pub mod chunk;
+pub mod generate;
 pub mod grammar;
 pub mod metrics;
 pub mod planner;
@@ -22,6 +23,7 @@ pub use chunk::{
 };
 
 pub use beats::{Beat, BeatDetector, BeatKind, BeatParams};
+pub use generate::{Accepted, GenerateParams, Generator, Outcome};
 pub use grammar::{
     Access, CellPlan, Derivation, Grammar, Opening, Proposer, Section, WeightedProposer,
 };

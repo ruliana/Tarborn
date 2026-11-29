@@ -8,8 +8,10 @@
 
 pub mod beats;
 pub mod chunk;
+pub mod grammar;
 pub mod metrics;
 pub mod planner;
+pub mod reach;
 pub mod tape;
 
 pub use chunk::{
@@ -18,7 +20,11 @@ pub use chunk::{
 };
 
 pub use beats::{Beat, BeatDetector, BeatKind, BeatParams};
+pub use grammar::{
+    Access, CellPlan, Derivation, Grammar, Opening, Proposer, Section, WeightedProposer,
+};
 pub use planner::{Goal, Plan, Planner, PlannerParams, Solution, vary_enemies};
+pub use reach::{MoveReach, ReachModel, ReachParams};
 pub use tape::{Buttons, Change, Run, Tape, play, play_until};
 
 use std::path::PathBuf;

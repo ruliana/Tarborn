@@ -1,0 +1,63 @@
+// The chunk grammar's rule weights for the industrial stage. A weight of 0
+// turns a rule off. See tarborn_pcg/src/grammar.rs for the productions.
+(
+    name: "industrial",
+    // Footprints, in screens (cells) from the lower-left one. Wide shapes
+    // with filler (the L, J, S and Z) give irregular chunks.
+    shapes: [
+        (name: "1x1", cells: [(0, 0)], weight: 3.0),
+        (name: "2x1", cells: [(0, 0), (1, 0)], weight: 3.0),
+        (name: "1x2", cells: [(0, 0), (0, 1)], weight: 2.0),
+        (name: "3x1", cells: [(0, 0), (1, 0), (2, 0)], weight: 1.0),
+        (name: "L", cells: [(0, 0), (1, 0), (1, 1)], weight: 1.5),
+        (name: "J", cells: [(0, 0), (1, 0), (0, 1)], weight: 1.5),
+        (name: "S", cells: [(0, 0), (1, 0), (1, 1), (2, 1)], weight: 0.8),
+        (name: "Z", cells: [(0, 1), (1, 1), (1, 0), (2, 0)], weight: 0.8),
+        (name: "2x2", cells: [(0, 0), (1, 0), (0, 1), (1, 1)], weight: 0.6),
+    ],
+    // Sockets per chunk: 2 = one path (entry and exit), 3 = Branch2,
+    // 4 = Branch3.
+    sockets: [
+        (pick: 2, weight: 4.0),
+        (pick: 3, weight: 3.0),
+        (pick: 4, weight: 1.5),
+    ],
+    // Which kind of opening a socket or a side link is.
+    portals: [
+        (pick: Low, weight: 4.0),
+        (pick: High, weight: 2.0),
+        (pick: Top, weight: 1.5),
+        (pick: Bottom, weight: 1.5),
+    ],
+    sections: [
+        (pick: Traverse, weight: 2.0),
+        (pick: Gap, weight: 3.0),
+        (pick: Ceiling, weight: 1.5),
+        (pick: Encounter, weight: 2.5),
+    ],
+    // How a raised opening is reached. Wall is the sticky route.
+    access: [
+        (pick: Steps, weight: 2.0),
+        (pick: Wall, weight: 2.5),
+        (pick: Burst, weight: 1.0),
+    ],
+    // Difficulty bands, by the bots' measured route difficulty (0 to 1).
+    bands: [
+        (name: "easy", max: 0.45),
+        (name: "medium", max: 0.62),
+        (name: "hard", max: 1.0),
+    ],
+    band_weights: [3.0, 2.0, 1.5],
+    // The grammar decides the roster freely; min_band is the first band an
+    // enemy appears in.
+    enemies: [
+        (kind: Grub, weight: 3.0, min_band: 0),
+        (kind: Guard, weight: 2.0, min_band: 0),
+        (kind: Spitter, weight: 1.5, min_band: 1),
+        (kind: Skitter, weight: 1.0, min_band: 1),
+        (kind: Brute, weight: 0.6, min_band: 2),
+    ],
+    encounter_size: [1, 2, 3],
+    stray_enemy: 0.15,
+    attempts: 40,
+)

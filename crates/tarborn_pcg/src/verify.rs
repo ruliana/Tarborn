@@ -19,10 +19,11 @@ use serde::{Deserialize, Serialize};
 use tarborn_sim::Sim;
 
 use crate::ChunkError;
+use crate::chunk::Scores;
 use crate::chunk::{Chunk, Route, Shape, Side, Socket};
 use crate::grammar::{Derivation, Opening};
-use crate::metrics::{Measured, Metrics};
-use crate::planner::{Goal, Plan, Planner, Solution, vary_enemies};
+use crate::metrics::{Measured, Metrics, Timed, entropy};
+use crate::planner::{Goal, Planner, vary_enemies};
 use crate::realise::{RealiseParams, Realised};
 use crate::tape::{Buttons, Tape, play_until};
 
@@ -38,6 +39,7 @@ pub struct VerifyParams {
     pub stub_ceiling: f32,
     pub leg_iterations: usize,
     pub leg_budget: u64,
+    pub leg_solutions: usize,
     pub waypoint_half: Vec2,
     pub all_pairs: bool,
     pub pass_target: f32,
@@ -279,7 +281,10 @@ impl Verifier {
             .collect()
     }
 
-    /// Plans leg by leg through `goals`, then scores the joined tape. A
+    /// Plans leg by leg through `goals`, then scores the joined tape. Each
+    /// leg keeps the easiest of the solutions found for it, stripped to the
+    /// inputs it needs and timed against reaching its own waypoint, so one
+    /// bot quirk far down the route doesn't count as strict timing here. A
     /// route passes on an enemy variation if the tape still works there or
     /// the bots find another way through it.
     pub fn route(&self, start: &Sim, goals: &[Goal], from: usize, to: usize) -> Tried {
@@ -289,69 +294,87 @@ impl Verifier {
             measured: None,
             failed_leg: Some(leg),
         };
-        let (tape, _) = match self.legs(start, goals) {
+        let (tape, end, windows) = match self.legs(start, goals, true) {
             Ok(t) => t,
             Err(leg) => return failed(leg),
         };
         let exit = *goals.last().expect("a route has an exit goal");
-        let ticks = tape.last_tick() + self.planner.params.replay_slack;
         // The joined tape, replayed from the start, is the solution.
         let mut replay = start.clone();
-        let run = play_until(&mut replay, &tape, ticks, &self.planner.beats, |s| {
+        let run = play_until(&mut replay, &tape, end + 1, &self.planner.beats, |s| {
             exit.reached(s)
         });
         if !exit.reached(&replay) {
             return failed((goals.len(), exit.distance(&replay)));
         }
-        let mut solution = Solution {
-            tape,
-            ticks: run.ticks,
-            beats: run.beats,
-            pass_rate: 0.0,
-        };
         let p = &self.planner.params;
         let seeds = p.enemy_seeds.max(1);
         let mut passed = 0;
         for seed in 0..seeds {
             let mut varied = start.clone();
             vary_enemies(&mut varied, seed, p.enemy_jitter);
-            let mut replay = varied.clone();
-            let ticks = solution.ticks + p.replay_slack;
-            play_until(
-                &mut replay,
-                &solution.tape,
-                ticks,
-                &self.planner.beats,
-                |s| exit.reached(s),
-            );
-            if exit.reached(&replay) || self.legs(&varied, goals).is_ok() {
+            let mut again = varied.clone();
+            let ticks = run.ticks + p.replay_slack;
+            play_until(&mut again, &tape, ticks, &self.planner.beats, |s| {
+                exit.reached(s)
+            });
+            if exit.reached(&again) || self.legs(&varied, goals, false).is_ok() {
                 passed += 1;
             }
         }
-        solution.pass_rate = passed as f32 / seeds as f32;
-        let plan = Plan {
-            solutions: vec![solution],
-            ..Plan::default()
+        let beats: Vec<_> = run.beats.iter().map(|b| b.kind).collect();
+        let difficulty = self.metrics.difficulty(&windows);
+        let timed = Timed {
+            tape,
+            ticks: run.ticks,
+            beats: beats.clone(),
+            windows,
+            difficulty,
+        };
+        let measured = Measured {
+            goal: exit.at,
+            scores: Scores {
+                diversity: entropy(beats.iter().copied()),
+                complexity: beats.len() as f32,
+                difficulty,
+                novelty: 0.0,
+                length: run.ticks as f32,
+            },
+            easiest: timed.clone(),
+            timed: vec![timed],
+            pass_rate: passed as f32 / seeds as f32,
         };
         Tried {
             from,
             to,
-            measured: self.metrics.measure(start, exit, &plan),
+            measured: Some(measured),
             failed_leg: None,
         }
     }
 
     /// One tape through every goal in turn, each leg planned from exactly
-    /// where the last one ended; with the tick it ends. On failure, the
+    /// where the last one ended: the tape, the tick it ends, and (when
+    /// `time` is set) the window of every input it needs. On failure, the
     /// leg that failed and how close its search got.
-    fn legs(&self, start: &Sim, goals: &[Goal]) -> Result<(Tape, u64), (usize, f32)> {
+    #[allow(clippy::type_complexity)]
+    fn legs(
+        &self,
+        start: &Sim,
+        goals: &[Goal],
+        time: bool,
+    ) -> Result<(Tape, u64, Vec<f32>), (usize, f32)> {
         let mut legs = self.planner.params.clone();
         legs.iterations = self.params.leg_iterations;
         legs.tick_budget = self.params.leg_budget;
-        legs.solutions = 1;
+        legs.solutions = if time {
+            self.params.leg_solutions.max(1)
+        } else {
+            1
+        };
         let leg_planner = Planner::new(legs, self.planner.beats.clone());
         let mut sim = start.clone();
         let mut tape = Tape::new();
+        let mut windows = Vec::new();
         let mut offset = 0u64;
         let mut last = Buttons::NONE;
         for (i, goal) in goals.iter().enumerate() {
@@ -359,20 +382,43 @@ impl Verifier {
                 continue;
             }
             let plan = leg_planner.search(&sim, *goal, last);
-            let Some(best) = plan.quickest() else {
+            if plan.solutions.is_empty() {
                 return Err((i, plan.closest));
+            }
+            // The easiest solution, stripped; untimed, the quickest.
+            let (leg, ticks) = if time {
+                let best = plan
+                    .solutions
+                    .iter()
+                    .filter_map(|s| self.metrics.time_after(&sim, *goal, s, last))
+                    .min_by(|a, b| {
+                        a.difficulty
+                            .total_cmp(&b.difficulty)
+                            .then(a.ticks.cmp(&b.ticks))
+                    });
+                let Some(best) = best else {
+                    return Err((i, 0.0));
+                };
+                windows.extend_from_slice(&best.windows);
+                (best.tape, best.ticks)
+            } else {
+                let best = &plan.solutions[0];
+                (best.tape.clone(), best.ticks)
             };
-            for c in &best.tape.changes {
+            // Before its first change a leg holds nothing, whatever the
+            // last leg held: the joined tape has to say so.
+            tape.set(offset, leg.buttons_at(0));
+            for c in &leg.changes {
                 tape.set(offset + c.tick, c.buttons);
             }
-            for t in 0..best.ticks {
-                let now = best.tape.buttons_at(t);
+            for t in 0..ticks {
+                let now = leg.buttons_at(t);
                 sim.step(crate::tape::intent(now, last));
                 last = now;
             }
-            offset += best.ticks;
+            offset += ticks;
         }
-        Ok((tape, offset))
+        Ok((tape, offset, windows))
     }
 
     /// The routes that passed, as stored in a chunk.
@@ -384,6 +430,8 @@ impl Verifier {
                 from: t.from,
                 to: t.to,
                 scores: t.measured.as_ref().map(|m| m.scores),
+                band: None,
+                shortcut: false,
             })
             .collect()
     }

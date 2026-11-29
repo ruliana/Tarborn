@@ -17,6 +17,8 @@
     // iterations within this many ticks.
     leg_iterations: 160,
     leg_budget: 1500,
+    // Solutions searched per leg; the easiest (by input timing) is kept.
+    leg_solutions: 3,
     // A waypoint counts once the blob's centre passes within this box.
     waypoint_half: (1.5, 1.5),
     // Verify every ordered pair of sockets (true), or only entry to exits.

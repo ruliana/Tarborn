@@ -21,7 +21,7 @@ use crate::ChunkError;
 use crate::beats::{BeatKind, BeatParams};
 use crate::chunk::Scores;
 use crate::planner::{Goal, Plan, Solution};
-use crate::tape::{Tape, play_until};
+use crate::tape::{Buttons, Tape, play_after};
 
 const BUILT_IN_PARAMS: &str = include_str!("../../tarborn/assets/pcg/metrics.ron");
 
@@ -110,9 +110,18 @@ impl Metrics {
     }
 
     /// Plays `tape` from `start`; the tick it reached the goal, if it did.
-    fn reaches(&self, start: &Sim, goal: Goal, tape: &Tape, ticks: u64) -> Option<u64> {
+    fn reaches(
+        &self,
+        start: &Sim,
+        goal: Goal,
+        tape: &Tape,
+        ticks: u64,
+        last: Buttons,
+    ) -> Option<u64> {
         let mut sim = start.clone();
-        let run = play_until(&mut sim, tape, ticks, &self.beats, |s| goal.reached(s));
+        let run = play_after(&mut sim, tape, last, ticks, &self.beats, |s| {
+            goal.reached(s)
+        });
         goal.reached(&sim).then_some(run.ticks)
     }
 
@@ -151,26 +160,11 @@ impl Metrics {
         })
     }
 
-    /// Strips a solution to the inputs it needs, then times each one.
-    pub fn time(&self, start: &Sim, goal: Goal, solution: &Solution) -> Option<Timed> {
+    /// Route difficulty from the windows of its required inputs, in
+    /// seconds: each window's strictness is exp(-window / window_scale), and
+    /// the route's is the weighted strictest plus the weighted mean.
+    pub fn difficulty(&self, windows: &[f32]) -> f32 {
         let p = &self.params;
-        let limit = solution.ticks + p.replay_slack;
-        let mut tape = solution.tape.clone();
-        let mut ticks = self.reaches(start, goal, &tape, limit)?;
-        // Drop every change the route works without, last first.
-        let mut i = tape.changes.len();
-        while i > 0 {
-            i -= 1;
-            let mut shorter = tape.clone();
-            shorter.changes.remove(i);
-            if let Some(t) = self.reaches(start, goal, &shorter, limit) {
-                tape = shorter;
-                ticks = t;
-            }
-        }
-        let windows: Vec<f32> = (0..tape.changes.len())
-            .map(|i| self.window(start, goal, &tape, i, limit))
-            .collect();
         let strictness: Vec<f32> = windows
             .iter()
             .map(|w| (-w / p.window_scale).exp())
@@ -181,18 +175,56 @@ impl Metrics {
         } else {
             strictness.iter().sum::<f32>() / strictness.len() as f32
         };
-        let mut sim = start.clone();
-        let beats = play_until(&mut sim, &tape, ticks, &self.beats, |s| goal.reached(s))
-            .beats
-            .into_iter()
-            .map(|b| b.kind)
+        p.max_weight * max + p.mean_weight * mean
+    }
+
+    /// Strips a solution to the inputs it needs, then times each one.
+    pub fn time(&self, start: &Sim, goal: Goal, solution: &Solution) -> Option<Timed> {
+        self.time_after(start, goal, solution, Buttons::NONE)
+    }
+
+    /// Like [`Metrics::time`], for a solution that carries on from `last`
+    /// being held on the tick before it starts.
+    pub fn time_after(
+        &self,
+        start: &Sim,
+        goal: Goal,
+        solution: &Solution,
+        last: Buttons,
+    ) -> Option<Timed> {
+        let p = &self.params;
+        let limit = solution.ticks + p.replay_slack;
+        let mut tape = solution.tape.clone();
+        let mut ticks = self.reaches(start, goal, &tape, limit, last)?;
+        // Drop every change the route works without, last first.
+        let mut i = tape.changes.len();
+        while i > 0 {
+            i -= 1;
+            let mut shorter = tape.clone();
+            shorter.changes.remove(i);
+            if let Some(t) = self.reaches(start, goal, &shorter, limit, last) {
+                tape = shorter;
+                ticks = t;
+            }
+        }
+        let windows: Vec<f32> = (0..tape.changes.len())
+            .map(|i| self.window(start, goal, &tape, i, limit, last))
             .collect();
+        let difficulty = self.difficulty(&windows);
+        let mut sim = start.clone();
+        let beats = play_after(&mut sim, &tape, last, ticks, &self.beats, |s| {
+            goal.reached(s)
+        })
+        .beats
+        .into_iter()
+        .map(|b| b.kind)
+        .collect();
         Some(Timed {
             tape,
             ticks,
             beats,
             windows,
-            difficulty: p.max_weight * max + p.mean_weight * mean,
+            difficulty,
         })
     }
 
@@ -200,7 +232,15 @@ impl Metrics {
     /// route still works. A side cut short by a neighbouring change or by
     /// the start of the tape, rather than by the route failing, is taken to
     /// be as wide as the other side: those limits say nothing about the level.
-    fn window(&self, start: &Sim, goal: Goal, tape: &Tape, i: usize, limit: u64) -> f32 {
+    fn window(
+        &self,
+        start: &Sim,
+        goal: Goal,
+        tape: &Tape,
+        i: usize,
+        limit: u64,
+        last: Buttons,
+    ) -> f32 {
         let p = &self.params;
         let step = p.window_step.max(1);
         let tick = tape.changes[i].tick;
@@ -213,7 +253,7 @@ impl Metrics {
         let works = |to: u64| {
             let mut moved = tape.clone();
             moved.changes[i].tick = to;
-            self.reaches(start, goal, &moved, limit + p.max_shift)
+            self.reaches(start, goal, &moved, limit + p.max_shift, last)
                 .is_some()
         };
         // How far one side goes, and whether a failure stopped it.

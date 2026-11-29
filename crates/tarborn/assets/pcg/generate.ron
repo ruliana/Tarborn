@@ -1,0 +1,20 @@
+// The offline chunk generator: what it takes for a realised chunk to enter
+// the library. Bands are the grammar's difficulty bands.
+(
+    // A branch's exits must land in at least this many different bands
+    // (after tuning and relabelling), or it is rejected: a branch whose
+    // ways out are all alike isn't a choice.
+    branch_bands: 2,
+    // Tuning: up to this many rounds of moving an off-band exit's features
+    // one band toward its target and measuring again.
+    tune_steps: 2,
+    // The exploit check: an exit this many bands easier than its target
+    // is relabelled to what the bots measured. If its easiest way uses a
+    // sticky beat, it is kept as an intended shortcut.
+    exploit_bands: 1,
+    // A chunkgen run: derivations proposed, the proposer's seed, and
+    // worker threads (0 = one per core).
+    candidates: 240,
+    seed: 1,
+    threads: 0,
+)

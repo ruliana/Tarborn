@@ -245,6 +245,13 @@ pub struct Route {
     pub to: usize,
     #[serde(default)]
     pub scores: Option<Scores>,
+    /// The difficulty band the bots' measurement puts it in.
+    #[serde(default)]
+    pub band: Option<usize>,
+    /// A sticky route much easier than the grammar meant: an intended
+    /// shortcut.
+    #[serde(default)]
+    pub shortcut: bool,
 }
 
 /// Where a chunk came from.
@@ -261,6 +268,10 @@ pub struct Meta {
     /// The dressing set it suits, such as `industrial` or `forest`.
     #[serde(default)]
     pub set: Option<String>,
+    /// The whole derivation, so the chunk can be realised and verified
+    /// again from it.
+    #[serde(default)]
+    pub source: Option<crate::grammar::Derivation>,
 }
 
 /// A self-contained piece of level.

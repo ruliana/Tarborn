@@ -5,6 +5,7 @@
 mod dressing;
 mod face;
 mod fill;
+mod organic;
 mod stains;
 mod tuning;
 pub mod wfc;
@@ -28,6 +29,7 @@ use crate::{Game, InputLatch, PIXELS_PER_METER, Room};
 pub use dressing::Dressing;
 use face::{Eye, Mood, Pose};
 use fill::Fill;
+use organic::OrganicChoice;
 use stains::Stains;
 pub use tuning::VisualTuning;
 use tuning::{linear, srgb};
@@ -61,12 +63,15 @@ impl Plugin for VisualsPlugin {
         .init_resource::<Look>()
         .init_resource::<Stains>()
         .init_resource::<Faces>()
-        .add_systems(Startup, spawn_layers)
+        .init_resource::<OrganicChoice>()
+        .add_systems(Startup, (spawn_layers, organic::spawn_label))
         .add_systems(
             Update,
             (
                 tuning::reload,
                 cycle_look,
+                cycle_organic,
+                organic::update_label,
                 apply_look,
                 dressing::systems(),
                 build_level,
@@ -121,6 +126,22 @@ impl Ink {
         let mut c = Oklaba::from(color);
         c.lightness = c.lightness.min(max);
         c.into()
+    }
+}
+
+/// O cycles the organic enemy motion variants (see [`organic`]).
+fn cycle_organic(
+    keys: Res<ButtonInput<KeyCode>>,
+    time: Res<Time>,
+    tuning: Res<VisualTuning>,
+    mut choice: ResMut<OrganicChoice>,
+) {
+    choice.label_left = (choice.label_left - time.delta_secs()).max(0.0);
+    if keys.just_pressed(KeyCode::KeyO) {
+        choice.cycle(&tuning.organic);
+        if let Some(v) = choice.current(&tuning.organic) {
+            info!("enemy motion: {}", v.name);
+        }
     }
 }
 
@@ -320,6 +341,7 @@ fn level_fill(sim: &Sim, tuning: &VisualTuning) -> Fill {
 struct Faces {
     enemies: Vec<Mood>,
     gaze: Vec<Vec2>,
+    motion: Vec<organic::Motion>,
     blob: Option<BlobMemory>,
     /// Seconds of wide eyes left on the blob.
     wide_left: f32,
@@ -418,6 +440,7 @@ fn build_actors(
     fixed: Res<Time<Fixed>>,
     time: Res<Time>,
     stains: Res<Stains>,
+    organic: Res<OrganicChoice>,
     mut faces: ResMut<Faces>,
     actors: Single<&Mesh2d, With<ActorsLayer>>,
     eyes_layer: Single<&Mesh2d, With<EyesLayer>>,
@@ -447,6 +470,11 @@ fn build_actors(
     faces.last_tick = sim.tick;
     faces.enemies.resize(sim.enemies.len(), f.moods.unaware);
     faces.gaze.resize(sim.enemies.len(), Vec2::ZERO);
+    faces
+        .motion
+        .resize(sim.enemies.len(), organic::Motion::default());
+    let variant = organic.current(&tuning.organic);
+    let dt = time.delta_secs();
     let player = sim.blob.center() * PIXELS_PER_METER;
 
     for (i, enemy) in sim.enemies.iter().enumerate() {
@@ -454,10 +482,15 @@ fn build_actors(
             faces.enemies[i] = f.moods.unaware;
             continue;
         }
-        let at = game.enemy_position(i, alpha);
         let r = enemy.radius * PIXELS_PER_METER;
         let phase = i as f32 * 1.37;
         let carried = enemy.held || enemy.thrown;
+        let bend = match variant {
+            Some(v) => faces.motion[i].update(v, enemy, !carried, r, now, phase, dt),
+            None => organic::Bend::NONE,
+        };
+        // Visual only: the hop lifts the drawing, not the enemy.
+        let at = game.enemy_position(i, alpha) + bend.lift;
         let target = if carried {
             f.moods.dizzy
         } else {
@@ -465,21 +498,35 @@ fn build_actors(
         };
         let mood = faces.enemies[i].lerp(target, blend);
         faces.enemies[i] = mood;
-        let pose = Pose::new(at - Vec2::Y * r, &mood, enemy.facing, now, phase);
+        let mut breathing = mood;
+        if let Some(v) = variant {
+            breathing.bob *= v.breath_scale;
+        }
+        let pose = bend.pose(Pose::new(
+            at - Vec2::Y * r,
+            &breathing,
+            enemy.facing,
+            now,
+            phase,
+        ));
 
         if carried {
             fill.circle(pose.apply(at), r + t.coat_width, 20, srgb(t.coat));
         }
-        let body: Vec<Vec2> = enemy_body(enemy, at)
-            .into_iter()
-            .map(|p| pose.apply(p))
-            .collect();
+        let body = enemy_body(enemy, at);
+        let body = match variant {
+            Some(v) => organic::shape(v, body, at, r, enemy.velocity.length(), now, phase),
+            None => body,
+        };
+        let body: Vec<Vec2> = body.into_iter().map(|p| pose.apply(p)).collect();
+        let middle = body.iter().copied().sum::<Vec2>() / body.len().max(1) as f32;
         let color = enemy_fill(enemy, t);
-        fill.polygon(
+        fill.star(
+            middle,
             &face::grow(&body, f.outline_width),
             ink.apply(crate::kind_color(enemy.kind)),
         );
-        fill.polygon(&body, color);
+        fill.star(middle, &body, color);
         stains.draw_enemy(&mut fill, i, at, r, enemy.facing, &pose, &tuning.stains);
 
         // Where it looks.

@@ -8,6 +8,7 @@ use serde::Deserialize;
 
 use super::dressing::shape::ShapeParams;
 use super::face::FaceLook;
+use super::organic::OrganicLook;
 use super::stains::StainLook;
 
 /// The tuning file next to this crate's Cargo.toml. Its contents are also
@@ -35,6 +36,7 @@ pub struct VisualTuning {
     pub tar: TarLook,
     pub enemy: EnemyLook,
     pub face: FaceLook,
+    pub organic: OrganicLook,
     pub stains: StainLook,
     pub post: PostLook,
 }

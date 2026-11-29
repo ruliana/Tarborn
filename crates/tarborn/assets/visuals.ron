@@ -167,6 +167,69 @@
         ),
     ),
 
+    // Organic enemy motion, visual only (hitboxes and timings don't change).
+    // O cycles the variants in play; `start` is the one shown first.
+    // Speeds are m/s; spring stiffness is per s^2 and damping per s (lower
+    // damping = more overshoot); sizes are fractions of the enemy radius.
+    organic: (
+        start: 0,
+        label_time: 2.5,
+        label_size: 18.0,
+        label_color: (0.97, 0.94, 0.88),
+        variants: [
+            // The rigid look, as before.
+            (
+                name: "Original",
+                soften_passes: 0, soften_cut: 0.0, outline_points: 0,
+                breath_scale: 1.0, swell: 0.0, swell_hz: 0.0, swell_alert: 1.0,
+                lean_per_speed: 0.0, lean_max: 0.0, lean_stiffness: 0.0, lean_damping: 0.0,
+                land_squash: 0.0, squash_max: 0.0, squash_stiffness: 0.0, squash_damping: 0.0,
+                air_stretch: 0.0, air_stretch_max: 0.0,
+                hop_height: 0.0, hop_length: 0.0, hop_full_speed: 1.0, hop_min_speed: 0.0,
+                hop_blend: 0.0, hop_stretch: 0.0, hop_kick: 0.0,
+                jelly: 0.0, jelly_lobes: 0.0, jelly_hz: 0.0, jelly_per_speed: 0.0,
+            ),
+            // Rounded corners, a slow swell, leaning into moves with a
+            // wobble when stopping, squash on landing.
+            (
+                name: "Soft",
+                soften_passes: 3, soften_cut: 0.22, outline_points: 0,
+                breath_scale: 1.5, swell: 0.03, swell_hz: 0.35, swell_alert: 2.5,
+                lean_per_speed: 0.07, lean_max: 0.35, lean_stiffness: 120.0, lean_damping: 6.0,
+                land_squash: 0.7, squash_max: 0.3, squash_stiffness: 300.0, squash_damping: 10.0,
+                air_stretch: 0.03, air_stretch_max: 0.15,
+                hop_height: 0.0, hop_length: 0.0, hop_full_speed: 1.5, hop_min_speed: 0.15,
+                hop_blend: 8.0, hop_stretch: 0.0, hop_kick: 0.0,
+                jelly: 0.0, jelly_lobes: 0.0, jelly_hz: 0.0, jelly_per_speed: 0.0,
+            ),
+            // Soft, plus small hops when walking instead of sliding.
+            (
+                name: "Hoppy",
+                soften_passes: 3, soften_cut: 0.22, outline_points: 0,
+                breath_scale: 1.5, swell: 0.03, swell_hz: 0.35, swell_alert: 2.5,
+                lean_per_speed: 0.05, lean_max: 0.3, lean_stiffness: 120.0, lean_damping: 6.0,
+                land_squash: 0.7, squash_max: 0.3, squash_stiffness: 300.0, squash_damping: 10.0,
+                air_stretch: 0.03, air_stretch_max: 0.15,
+                hop_height: 0.35, hop_length: 0.55, hop_full_speed: 1.5, hop_min_speed: 0.15,
+                hop_blend: 8.0, hop_stretch: 0.12, hop_kick: 1.8,
+                jelly: 0.0, jelly_lobes: 0.0, jelly_hz: 0.0, jelly_per_speed: 0.0,
+            ),
+            // Soft, but loose: slow wobbly springs, a deeper swell and an
+            // outline that ripples like jelly, more when moving.
+            (
+                name: "Gooey",
+                soften_passes: 3, soften_cut: 0.25, outline_points: 40,
+                breath_scale: 2.0, swell: 0.05, swell_hz: 0.3, swell_alert: 2.0,
+                lean_per_speed: 0.09, lean_max: 0.45, lean_stiffness: 60.0, lean_damping: 3.0,
+                land_squash: 0.9, squash_max: 0.35, squash_stiffness: 150.0, squash_damping: 5.0,
+                air_stretch: 0.04, air_stretch_max: 0.2,
+                hop_height: 0.0, hop_length: 0.0, hop_full_speed: 1.5, hop_min_speed: 0.15,
+                hop_blend: 8.0, hop_stretch: 0.0, hop_kick: 0.0,
+                jelly: 0.035, jelly_lobes: 3.0, jelly_hz: 0.5, jelly_per_speed: 0.025,
+            ),
+        ],
+    ),
+
     // Tar splats left by hits, on the enemy hit and the nearest surface.
     stains: (
         color: (0.07, 0.055, 0.05),

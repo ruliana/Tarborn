@@ -28,6 +28,27 @@ impl Fill {
         }
     }
 
+    /// A polygon fanned from `center`, so outlines that are only star-shaped
+    /// around it (a rippling body) fill without folds.
+    pub fn star(&mut self, center: Vec2, points: &[Vec2], color: Color) {
+        let n = points.len() as u32;
+        if n < 3 {
+            return;
+        }
+        let base = self.positions.len() as u32;
+        let c = color.to_linear().to_f32_array();
+        self.positions.push([center.x, center.y, 0.0]);
+        self.colors.push(c);
+        for p in points {
+            self.positions.push([p.x, p.y, 0.0]);
+            self.colors.push(c);
+        }
+        for k in 0..n {
+            self.indices
+                .extend([base, base + 1 + k, base + 1 + (k + 1) % n]);
+        }
+    }
+
     pub fn rect(&mut self, center: Vec2, size: Vec2, color: Color) {
         let h = size * 0.5;
         self.polygon(

@@ -195,6 +195,8 @@ impl CueTracker {
                 Event::PlayerHurt { .. } => play("hurt", 1.0, None, None),
                 Event::PlayerDied => play("death", 1.0, None, None),
                 Event::Healed { .. } => play("heal", 1.0, None, None),
+                Event::PortalOpening { at, .. } => play("portal_charge", 1.0, Some(at), None),
+                Event::PortalSpat { at, .. } => play("portal_spit", 1.0, Some(at), None),
             }
         }
 
@@ -653,6 +655,8 @@ mod tests {
             "land",
             "stick",
             "surprised",
+            "portal_charge",
+            "portal_spit",
         ]
         .map(String::from)
         .to_vec();

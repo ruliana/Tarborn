@@ -153,6 +153,7 @@ fn corridor() -> Chunk {
         hazards: vec![],
         pickups: vec![],
         enemies: vec![],
+        portals: vec![],
         sockets: vec![
             Socket {
                 side: Side::Left,

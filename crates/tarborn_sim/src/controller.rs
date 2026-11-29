@@ -293,6 +293,17 @@ pub enum Event {
     },
     /// The last arena wave is down.
     ArenaCleared,
+    /// A portal started to telegraph: an enemy comes out soon.
+    PortalOpening {
+        portal: usize,
+        at: Vec2,
+    },
+    /// A portal spat out enemy `enemy`.
+    PortalSpat {
+        portal: usize,
+        enemy: usize,
+        at: Vec2,
+    },
     /// A guard's shield stopped the hit.
     Blocked {
         enemy: usize,

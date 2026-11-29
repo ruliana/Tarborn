@@ -111,10 +111,9 @@ pub struct Enemy {
     pub max_health: f32,
     /// Time left before it can be hit again, so one lunge is one hit.
     pub hit_cooldown: f32,
-    /// While dead, time left until it respawns.
-    pub respawn_left: Option<f32>,
-    /// Comes back after dying. Arena enemies stay dead.
-    pub respawns: bool,
+    /// Dead enemies stay dead. Anything that should come back comes out of
+    /// a [`crate::Portal`].
+    pub dead: bool,
     pub home: Vec2,
     pub on_ground: bool,
     /// Where it last saw its target.
@@ -143,7 +142,6 @@ struct Stats {
     health: f32,
     walk_speed: f32,
     run_speed: f32,
-    respawn: f32,
 }
 
 impl EnemyKind {
@@ -154,42 +152,36 @@ impl EnemyKind {
                 health: 100.0,
                 walk_speed: 0.0,
                 run_speed: 0.0,
-                respawn: 2.0,
             },
             EnemyKind::Grub => Stats {
                 radius: 0.35,
                 health: 30.0,
                 walk_speed: 0.8,
                 run_speed: 4.5,
-                respawn: 4.0,
             },
             EnemyKind::Guard => Stats {
                 radius: 0.6,
                 health: 80.0,
                 walk_speed: 1.5,
                 run_speed: 3.0,
-                respawn: 5.0,
             },
             EnemyKind::Spitter => Stats {
                 radius: 0.45,
                 health: 40.0,
                 walk_speed: 1.0,
                 run_speed: 2.5,
-                respawn: 5.0,
             },
             EnemyKind::Skitter => Stats {
                 radius: 0.3,
                 health: 25.0,
                 walk_speed: 2.0,
                 run_speed: 7.0,
-                respawn: 5.0,
             },
             EnemyKind::Brute => Stats {
                 radius: 0.9,
                 health: 200.0,
                 walk_speed: 0.8,
                 run_speed: 1.4,
-                respawn: 8.0,
             },
         }
     }
@@ -292,8 +284,7 @@ impl Enemy {
             health: stats.health,
             max_health: stats.health,
             hit_cooldown: 0.0,
-            respawn_left: None,
-            respawns: true,
+            dead: false,
             home: position,
             on_ground: false,
             target: None,
@@ -333,7 +324,7 @@ impl Enemy {
     }
 
     pub fn alive(&self) -> bool {
-        self.respawn_left.is_none()
+        !self.dead
     }
 
     /// Whether a grab from `direction` (the way the lunge travels) can latch on.
@@ -384,7 +375,7 @@ impl Enemy {
         self.health = 0.0;
         self.held = false;
         self.thrown = false;
-        self.respawn_left = Some(self.kind.stats().respawn);
+        self.dead = true;
     }
 
     /// Eats a grub: heals, and keeps its place.
@@ -484,7 +475,7 @@ impl Enemy {
         self.velocity = knockback * self.kind.knockback_scale();
         if self.health <= 0.0 {
             self.health = 0.0;
-            self.respawn_left = Some(self.kind.stats().respawn);
+            self.dead = true;
             return HitOutcome::Hurt {
                 damage,
                 killed: true,
@@ -918,14 +909,7 @@ impl Enemy {
     /// Physics: gravity, walking, and collision with the level.
     pub fn step(&mut self, level: &Level, dt: f32) {
         self.hit_cooldown = (self.hit_cooldown - dt).max(0.0);
-        if let Some(left) = &mut self.respawn_left {
-            if !self.respawns {
-                return;
-            }
-            *left -= dt;
-            if *left <= 0.0 {
-                *self = Self::new(self.kind, self.home);
-            }
+        if self.dead {
             return;
         }
         if self.held {

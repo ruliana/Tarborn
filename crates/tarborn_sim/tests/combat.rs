@@ -257,15 +257,14 @@ fn killing_drops_tar_that_heals() {
 }
 
 #[test]
-fn dummies_come_back_after_dying() {
+fn dead_enemies_stay_dead() {
     let mut sim = facing_dummy(1.0);
     sim.enemies[0].health = 1.0;
     sim.step(lunge(v(1.0, 0.0)));
     run(&mut sim, Intent::default(), 0.3);
     assert!(!sim.enemies[0].alive());
-    run(&mut sim, Intent::default(), 2.5);
-    assert!(sim.enemies[0].alive());
-    assert_eq!(sim.enemies[0].health, sim.enemies[0].max_health);
+    run(&mut sim, Intent::default(), 10.0);
+    assert!(!sim.enemies[0].alive());
 }
 
 fn on_spikes() -> Sim {

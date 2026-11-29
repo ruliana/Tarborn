@@ -36,6 +36,12 @@ fn main() {
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "Tarborn".into(),
+                // In the browser: draw into the page's canvas, fill the page,
+                // and keep keys like Space and the arrows from scrolling it.
+                // Desktop builds ignore these.
+                canvas: Some("#tarborn".into()),
+                fit_canvas_to_parent: true,
+                prevent_default_event_handling: true,
                 ..default()
             }),
             ..default()

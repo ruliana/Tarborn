@@ -44,3 +44,24 @@ opt-level = 3
 [profile.release]
 codegen-units = 1
 lto = "thin"
+
+# The web build (`web/build.sh`). The download is the whole game, so the
+# engine is built for size and symbols are stripped; our own crates, where the
+# time goes each tick, stay optimised for speed.
+[profile.web]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+strip = true
+
+[profile.web.package.tarborn_sim]
+opt-level = 3
+
+[profile.web.package.tarborn_pcg]
+opt-level = 3
+
+[profile.web.package.tarborn_music]
+opt-level = 3
+
+[profile.web.package.tarborn_sfx]
+opt-level = 3

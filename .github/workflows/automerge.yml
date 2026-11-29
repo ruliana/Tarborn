@@ -1,7 +1,8 @@
 name: Auto-merge
 
 # Squash-merges a pull request into main once the CI workflow passes on its
-# latest commit. Runs from main's copy of this file (workflow_run always does).
+# latest commit, then deletes the merged branch. Runs from main's copy of
+# this file (workflow_run always does).
 #
 # Skipped when the PR is a draft, targets another branch, comes from a fork,
 # carries the "no-automerge" label, or got new commits since CI started.
@@ -53,3 +54,6 @@ jobs:
           fi
           gh pr merge "$number" --squash --match-head-commit "$HEAD_SHA"
           echo "Merged PR #$number."
+          gh api -X DELETE "repos/$GH_REPO/git/refs/heads/$HEAD_BRANCH" \
+            && echo "Deleted branch $HEAD_BRANCH." \
+            || echo "Could not delete branch $HEAD_BRANCH (already gone or protected)."

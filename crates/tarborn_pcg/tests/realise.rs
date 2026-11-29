@@ -1,0 +1,123 @@
+//! Realised chunks are valid, repeatable, merge their raster exactly, and
+//! the bots get through nearly all single-path ones.
+
+use glam::Vec2;
+use tarborn_pcg::metrics::{MetricParams, Metrics};
+use tarborn_pcg::{
+    BeatParams, ChunkParams, Derivation, Grammar, Planner, PlannerParams, Proposer, Raster,
+    ReachModel, RealiseParams, Realiser, Shape, Verifier, VerifyParams, WeightedProposer,
+};
+
+fn realiser() -> Realiser {
+    Realiser::new(RealiseParams::default(), ReachModel::standard())
+}
+
+fn derivations(grammar: &Grammar, seed: u64, n: usize, sockets: Option<usize>) -> Vec<Derivation> {
+    let mut proposer = WeightedProposer::new(seed);
+    (0..n)
+        .map(|_| proposer.propose(grammar, sockets).unwrap())
+        .collect()
+}
+
+#[test]
+fn realised_chunks_are_valid_and_repeat() {
+    let grammar = Grammar::default();
+    let r = realiser();
+    let params = ChunkParams::default();
+    for (i, d) in derivations(&grammar, 11, 120, None).iter().enumerate() {
+        let a = r.realise(d, &format!("c{i}"));
+        a.chunk
+            .validate(&params)
+            .unwrap_or_else(|e| panic!("{d}: {e}"));
+        assert_eq!(a.chunk.sockets.len(), d.sockets.len());
+        assert_eq!(a.chunk.bounds.1, r.size(d));
+        // Same derivation, same chunk.
+        assert_eq!(a.chunk, r.realise(d, &format!("c{i}")).chunk);
+    }
+}
+
+#[test]
+fn merged_solids_cover_the_raster_exactly() {
+    let grammar = Grammar::default();
+    let r = realiser();
+    let p = RealiseParams::default();
+    for d in derivations(&grammar, 12, 40, None) {
+        let out = r.realise(&d, "m");
+        let raster: &Raster = out.raster.as_ref().unwrap();
+        let rects: Vec<(Vec2, Vec2)> = out
+            .chunk
+            .solids
+            .iter()
+            .map(|s| match s {
+                Shape::Rect(a, b) => (*a, *b),
+                Shape::Poly(_) => panic!("realised solids are boxes"),
+            })
+            .collect();
+        for y in 0..raster.height {
+            for x in 0..raster.width {
+                let c = raster.origin + (Vec2::new(x as f32, y as f32) + 0.5) * raster.cell;
+                let covered = rects
+                    .iter()
+                    .any(|(a, b)| c.x > a.x && c.x < b.x && c.y > a.y && c.y < b.y);
+                assert_eq!(covered, raster.get(x, y), "{d}: cell ({x}, {y})");
+            }
+        }
+        // Overlaps grow only into solid, never into the air.
+        assert!(
+            rects
+                .iter()
+                .all(|(a, b)| a.x >= -p.overlap && b.y <= out.chunk.bounds.1.y + p.overlap)
+        );
+    }
+}
+
+#[test]
+fn bots_pass_nearly_all_single_path_chunks() {
+    // Small chunks keep the test quick; the generator's report measures
+    // every shape.
+    let mut grammar = Grammar::default();
+    for s in &mut grammar.shapes {
+        if s.cells.len() > 2 {
+            s.weight = 0.0;
+        }
+    }
+    let r = realiser();
+    let vp = VerifyParams {
+        all_pairs: false,
+        ..VerifyParams::default()
+    };
+    let target = vp.pass_target;
+    let beats = BeatParams::default();
+    let v = Verifier::new(
+        vp,
+        RealiseParams::default(),
+        Planner::new(PlannerParams::default(), beats.clone()),
+        Metrics::new(MetricParams::default(), beats),
+    );
+    let pass_share = v.planner.params.pass_share;
+    let ds = derivations(&grammar, 21, 6, Some(2));
+    let mut passed = 0;
+    let mut report = Vec::new();
+    for d in &ds {
+        let out = r.realise(d, "v");
+        let tried = v.verify(d, &out, &|c| r.origin(d, c));
+        let ok = tried.iter().all(|t| t.passed(pass_share));
+        passed += ok as usize;
+        report.push(format!(
+            "{ok}: {d} {:?}",
+            tried.iter().map(|t| t.failed_leg).collect::<Vec<_>>()
+        ));
+        // A passed route really replays: its stored score is from a real run.
+        for t in tried.iter().filter(|t| t.passed(pass_share)) {
+            let m = t.measured.as_ref().unwrap();
+            assert!(m.scores.length > 0.0 && m.scores.complexity >= 1.0);
+        }
+    }
+    let share = passed as f32 / ds.len() as f32;
+    assert!(
+        share >= target - 1e-6,
+        "{passed}/{}:\n{}",
+        ds.len(),
+        report.join("\n")
+    );
+}

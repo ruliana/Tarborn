@@ -228,6 +228,19 @@ impl Planner {
     /// Searches for up to `solutions` distinct tapes that take the blob in
     /// `start` to `goal`, then checks each against enemy variations.
     pub fn plan(&self, start: &Sim, goal: Goal) -> Plan {
+        let mut plan = self.search(start, goal, Buttons::NONE);
+        plan.solutions = std::mem::take(&mut plan.solutions)
+            .into_iter()
+            .map(|s| self.verify(start, goal, s))
+            .collect();
+        plan
+    }
+
+    /// The search alone, without checking enemy variations: up to
+    /// `solutions` distinct tapes from `start`, where `last` was held on the
+    /// tick before (so a plan can carry on from the middle of another).
+    /// Pass rates are left at 0.
+    pub fn search(&self, start: &Sim, goal: Goal, last: Buttons) -> Plan {
         let p = &self.params;
         let mut rng = Rng::new(0x7a7b_0123);
         let mut archive: BTreeMap<Cell, Node> = BTreeMap::new();
@@ -237,7 +250,7 @@ impl Planner {
                 sim: start.clone(),
                 tape: Tape::new(),
                 tick: 0,
-                last: Buttons::NONE,
+                last,
                 visits: 0,
                 detector: BeatDetector::new(self.beats.clone()),
             },
@@ -312,10 +325,7 @@ impl Planner {
 
         found.sort_by_key(|s| s.ticks);
         found.truncate(p.solutions);
-        plan.solutions = found
-            .into_iter()
-            .map(|s| self.verify(start, goal, s))
-            .collect();
+        plan.solutions = found;
         plan
     }
 
@@ -362,7 +372,7 @@ impl Planner {
     }
 
     /// Replays a solution on every enemy variation, for its pass rate.
-    fn verify(&self, start: &Sim, goal: Goal, mut solution: Solution) -> Solution {
+    pub fn verify(&self, start: &Sim, goal: Goal, mut solution: Solution) -> Solution {
         let p = &self.params;
         let reach = |sim: &Sim| goal.reached(sim);
         let seeds = p.enemy_seeds.max(1);

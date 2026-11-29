@@ -9,6 +9,7 @@ mod music;
 mod rooms;
 mod screens;
 mod toggles;
+mod version;
 mod visuals;
 
 use std::path::PathBuf;
@@ -61,6 +62,7 @@ fn main() {
         .add_plugins(music::MusicPlugin)
         .add_plugins(visuals::VisualsPlugin)
         .add_plugins(screens::ScreensPlugin)
+        .add_plugins(version::VersionPlugin)
         .add_systems(Startup, spawn_camera)
         // Sample input after Bevy has updated devices this frame but before the
         // fixed ticks run, so a press is simulated in the same frame it happened.

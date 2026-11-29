@@ -35,7 +35,7 @@ const BUILT_IN_INDUSTRIAL: &str = include_str!("../../tarborn/assets/pcg/grammar
 
 /// Where an opening sits on one screen-sized cell of a chunk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum Portal {
+pub enum Opening {
     /// On the left or right edge, at floor height.
     Low(Side),
     /// On the left or right edge, at the raised ledge's height.
@@ -46,28 +46,28 @@ pub enum Portal {
     Bottom,
 }
 
-impl Portal {
+impl Opening {
     /// The cell edge it is on.
     pub fn side(self) -> Side {
         match self {
-            Portal::Low(s) | Portal::High(s) => s,
-            Portal::Top => Side::Top,
-            Portal::Bottom => Side::Bottom,
+            Opening::Low(s) | Opening::High(s) => s,
+            Opening::Top => Side::Top,
+            Opening::Bottom => Side::Bottom,
         }
     }
 
     /// The matching opening on the neighbouring cell across the edge.
-    pub fn opposite(self) -> Portal {
+    pub fn opposite(self) -> Opening {
         let flip = |s: Side| match s {
             Side::Left => Side::Right,
             Side::Right => Side::Left,
             other => other,
         };
         match self {
-            Portal::Low(s) => Portal::Low(flip(s)),
-            Portal::High(s) => Portal::High(flip(s)),
-            Portal::Top => Portal::Bottom,
-            Portal::Bottom => Portal::Top,
+            Opening::Low(s) => Opening::Low(flip(s)),
+            Opening::High(s) => Opening::High(flip(s)),
+            Opening::Top => Opening::Bottom,
+            Opening::Bottom => Opening::Top,
         }
     }
 
@@ -82,28 +82,28 @@ impl Portal {
     }
 
     /// Every portal a cell can have.
-    pub const ALL: [Portal; 6] = [
-        Portal::Low(Side::Left),
-        Portal::Low(Side::Right),
-        Portal::High(Side::Left),
-        Portal::High(Side::Right),
-        Portal::Top,
-        Portal::Bottom,
+    pub const ALL: [Opening; 6] = [
+        Opening::Low(Side::Left),
+        Opening::Low(Side::Right),
+        Opening::High(Side::Left),
+        Opening::High(Side::Right),
+        Opening::Top,
+        Opening::Bottom,
     ];
 
-    fn kind(self) -> PortalKind {
+    fn kind(self) -> OpeningKind {
         match self {
-            Portal::Low(_) => PortalKind::Low,
-            Portal::High(_) => PortalKind::High,
-            Portal::Top => PortalKind::Top,
-            Portal::Bottom => PortalKind::Bottom,
+            Opening::Low(_) => OpeningKind::Low,
+            Opening::High(_) => OpeningKind::High,
+            Opening::Top => OpeningKind::Top,
+            Opening::Bottom => OpeningKind::Bottom,
         }
     }
 }
 
 /// A portal without its side, for weighting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum PortalKind {
+pub enum OpeningKind {
     Low,
     High,
     Top,
@@ -204,7 +204,7 @@ pub struct Grammar {
     pub shapes: Vec<ShapeRule>,
     /// How many sockets: 2 is a single path, 3 is Branch2, 4 is Branch3.
     pub sockets: Vec<Weighted<usize>>,
-    pub portals: Vec<Weighted<PortalKind>>,
+    pub portals: Vec<Weighted<OpeningKind>>,
     pub sections: Vec<Weighted<Section>>,
     pub access: Vec<Weighted<Access>>,
     pub bands: Vec<Band>,
@@ -247,12 +247,12 @@ pub struct CellPlan {
     /// Position in screens from the chunk's lower-left cell.
     pub at: (i32, i32),
     /// Every opening of this cell, to other cells or out of the chunk.
-    pub portals: Vec<Portal>,
+    pub portals: Vec<Opening>,
     pub section: Section,
     /// The band the section is sized for.
     pub band: usize,
     /// How each raised portal (High or Top) is reached, and for which band.
-    pub access: Vec<(Portal, Access, usize)>,
+    pub access: Vec<(Opening, Access, usize)>,
     pub enemies: Vec<EnemyKind>,
     /// Seeds the realiser's choices in this cell.
     pub seed: u64,
@@ -266,24 +266,24 @@ pub struct Derivation {
     pub cells: Vec<CellPlan>,
     /// The openings out of the chunk: (cell index, portal). The first is
     /// the entry; the rest are exits.
-    pub sockets: Vec<(usize, Portal)>,
+    pub sockets: Vec<(usize, Opening)>,
     /// Target band of each socket's route from the entry (the entry's own
     /// entry is unused).
     pub bands: Vec<usize>,
     /// Openings between two cells of the chunk: (cell a, portal of a, cell b).
-    pub links: Vec<(usize, Portal, usize)>,
+    pub links: Vec<(usize, Opening, usize)>,
     pub seed: u64,
 }
 
 impl Derivation {
     /// The cells from socket `from`'s cell to socket `to`'s cell along the
     /// links, with the portal each step leaves through.
-    pub fn path(&self, from: usize, to: usize) -> Vec<(usize, Option<Portal>)> {
+    pub fn path(&self, from: usize, to: usize) -> Vec<(usize, Option<Opening>)> {
         let (start, _) = self.sockets[from];
         let (goal, _) = self.sockets[to];
         // Breadth-first over the links (a tree, so the path is unique).
         let n = self.cells.len();
-        let mut prev: Vec<Option<(usize, Portal)>> = vec![None; n];
+        let mut prev: Vec<Option<(usize, Opening)>> = vec![None; n];
         let mut seen = vec![false; n];
         seen[start] = true;
         let mut queue = std::collections::VecDeque::from([start]);
@@ -434,16 +434,16 @@ fn allowed<T>(rules: &[Weighted<T>], pick: impl Fn(&T) -> bool) -> bool {
 /// build; and a floor hole leaves no room for a pit.
 fn conflicts_ok(cell: &CellPlan) -> bool {
     for side in [Side::Left, Side::Right] {
-        if cell.portals.contains(&Portal::Low(side))
+        if cell.portals.contains(&Opening::Low(side))
             && let Some((_, Access::Wall, _)) = cell
                 .access
                 .iter()
-                .find(|(p, _, _)| *p == Portal::High(side))
+                .find(|(p, _, _)| *p == Opening::High(side))
         {
             return false;
         }
     }
-    !(cell.portals.contains(&Portal::Bottom)
+    !(cell.portals.contains(&Opening::Bottom)
         && matches!(cell.section, Section::Gap | Section::Ceiling))
 }
 
@@ -536,7 +536,7 @@ fn propose_once(grammar: &Grammar, sockets: Option<usize>, seed: u64) -> Option<
 
     // Links: a random spanning tree over neighbouring cells. Side links
     // pick low or high by the portal weights; vertical ones are holes.
-    let side_weight = |k: PortalKind| {
+    let side_weight = |k: OpeningKind| {
         grammar
             .portals
             .iter()
@@ -544,17 +544,17 @@ fn propose_once(grammar: &Grammar, sockets: Option<usize>, seed: u64) -> Option<
             .map(|w| w.weight)
             .sum::<f32>()
     };
-    let mut links: Vec<(usize, Portal, usize)> = Vec::new();
+    let mut links: Vec<(usize, Opening, usize)> = Vec::new();
     let mut joined = vec![false; at.len()];
     joined[0] = true;
     while joined.iter().any(|j| !j) {
         let mut options = Vec::new();
         for (a, &pa) in at.iter().enumerate().filter(|(i, _)| joined[*i]) {
             for portal in [
-                Portal::Low(Side::Right),
-                Portal::Low(Side::Left),
-                Portal::Top,
-                Portal::Bottom,
+                Opening::Low(Side::Right),
+                Opening::Low(Side::Left),
+                Opening::Top,
+                Opening::Bottom,
             ] {
                 let (dx, dy) = portal.step();
                 if let Some(b) = index_of((pa.0 + dx, pa.1 + dy))
@@ -565,10 +565,13 @@ fn propose_once(grammar: &Grammar, sockets: Option<usize>, seed: u64) -> Option<
             }
         }
         let &(a, mut portal, b) = options.get(rng.below(options.len().max(1)))?;
-        if let Portal::Low(side) = portal {
-            let (low, high) = (side_weight(PortalKind::Low), side_weight(PortalKind::High));
+        if let Opening::Low(side) = portal {
+            let (low, high) = (
+                side_weight(OpeningKind::Low),
+                side_weight(OpeningKind::High),
+            );
             if rng.unit() * (low + high) >= low {
-                portal = Portal::High(side);
+                portal = Opening::High(side);
             }
         }
         joined[b] = true;
@@ -576,18 +579,18 @@ fn propose_once(grammar: &Grammar, sockets: Option<usize>, seed: u64) -> Option<
     }
 
     // Sockets: openings on edges that face out of the chunk.
-    let mut free: Vec<(usize, Portal)> = Vec::new();
+    let mut free: Vec<(usize, Opening)> = Vec::new();
     for (i, &p) in at.iter().enumerate() {
-        for portal in Portal::ALL {
+        for portal in Opening::ALL {
             let (dx, dy) = portal.step();
             if index_of((p.0 + dx, p.1 + dy)).is_none() {
                 free.push((i, portal));
             }
         }
     }
-    let mut chosen: Vec<(usize, Portal)> = Vec::new();
+    let mut chosen: Vec<(usize, Opening)> = Vec::new();
     while chosen.len() < count {
-        let options: Vec<(usize, Portal)> = free
+        let options: Vec<(usize, Opening)> = free
             .iter()
             .copied()
             .filter(|&(c, p)| {
@@ -650,24 +653,24 @@ fn propose_once(grammar: &Grammar, sockets: Option<usize>, seed: u64) -> Option<
     // each raised portal for the band of the route that leaves through it.
     let n = derivation.cells.len();
     let mut cell_band = vec![usize::MAX; n];
-    let mut portal_band: Vec<(usize, Portal, usize)> = Vec::new();
+    let mut opening_band: Vec<(usize, Opening, usize)> = Vec::new();
     for exit in 1..count {
         let band = derivation.bands[exit];
         let path = derivation.path(0, exit);
         for (cell, out) in &path {
             cell_band[*cell] = cell_band[*cell].min(band);
             let out = out.unwrap_or(derivation.sockets[exit].1);
-            portal_band.push((*cell, out, band));
+            opening_band.push((*cell, out, band));
         }
         // The entry portal too, read as raised when walking in from it.
-        portal_band.push((derivation.sockets[0].0, derivation.sockets[0].1, band));
+        opening_band.push((derivation.sockets[0].0, derivation.sockets[0].1, band));
     }
     for (i, cell) in derivation.cells.iter_mut().enumerate() {
         cell.seed = rng.next_u64();
         cell.band = cell_band[i].min(grammar.bands.len() - 1);
         cell.portals.sort();
         cell.portals.dedup();
-        let has_bottom = cell.portals.contains(&Portal::Bottom);
+        let has_bottom = cell.portals.contains(&Opening::Bottom);
         let sections: Vec<Weighted<Section>> = grammar
             .sections
             .iter()
@@ -676,17 +679,17 @@ fn propose_once(grammar: &Grammar, sockets: Option<usize>, seed: u64) -> Option<
             .collect();
         cell.section = pick(rng, &sections, |w| w.weight)?.pick;
         for &portal in &cell.portals.clone() {
-            if !matches!(portal, Portal::High(_) | Portal::Top) {
+            if !matches!(portal, Opening::High(_) | Opening::Top) {
                 continue;
             }
-            let band = portal_band
+            let band = opening_band
                 .iter()
                 .filter(|(c, p, _)| *c == i && *p == portal)
                 .map(|(_, _, b)| *b)
                 .min()
                 .unwrap_or(cell.band);
             let low_too =
-                matches!(portal, Portal::High(s) if cell.portals.contains(&Portal::Low(s)));
+                matches!(portal, Opening::High(s) if cell.portals.contains(&Opening::Low(s)));
             let options: Vec<Weighted<Access>> = grammar
                 .access
                 .iter()

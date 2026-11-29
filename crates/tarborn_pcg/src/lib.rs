@@ -21,7 +21,7 @@ pub use chunk::{
 
 pub use beats::{Beat, BeatDetector, BeatKind, BeatParams};
 pub use grammar::{
-    Access, CellPlan, Derivation, Grammar, Portal, Proposer, Section, WeightedProposer,
+    Access, CellPlan, Derivation, Grammar, Opening, Proposer, Section, WeightedProposer,
 };
 pub use planner::{Goal, Plan, Planner, PlannerParams, Solution, vary_enemies};
 pub use reach::{MoveReach, ReachModel, ReachParams};

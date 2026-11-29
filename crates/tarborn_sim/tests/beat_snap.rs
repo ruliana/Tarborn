@@ -3,16 +3,23 @@
 
 use glam::Vec2;
 use tarborn_sim::{
-    AttackPhase, BeatClock, BeatSnap, DT, Enemy, Intent, Level, Sim, Solid, State, TICKS_PER_SECOND,
+    AttackPhase, BeatClock, BeatSnap, DT, Enemy, Intent, Level, Portal, PortalParams, Sim, Solid,
+    State, TICKS_PER_SECOND,
 };
 
 fn v(x: f32, y: f32) -> Vec2 {
     Vec2::new(x, y)
 }
 
-fn flat_floor() -> Level {
+/// A floor walled in on both sides, so knockback can't carry the fight
+/// apart (the player is kept alive, so it would otherwise drift off).
+fn pen() -> Level {
     Level {
-        solids: vec![Solid::rect(v(-100.0, -2.0), v(100.0, 0.0))],
+        solids: vec![
+            Solid::rect(v(-100.0, -2.0), v(100.0, 0.0)),
+            Solid::rect(v(-11.0, 0.0), v(-9.0, 10.0)),
+            Solid::rect(v(9.0, 0.0), v(11.0, 10.0)),
+        ],
     }
 }
 
@@ -28,7 +35,7 @@ struct Windup {
 /// A player standing still among every kind of attacker for `seconds`,
 /// kept alive, at `bpm`.
 fn fight(snap: BeatSnap, bpm: f32, seconds: f32) -> (Sim, Vec<Windup>) {
-    let mut sim = Sim::new(flat_floor(), v(0.0, 0.6));
+    let mut sim = Sim::new(pen(), v(0.0, 0.6));
     sim.clock = BeatClock::new(bpm, 4);
     sim.beat_snap = snap;
     for _ in 0..120 {
@@ -43,6 +50,13 @@ fn fight(snap: BeatSnap, bpm: f32, seconds: f32) -> (Sim, Vec<Windup>) {
     let mut skitter = Enemy::skitter(v(5.0, 0.3));
     skitter.facing = -1.0;
     sim.enemies = vec![guard, spitter, brute, skitter];
+    // They hurt each other too: portals bring back any that die.
+    sim.portals = sim
+        .enemies
+        .iter()
+        .enumerate()
+        .map(|(i, e)| Portal::keeping(i, e, e.position, Vec2::Y, PortalParams::default()))
+        .collect();
     let mut started: Vec<Option<(u64, f32)>> = vec![None; sim.enemies.len()];
     let mut done = Vec::new();
     for _ in 0..(seconds / DT) as usize {

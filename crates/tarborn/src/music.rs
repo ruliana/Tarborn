@@ -44,6 +44,8 @@ use tarborn_sim::{
 // The wall and monotonic clocks: std's panic in the browser, these don't.
 use web_time::{Instant, SystemTime as WallClock};
 
+use crate::toggles::{AddToggle, Toggles};
+
 /// The music file built into the game, used when the file on disk is missing.
 const BUILT_IN: &str = include_str!("../assets/music.ron");
 /// The same for the band's data, by path under `assets/music/`.
@@ -77,6 +79,7 @@ impl Plugin for MusicPlugin {
         app.add_audio_source::<MusicStream>()
             .init_resource::<MusicCues>()
             .init_resource::<Ratings>()
+            .add_toggle("mute", "Sound")
             .add_systems(Startup, start_music)
             .add_systems(
                 Update,
@@ -818,12 +821,14 @@ fn follow_stage(
     }
 }
 
-/// M mutes and unmutes (the sound effects listen to it too).
-fn toggle_mute(keys: Res<ButtonInput<KeyCode>>, mut music: ResMut<Music>) {
-    if keys.just_pressed(KeyCode::KeyM) {
+/// The toggle menu's "Sound" mutes and unmutes (the sound effects listen
+/// to it too).
+fn toggle_mute(mut toggles: ResMut<Toggles>, mut music: ResMut<Music>) {
+    if toggles.pressed("mute") {
         let muted = !music.muted;
         music.set_muted(muted);
     }
+    toggles.show("mute", if music.muted { "off" } else { "on" });
 }
 
 /// Logs ratings, starts a new log with each run, and writes the log when

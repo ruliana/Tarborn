@@ -3,7 +3,7 @@
 //! only: the simulation, hitboxes and timings are untouched; this only bends
 //! the drawing around where the simulation says an enemy is.
 //!
-//! The look is a list of variants in `visuals.ron` (`organic`); O cycles them
+//! The look is a list of variants in `visuals.ron` (`organic`); the toggle menu (0) cycles them
 //! in play so they can be compared. Every number is in the variant.
 
 use std::f32::consts::{PI, TAU};
@@ -19,7 +19,7 @@ use super::face::Pose;
 pub struct OrganicLook {
     /// Index into `variants` shown when the game starts (O cycles).
     pub start: usize,
-    /// How long the variant's name shows after O, seconds, and its size (px).
+    /// How long the variant's name shows after it is cycled, seconds, and its size (px).
     pub label_time: f32,
     pub label_size: f32,
     pub label_color: super::tuning::Rgb,
@@ -113,7 +113,7 @@ impl OrganicChoice {
     }
 }
 
-/// The on-screen name of the variant, shown for a moment after O.
+/// The on-screen name of the variant, shown for a moment after it is cycled.
 #[derive(Component)]
 pub struct OrganicLabel;
 

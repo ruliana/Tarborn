@@ -8,6 +8,7 @@ mod flow;
 mod music;
 mod rooms;
 mod screens;
+mod toggles;
 mod visuals;
 
 use std::path::PathBuf;
@@ -24,6 +25,7 @@ use tarborn_sim::{
     ARENA_SPAWN, AttackPhase, DT, Enemy, EnemyKind, Event, Intent, Phase, Sim, State,
     TICKS_PER_SECOND, TarModes,
 };
+use toggles::{AddToggle, Toggles};
 use visuals::{Ink, Look, VisualTuning};
 
 const PIXELS_PER_METER: f32 = 48.0;
@@ -53,6 +55,8 @@ fn main() {
         .insert_resource(feel::FeelTuning::load())
         .insert_resource(Rig(CameraRig::at(Room::Arena.spawn())))
         .init_resource::<InputLatch>()
+        .add_plugins(toggles::TogglesPlugin)
+        .add_toggle("camera_fx", "Camera effects")
         .add_plugins(audio::SoundPlugin)
         .add_plugins(music::MusicPlugin)
         .add_plugins(visuals::VisualsPlugin)
@@ -419,17 +423,13 @@ impl CameraTuning {
     }
 }
 
-fn reload_camera(
-    time: Res<Time>,
-    keys: Res<ButtonInput<KeyCode>>,
-    mut tuning: ResMut<CameraTuning>,
-) {
+fn reload_camera(time: Res<Time>, mut toggles: ResMut<Toggles>, mut tuning: ResMut<CameraTuning>) {
     tuning.check_in -= time.delta_secs();
     if tuning.check_in <= 0.0 {
         tuning.check_in = CAMERA_FILE_CHECK;
         tuning.refresh();
     }
-    if keys.just_pressed(KeyCode::KeyC) {
+    if toggles.pressed("camera_fx") {
         tuning.params.effects = !tuning.params.effects;
         tuning.effects_override = Some(tuning.params.effects);
         info!(
@@ -437,6 +437,10 @@ fn reload_camera(
             if tuning.params.effects { "on" } else { "off" }
         );
     }
+    toggles.show(
+        "camera_fx",
+        if tuning.params.effects { "on" } else { "off" },
+    );
 }
 
 fn follow_camera(

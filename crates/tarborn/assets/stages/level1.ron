@@ -50,4 +50,11 @@
     // The exit pocket: a short corridor past the exit opening, where the
     // gold frame is drawn.
     exit_pocket: 3.0,
+    // Signs where fighting through is the quick way: a route gets one when
+    // fighting saves at least min_saves ticks (120 = 1 s) over the
+    // pacifist bot, or the pacifist can't get through. It stands just
+    // inside the socket the route starts from, inset metres past the reward
+    // slot, on floor up to max_drop metres below, and points toward where
+    // the route leaves. forks_only: only where there are two ways on.
+    fight_signs: (min_saves: 120.0, forks_only: true, inset: 1.5, max_drop: 4.0),
 )

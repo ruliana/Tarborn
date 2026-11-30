@@ -179,6 +179,7 @@ fn corridor() -> Chunk {
             band: None,
             shortcut: false,
             sticky: false,
+            pacifist: None,
         }],
         spawn: None,
         view: None,
@@ -240,6 +241,7 @@ fn validation_catches_bad_chunks() {
         band: None,
         shortcut: false,
         sticky: false,
+        pacifist: None,
     });
     assert!(
         problems(&dangling)

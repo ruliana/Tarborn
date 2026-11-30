@@ -232,6 +232,36 @@ pub struct Route {
     /// Its easiest way sticks to a wall or ceiling.
     #[serde(default)]
     pub sticky: bool,
+    /// How the pacifist bot, which never uses an enemy, fared on it.
+    /// `None` when it wasn't measured.
+    #[serde(default)]
+    pub pacifist: Option<Pacifist>,
+}
+
+/// How a route goes for the pacifist bot.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Pacifist {
+    /// It can't get through: enemies are part of the way.
+    Blocked,
+    /// It gets through in this many ticks.
+    Through { length: f32 },
+}
+
+impl Route {
+    /// Ticks that using enemies saves over avoiding them: infinite when the
+    /// route needs them, `None` when unmeasured.
+    pub fn combat_saves(&self) -> Option<f32> {
+        match self.pacifist? {
+            Pacifist::Blocked => Some(f32::INFINITY),
+            Pacifist::Through { length } => Some(length - self.scores?.length),
+        }
+    }
+
+    /// Whether the way through enemies wins: the pacifist can't get through,
+    /// or is at least `min_saves` ticks slower.
+    pub fn combat_wins(&self, min_saves: f32) -> bool {
+        self.combat_saves().is_some_and(|s| s >= min_saves)
+    }
 }
 
 /// Where a chunk came from.

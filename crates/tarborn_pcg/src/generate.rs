@@ -21,6 +21,8 @@ pub struct GenerateParams {
     pub branch_bands: usize,
     pub tune_steps: usize,
     pub exploit_bands: usize,
+    pub combat_min_saves: f32,
+    pub branch_combat: bool,
     pub candidates: usize,
     pub seed: u64,
     pub threads: usize,
@@ -196,6 +198,7 @@ impl Generator {
                     scores,
                     band: scores.map(|s| self.grammar.band_of(s.difficulty)),
                     shortcut: t.from == 0 && shortcuts[t.to],
+                    pacifist: t.pacifist_measured(),
                     sticky: t
                         .measured
                         .as_ref()
@@ -203,6 +206,20 @@ impl Generator {
                 }
             })
             .collect();
+        // Fight or avoid: a branch offers one exit where going through
+        // enemies is the quicker way (or the only one) and one where it
+        // isn't, so fighting is the fast choice, not a chore.
+        if n > 2 && self.params.branch_combat {
+            let wins: Vec<bool> = realised
+                .routes
+                .iter()
+                .filter(|r| r.from == 0)
+                .map(|r| r.combat_wins(self.params.combat_min_saves))
+                .collect();
+            if !wins.contains(&true) || !wins.contains(&false) {
+                return Outcome::Rejected(format!("branch has no fight-or-avoid choice: {wins:?}"));
+            }
+        }
         realised.meta.derivation = d.to_string();
         realised.meta.source = Some(d.clone());
         Outcome::Accepted(Box::new(Accepted {

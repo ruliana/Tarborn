@@ -23,7 +23,7 @@ use crate::chunk::Scores;
 use crate::chunk::{Chunk, Route, Shape, Side, Socket};
 use crate::grammar::{Derivation, Opening};
 use crate::metrics::{Measured, Metrics, Timed, entropy};
-use crate::planner::{Goal, Planner, vary_enemies};
+use crate::planner::{Goal, Planner, enemy_use, vary_enemies};
 use crate::realise::{RealiseParams, Realised};
 use crate::tape::{Buttons, Tape, play_until};
 
@@ -67,9 +67,25 @@ pub struct Tried {
     pub measured: Option<Measured>,
     /// The leg that failed, if any, and how close the search got.
     pub failed_leg: Option<(usize, f32)>,
+    /// Ticks the pacifist bot (which never uses an enemy) takes, or `None`
+    /// if it can't get through: then enemies are part of the way. Only
+    /// measured on routes that passed.
+    pub pacifist: Option<u64>,
 }
 
 impl Tried {
+    /// The pacifist bot's result as stored on a route, once it passed.
+    pub fn pacifist_measured(&self) -> Option<crate::chunk::Pacifist> {
+        use crate::chunk::Pacifist;
+        self.measured.as_ref()?;
+        Some(match self.pacifist {
+            Some(ticks) => Pacifist::Through {
+                length: ticks as f32,
+            },
+            None => Pacifist::Blocked,
+        })
+    }
+
     pub fn passed(&self, pass_share: f32) -> bool {
         self.measured
             .as_ref()
@@ -276,7 +292,11 @@ impl Verifier {
             .map(|(from, to)| {
                 let start = self.planner.settle(&test.sim_at(stubs[from].spawn));
                 let goals = self.waypoints(d, r, origin, from, to, stubs[to].exit);
-                self.route(&start, &goals, from, to)
+                let mut tried = self.route(&start, &goals, from, to);
+                if tried.passed(self.planner.params.pass_share) {
+                    tried.pacifist = self.pacifist(&start, &goals);
+                }
+                tried
             })
             .collect()
     }
@@ -293,8 +313,9 @@ impl Verifier {
             to,
             measured: None,
             failed_leg: Some(leg),
+            pacifist: None,
         };
-        let (tape, end, windows) = match self.legs(start, goals, true) {
+        let (tape, end, windows) = match self.legs(start, goals, true, false) {
             Ok(t) => t,
             Err(leg) => return failed(leg),
         };
@@ -318,7 +339,7 @@ impl Verifier {
             play_until(&mut again, &tape, ticks, &self.planner.beats, |s| {
                 exit.reached(s)
             });
-            if exit.reached(&again) || self.legs(&varied, goals, false).is_ok() {
+            if exit.reached(&again) || self.legs(&varied, goals, false, false).is_ok() {
                 passed += 1;
             }
         }
@@ -349,19 +370,55 @@ impl Verifier {
             to,
             measured: Some(measured),
             failed_leg: None,
+            pacifist: None,
         }
+    }
+
+    /// The pacifist bot on the same route: the ticks it takes, if it gets
+    /// through on enough enemy variations (the planner's `pass_share`)
+    /// without ever using an enemy.
+    pub fn pacifist(&self, start: &Sim, goals: &[Goal]) -> Option<u64> {
+        let exit = *goals.last()?;
+        // Picked like the route's own tape (the easiest way, timed), so
+        // the two lengths compare like with like.
+        let (tape, end, _) = self.legs(start, goals, true, true).ok()?;
+        let beats = &self.planner.beats;
+        // A replay counts only if it reaches the exit without using an enemy.
+        let clean = |sim: &mut Sim, ticks: u64| -> Option<u64> {
+            let mut stood = false;
+            let run = play_until(sim, &tape, ticks, beats, |s| {
+                stood |= s.on_enemy();
+                exit.reached(s)
+            });
+            let used = stood || run.events.iter().any(|(_, e)| enemy_use(e));
+            (!used && exit.reached(sim)).then_some(run.ticks)
+        };
+        let ticks = clean(&mut start.clone(), end + 1)?;
+        let p = &self.planner.params;
+        let seeds = p.enemy_seeds.max(1);
+        let passed = (0..seeds)
+            .filter(|&seed| {
+                let mut varied = start.clone();
+                vary_enemies(&mut varied, seed, p.enemy_jitter);
+                clean(&mut varied.clone(), ticks + p.replay_slack).is_some()
+                    || self.legs(&varied, goals, false, true).is_ok()
+            })
+            .count();
+        (passed as f32 / seeds as f32 >= p.pass_share).then_some(ticks)
     }
 
     /// One tape through every goal in turn, each leg planned from exactly
     /// where the last one ended: the tape, the tick it ends, and (when
-    /// `time` is set) the window of every input it needs. On failure, the
-    /// leg that failed and how close its search got.
+    /// `time` is set) the window of every input it needs. A `pacifist`
+    /// never uses an enemy. On failure, the leg that failed and how close
+    /// its search got.
     #[allow(clippy::type_complexity)]
     fn legs(
         &self,
         start: &Sim,
         goals: &[Goal],
         time: bool,
+        pacifist: bool,
     ) -> Result<(Tape, u64, Vec<f32>), (usize, f32)> {
         let mut legs = self.planner.params.clone();
         legs.iterations = self.params.leg_iterations;
@@ -371,7 +428,7 @@ impl Verifier {
         } else {
             1
         };
-        let leg_planner = Planner::new(legs, self.planner.beats.clone());
+        let leg_planner = Planner::new(legs, self.planner.beats.clone()).with_pacifist(pacifist);
         let mut sim = start.clone();
         let mut tape = Tape::new();
         let mut windows = Vec::new();
@@ -432,6 +489,7 @@ impl Verifier {
                 scores: t.measured.as_ref().map(|m| m.scores),
                 band: None,
                 shortcut: false,
+                pacifist: t.pacifist_measured(),
                 sticky: t.measured.as_ref().is_some_and(|m| {
                     m.easiest.beats.iter().any(|k| {
                         matches!(

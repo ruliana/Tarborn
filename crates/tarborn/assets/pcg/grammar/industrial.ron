@@ -34,6 +34,12 @@
         (pick: Gap, weight: 3.0),
         (pick: Ceiling, weight: 1.5),
         (pick: Encounter, weight: 2.5),
+        // A pit only an enemy gets you across: lunge at the one on the
+        // pillar mid-air and pogo off it.
+        (pick: Pogo, weight: 2.0),
+        // A low tunnel enemies hold: fight through fast, or crawl the
+        // ceiling over them slowly.
+        (pick: Tunnel, weight: 2.0),
     ],
     // How a raised opening is reached. Wall is the sticky route.
     access: [
@@ -58,6 +64,19 @@
         (kind: Spitter, weight: 1.5, min_band: 1),
         (kind: Skitter, weight: 1.0, min_band: 1),
         (kind: Brute, weight: 0.6, min_band: 2),
+    ],
+    // Who stands on a Pogo section's pillar: enemies that keep still on it
+    // (they don't walk off ledges) and live through a bounce.
+    pogo_enemies: [
+        (pick: Grub, weight: 2.0),
+        (pick: Guard, weight: 1.0),
+        (pick: Spitter, weight: 1.0),
+    ],
+    // Who holds a Tunnel: enemies that stand their ground in it (encounter
+    // size of them, at least one).
+    tunnel_enemies: [
+        (pick: Guard, weight: 3.0),
+        (pick: Brute, weight: 1.0),
     ],
     encounter_size: [1, 2, 3],
     stray_enemy: 0.15,

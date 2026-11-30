@@ -211,6 +211,11 @@ impl Sim {
         self.controller.invulnerable() || self.hurt_left > 0.0
     }
 
+    /// True while the blob stands on an enemy (or just stepped off one).
+    pub fn on_enemy(&self) -> bool {
+        self.on_enemy_left > 0.0
+    }
+
     /// Advances one fixed tick.
     pub fn step(&mut self, mut intent: Intent) -> Vec<Event> {
         self.tick += 1;

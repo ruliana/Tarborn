@@ -96,6 +96,12 @@
     splat_slide_keep: 0.3,
     splat_max_normal_y: 0.5,
     splat_settle_time: 0.15,
+    // CLINGING AROUND CORNERS. Over a stretch of clinging, the surfaces the
+    // blob grips may turn at most this much in total, one way, from the first
+    // (radians; 3.4906585 = 200 degrees). A wall to a ceiling (90) is fine; a
+    // 270 degree wrap round an outer corner makes the grip let go. Releasing
+    // Grip or leaving the surface starts a fresh cling.
+    max_cling_turn: 3.4906585, // 200 degrees
 
     // GRABBING. Only in the air: touching an enemy while airborne with Grip
     // held (or a lunge arriving with Grip held) grabs it, from this much

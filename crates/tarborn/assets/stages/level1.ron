@@ -66,7 +66,16 @@
     // max_share of that way's chunks (0 saved = rule off). When the far
     // exit doesn't already give that, a second, near exit opens where the
     // short fighting way ends. Chunks with a fight-only route are placed
-    // gate_weight times as often, to gate the short way (never where they
-    // would wall the pacifist in).
-    fight_shortcut: (min_chunks_saved: 3, max_share: 0.5, gate_weight: 3.0),
+    // gate_weight times as often (under 1 while the library is gate-heavy).
+    // A chunk that walls the pacifist off at a door it reaches is placed
+    // only while it still reaches pacifist_doors other open doors, and
+    // spine_share of placements grow from a door the pacifist reaches, so
+    // its long way keeps going.
+    fight_shortcut: (
+        min_chunks_saved: 3,
+        max_share: 0.5,
+        gate_weight: 0.5,
+        pacifist_doors: 2,
+        spine_share: 0.9,
+    ),
 )

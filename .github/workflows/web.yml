@@ -46,6 +46,14 @@ jobs:
       - name: Install wasm-opt
         run: npm install -g binaryen
       - run: web/build.sh dist
+      # The site only gets a build that plays: CI's web job runs the same
+      # test on PRs, this guards what is actually published.
+      - name: Install the headless browser
+        run: |
+          npm install --no-save --prefix web playwright@1.57.0
+          npx --prefix web playwright install --with-deps chromium
+      - name: Play the web build
+        run: node web/smoke.mjs dist
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

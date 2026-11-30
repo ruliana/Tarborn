@@ -304,8 +304,11 @@ fn tick(
     mut music: ResMut<music::MusicCues>,
     flow: Res<screens::RunFlow>,
     mut signals: ResMut<screens::Signals>,
-    (feel, tuning): (Res<feel::FeelTuning>, Res<feel::SimTuning>),
-    momentum: Res<feel::MomentumChoice>,
+    (feel, tuning, momentum): (
+        Res<feel::FeelTuning>,
+        Res<feel::SimTuning>,
+        Res<feel::MomentumChoice>,
+    ),
 ) {
     // The world is frozen on the run screens and during transitions, and
     // presses made there don't carry into play.

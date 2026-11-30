@@ -13,7 +13,7 @@
     // The search: placements tried per stage, and stages tried per seed
     // before keeping the best one found.
     step_budget: 4000,
-    retries: 40,
+    retries: 400,
     // If none of those gave a stage at all, keep trying seeds up to this
     // many, so a run always gets a level.
     max_tries: 1000,
@@ -29,8 +29,11 @@
     // - the easiest way from entrance to exit stays at or below this band,
     max_easy_band: 1,
     // - at least this many ways from entrance to exit, and this many loops,
+    // (min_loops is 0 while the library is a small pilot: with 18 chunks
+    // stages rarely loop back, and the fight shortcut uses a second exit
+    // instead. Back to 1 after the full sweep.)
     min_paths: 2,
-    min_loops: 1,
+    min_loops: 0,
     // - every harder way is shorter by this share, or pays more (holds a
     //   reward the easy way doesn't),
     harder_margin: 0.1,
@@ -57,4 +60,13 @@
     // slot, on floor up to max_drop metres below, and points toward where
     // the route leaves. forks_only: only where there are two ways on.
     fight_signs: (min_saves: 120.0, forks_only: true, inset: 1.5, max_drop: 4.0),
+    // The way through enemies is the short way, counted in chunks: it
+    // saves at least min_chunks_saved chunks over the shortest way the
+    // pacifist bot (never using an enemy) can take, and crosses at most
+    // max_share of that way's chunks (0 saved = rule off). When the far
+    // exit doesn't already give that, a second, near exit opens where the
+    // short fighting way ends. Chunks with a fight-only route are placed
+    // gate_weight times as often, to gate the short way (never where they
+    // would wall the pacifist in).
+    fight_shortcut: (min_chunks_saved: 3, max_share: 0.5, gate_weight: 3.0),
 )

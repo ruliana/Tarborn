@@ -42,7 +42,6 @@
             state: Unaware,
         ),
     ],
-    portals: [],
     sockets: [
         (
             side: Left,
@@ -95,6 +94,7 @@
             band: Some(2),
             shortcut: false,
             sticky: true,
+            pacifist: Some(Through(length: 491.0)),
         ),
         (
             from: 0,
@@ -103,6 +103,7 @@
             band: Some(1),
             shortcut: false,
             sticky: false,
+            pacifist: Some(Through(length: 533.0)),
         ),
         (
             from: 0,
@@ -111,6 +112,7 @@
             band: Some(1),
             shortcut: true,
             sticky: true,
+            pacifist: Some(Through(length: 247.0)),
         ),
         (
             from: 1,
@@ -119,6 +121,7 @@
             band: Some(2),
             shortcut: false,
             sticky: false,
+            pacifist: Some(Through(length: 402.0)),
         ),
         (
             from: 1,
@@ -127,6 +130,7 @@
             band: Some(2),
             shortcut: false,
             sticky: false,
+            pacifist: Some(Through(length: 286.0)),
         ),
         (
             from: 1,
@@ -135,6 +139,7 @@
             band: Some(2),
             shortcut: false,
             sticky: false,
+            pacifist: Some(Through(length: 383.0)),
         ),
         (
             from: 2,
@@ -143,6 +148,7 @@
             band: Some(0),
             shortcut: false,
             sticky: false,
+            pacifist: Some(Through(length: 499.0)),
         ),
         (
             from: 2,
@@ -151,6 +157,7 @@
             band: Some(2),
             shortcut: false,
             sticky: true,
+            pacifist: Some(Through(length: 318.0)),
         ),
         (
             from: 2,
@@ -159,6 +166,7 @@
             band: Some(1),
             shortcut: false,
             sticky: true,
+            pacifist: Some(Through(length: 476.0)),
         ),
         (
             from: 3,
@@ -167,6 +175,7 @@
             band: Some(0),
             shortcut: false,
             sticky: false,
+            pacifist: Some(Through(length: 198.0)),
         ),
         (
             from: 3,
@@ -175,6 +184,7 @@
             band: Some(1),
             shortcut: false,
             sticky: false,
+            pacifist: Some(Through(length: 464.0)),
         ),
         (
             from: 3,
@@ -183,6 +193,7 @@
             band: Some(0),
             shortcut: false,
             sticky: false,
+            pacifist: Some(Through(length: 416.0)),
         ),
     ],
     spawn: None,

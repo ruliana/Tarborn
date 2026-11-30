@@ -32,6 +32,7 @@ fn main() {
     let mut failed = Vec::new();
     let mut broken: std::collections::BTreeMap<String, usize> = Default::default();
     let mut sizes = Vec::new();
+    let mut clean = 0;
     for s in seed..seed + count {
         let clock = Instant::now();
         let built = assembler.build(s);
@@ -42,6 +43,7 @@ fn main() {
             continue;
         };
         sizes.push(built.report.chunks);
+        clean += usize::from(built.report.broken.is_empty());
         for b in &built.report.broken {
             *broken
                 .entry(b.split(':').next().unwrap_or(b).to_string())
@@ -50,13 +52,14 @@ fn main() {
         if count == 1 {
             println!("{:#?}", built.report);
             println!("placed: {:?}", built.placed);
-            print_map(&built.chunk, built.exit);
+            print_map(&built.chunk, &built.exits);
         }
     }
     println!(
-        "{} seeds: {} failed, rules broken {:?}, chunks {}..{}, slowest {:.3} s",
+        "{} seeds: {} failed, {} meet every rule, rules broken {:?}, chunks {}..{}, slowest {:.3} s",
         count,
         failed.len(),
+        clean,
         broken,
         sizes.iter().min().unwrap_or(&0),
         sizes.iter().max().unwrap_or(&0),
@@ -64,7 +67,7 @@ fn main() {
     );
 }
 
-fn print_map(chunk: &tarborn_pcg::Chunk, exit: (Vec2, Vec2)) {
+fn print_map(chunk: &tarborn_pcg::Chunk, exits: &[tarborn_pcg::StageExit]) {
     let (min, max) = chunk.bounds;
     let step = Vec2::new(1.0, 2.0);
     let level = chunk.level();
@@ -76,7 +79,10 @@ fn print_map(chunk: &tarborn_pcg::Chunk, exit: (Vec2, Vec2)) {
             let p = Vec2::new(x, y);
             let c = if (p - chunk.spawn.unwrap_or(Vec2::NAN)).abs().max_element() < 1.0 {
                 'S'
-            } else if ((p - exit.0).abs() - exit.1).max_element() < 0.0 {
+            } else if exits.iter().any(|e| {
+                let (at, half) = e.region;
+                ((p - at).abs() - half).max_element() < 0.0
+            }) {
                 'X'
             } else if chunk
                 .enemies

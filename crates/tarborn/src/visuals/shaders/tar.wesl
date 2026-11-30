@@ -1,5 +1,7 @@
 // The tar blob: the sim's outline polygon, rounded outwards, shaded as a
-// glossy bead. A colored rim shows the blob's state.
+// glossy bead. A colored rim shows the blob's state, and a thick ink line
+// around the silhouette (with an optional pale line inside it) gives it a
+// cartoon look.
 import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
 
 struct Tar {
@@ -17,6 +19,13 @@ struct Tar {
     light: vec4<f32>,
     // x = specular strength, y = rim strength, z = rim power, w = body tint.
     strength: vec4<f32>,
+    // rgb = ink color, a = ink width in pixels (0 = no outline).
+    outline: vec4<f32>,
+    // rgb = pale inner line color, a = its strength.
+    gap: vec4<f32>,
+    // x = pale inner line width in pixels (0 = none), y = share of the ink
+    // drawn outside the silhouette (the rest eats into the body).
+    gap_width: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> tar: Tar;
@@ -57,11 +66,15 @@ fn sd(p: vec2<f32>) -> f32 {
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let p = in.world_position.xy;
-    let d = sd(p);
-    let alpha = 1.0 - smoothstep(-tar.aa, tar.aa, d);
+    let ink = tar.outline.a;
+    let outside = ink * clamp(tar.gap_width.y, 0.0, 1.0);
+    let edge = sd(p);
+    let alpha = 1.0 - smoothstep(outside - tar.aa, outside + tar.aa, edge);
     if alpha <= 0.0 {
         discard;
     }
+    // Distance to the body's edge: the ink's inner part moves it inwards.
+    let d = edge + (ink - outside);
     let grad = vec2<f32>(
         sd(p + vec2<f32>(1.0, 0.0)) - sd(p - vec2<f32>(1.0, 0.0)),
         sd(p + vec2<f32>(0.0, 1.0)) - sd(p - vec2<f32>(0.0, 1.0)),
@@ -77,5 +90,14 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let rim = pow(1.0 - h, tar.strength.z) * tar.strength.y * tar.tint.a;
     var color = mix(tar.body.rgb, tar.tint.rgb, tar.tint.a * tar.strength.w);
     color = color + tar.highlight.rgb * spec + tar.tint.rgb * rim;
+    if ink > 0.0 {
+        // A pale line just inside the body, then the ink beyond its edge.
+        let gw = tar.gap_width.x;
+        if gw > 0.0 {
+            let inner = smoothstep(-gw - tar.aa, -gw + tar.aa, d);
+            color = mix(color, tar.gap.rgb, inner * tar.gap.a);
+        }
+        color = mix(color, tar.outline.rgb, smoothstep(-tar.aa, tar.aa, d));
+    }
     return vec4<f32>(color, alpha);
 }

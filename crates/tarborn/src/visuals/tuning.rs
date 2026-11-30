@@ -82,6 +82,35 @@ pub struct TarLook {
     /// Drops that heal past the maximum are drawn this many times bigger.
     #[serde(default = "overheal_scale")]
     pub overheal_scale: f32,
+    /// The cartoon ink line around the blob's silhouette.
+    pub outline: TarOutline,
+}
+
+/// A thick ink line drawn outside the blob's silhouette, with an optional
+/// pale line just inside it so the ink reads against the dark body. The
+/// toggle menu cycles through `widths`.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct TarOutline {
+    /// Ink widths in pixels the toggle cycles through (0 = no outline).
+    pub widths: Vec<f32>,
+    /// Index into `widths` used at the start.
+    pub start: usize,
+    pub color: Rgb,
+    /// Width in pixels of the pale line just inside the ink (0 = none).
+    pub gap: f32,
+    pub gap_color: Rgb,
+    /// How strongly the pale line shows (0..1).
+    pub gap_strength: f32,
+    /// Share of the ink drawn outside the silhouette (0..1); the rest eats
+    /// into the body, so 0 keeps the blob its true size.
+    pub outside: f32,
+}
+
+impl TarOutline {
+    /// The ink width at `index` into `widths`, or 0 if there is none.
+    pub fn width(&self, index: usize) -> f32 {
+        self.widths.get(index).copied().unwrap_or(0.0).max(0.0)
+    }
 }
 
 fn overheal_scale() -> f32 {

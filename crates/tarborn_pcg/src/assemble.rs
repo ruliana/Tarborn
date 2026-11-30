@@ -962,6 +962,7 @@ impl<'a> Assembler<'a> {
             sockets: Vec::new(),
             reward_slots: Vec::new(),
             routes: Vec::new(),
+            via: Vec::new(),
             spawn: None,
             view: None,
             waves: Vec::new(),

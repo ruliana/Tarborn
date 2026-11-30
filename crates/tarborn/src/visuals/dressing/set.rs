@@ -29,9 +29,8 @@ pub struct Body {
     /// The band along every exposed edge.
     pub trim: Rgb,
     pub trim_depth: f32,
-    /// A darker line where the band meets the fill.
-    pub seam: Rgb,
-    pub seam_width: f32,
+    // A line where the band meets the fill is drawn in ink (the trim's
+    // hue, detail weight), see `visuals::ink`.
     /// Ragged band edge: amplitude and feature size of the noise.
     pub wobble: f32,
     pub wobble_scale: f32,
@@ -98,8 +97,6 @@ pub enum Piece {
     /// and sometimes a vent instead (never two vents in a row).
     Plates {
         length: (f32, f32),
-        seam: Rgb,
-        seam_width: f32,
         vent_chance: f32,
         vent_length: f32,
         slit_spacing: f32,
@@ -182,8 +179,6 @@ pub enum CornerPiece {
         size: f32,
         inset: f32,
         color: Rgb,
-        edge: Rgb,
-        edge_width: f32,
         bolt_depth: f32,
         bolt: Dot,
     },
@@ -192,8 +187,6 @@ pub enum CornerPiece {
         radius: f32,
         spread: f32,
         color: Rgb,
-        edge: Rgb,
-        edge_width: f32,
         bolts: usize,
         bolt: Dot,
     },

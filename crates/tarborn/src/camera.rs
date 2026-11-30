@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use bevy::math::Vec2;
 use serde::Deserialize;
 
+use crate::magnet::{self, MagnetParams, SolidGrid};
 use crate::moment::{Amount, Moment};
 
 /// All camera tuning. Missing fields in `camera.ron` keep these defaults.
@@ -29,6 +30,8 @@ pub struct CameraParams {
     pub zoom: ZoomParams,
     pub shake: ShakeParams,
     pub trauma: TraumaParams,
+    /// Keeps solid terrain off the screen (see `magnet.rs`).
+    pub magnet: MagnetParams,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -184,6 +187,7 @@ impl Default for CameraParams {
             zoom: ZoomParams::default(),
             shake: ShakeParams::default(),
             trauma: TraumaParams::default(),
+            magnet: MagnetParams::default(),
         }
     }
 }
@@ -320,7 +324,7 @@ impl Default for TraumaParams {
 
 /// What the rig needs to know about the player each frame.
 #[derive(Clone, Copy, Debug)]
-pub struct Subject {
+pub struct Subject<'a> {
     /// Blob centre, metres.
     pub position: Vec2,
     /// Blob velocity, m/s.
@@ -329,6 +333,10 @@ pub struct Subject {
     pub gripping: bool,
     /// The room's base zoom.
     pub base_zoom: f32,
+    /// Half the window in metres at zoom 1 (times the zoom: the view).
+    pub half_view: Vec2,
+    /// The level's solids, for the magnetic frame. `None` = no magnet.
+    pub field: Option<&'a SolidGrid>,
 }
 
 /// Where to put the camera this frame.
@@ -363,6 +371,12 @@ pub struct CameraRig {
     kick: Vec2,
     kick_velocity: Vec2,
     time: f32,
+    /// Magnetic offset on the follow target, its spring velocity, the zoom
+    /// it was measured at, and whether the rig has been placed yet.
+    magnet: Vec2,
+    magnet_velocity: Vec2,
+    zoom: f32,
+    placed: bool,
 }
 
 impl CameraRig {
@@ -426,7 +440,7 @@ impl CameraRig {
     }
 
     /// Advances the rig `dt` seconds and returns the pose to draw with.
-    pub fn update(&mut self, subject: Subject, params: &CameraParams, dt: f32) -> Pose {
+    pub fn update(&mut self, subject: Subject<'_>, params: &CameraParams, dt: f32) -> Pose {
         self.time += dt;
         let effects = params.effects;
         let speed_now = subject.velocity.length();
@@ -477,7 +491,54 @@ impl CameraRig {
         );
 
         // Follow.
-        let target = subject.position + self.lead;
+        let mut target = subject.position + self.lead;
+        let m = &params.magnet;
+        let pull = match subject.field {
+            Some(grid) if m.enabled => {
+                let zoom = if self.zoom > 0.0 {
+                    self.zoom
+                } else {
+                    subject.base_zoom
+                };
+                let half = subject.half_view * zoom;
+                let wanted = magnet::offset(grid, target, half, m);
+                if self.placed {
+                    self.magnet.x = smooth_damp(
+                        self.magnet.x,
+                        wanted.x,
+                        &mut self.magnet_velocity.x,
+                        m.smooth_time,
+                        f32::INFINITY,
+                        dt,
+                    );
+                    self.magnet.y = smooth_damp(
+                        self.magnet.y,
+                        wanted.y,
+                        &mut self.magnet_velocity.y,
+                        m.smooth_time,
+                        f32::INFINITY,
+                        dt,
+                    );
+                } else {
+                    self.magnet = wanted;
+                }
+                // The blob stays inside its zone of the screen.
+                let zone = half * m.blob_zone.clamp(0.0, 1.0);
+                let moved =
+                    (target + self.magnet).clamp(subject.position - zone, subject.position + zone);
+                moved - target
+            }
+            _ => {
+                self.magnet = Vec2::ZERO;
+                self.magnet_velocity = Vec2::ZERO;
+                Vec2::ZERO
+            }
+        };
+        target += pull;
+        if !self.placed {
+            self.placed = true;
+            self.center = target;
+        }
         let f = &params.follow;
         self.center.x += (target.x - self.center.x) * approach(f.rate_x, dt);
         self.center.y += (target.y - self.center.y) * approach(f.rate_y, dt);
@@ -567,11 +628,12 @@ impl CameraRig {
             (Vec2::ZERO, 0.0)
         };
 
+        self.zoom = subject.base_zoom * factor;
         Pose {
             center: self.center,
             shake,
             angle,
-            zoom: subject.base_zoom * factor,
+            zoom: self.zoom,
         }
     }
 }
@@ -654,12 +716,14 @@ mod tests {
 
     const FRAME: f32 = 1.0 / 60.0;
 
-    fn subject(velocity: Vec2, gripping: bool) -> Subject {
+    fn subject(velocity: Vec2, gripping: bool) -> Subject<'static> {
         Subject {
             position: Vec2::ZERO,
             velocity,
             gripping,
             base_zoom: 1.0,
+            half_view: Vec2::new(8.0, 4.5),
+            field: None,
         }
     }
 
@@ -876,5 +940,60 @@ mod tests {
             x = next;
         }
         assert!((x - 1.0).abs() < 1e-3);
+    }
+}
+
+#[cfg(test)]
+mod magnet_tests {
+    use super::*;
+    use tarborn_sim::level::{Level, Solid};
+
+    #[test]
+    fn walking_into_a_wall_stops_the_view_at_the_margin_smoothly() {
+        let level = Level {
+            solids: vec![
+                Solid::rect(Vec2::new(-60.0, -4.0), Vec2::new(60.0, 0.0)),
+                Solid::rect(Vec2::new(-60.0, 20.0), Vec2::new(60.0, 24.0)),
+                Solid::rect(Vec2::new(-64.0, -4.0), Vec2::new(-40.0, 24.0)),
+            ],
+        };
+        let grid = SolidGrid::build(&level, 0.25).unwrap();
+        let p = CameraParams::default();
+        let half = Vec2::new(8.0, 4.5);
+        let mut rig = CameraRig::at(Vec2::new(-20.0, 2.0));
+        let mut last = rig
+            .update(sub(Vec2::new(-20.0, 2.0), &grid), &p, 1.0 / 60.0)
+            .center;
+        let mut worst_step: f32 = 0.0;
+        // Walk 1.5 m/s... to the wall at 6 m/s.
+        for i in 0..1200 {
+            let x = (-20.0 - i as f32 * 0.1).max(-39.0);
+            let s = Subject {
+                velocity: Vec2::ZERO,
+                ..sub(Vec2::new(x, 2.0), &grid)
+            };
+            let c = rig.update(s, &p, 1.0 / 60.0).center;
+            worst_step = worst_step.max((c - last).length());
+            last = c;
+        }
+        // Blob rests 1 m from the wall; the view's left edge shows only the
+        // margin of wall, well short of the blob-centred 7 m of soil.
+        let left_edge = last.x - half.x;
+        let shown = -40.0 - left_edge;
+        assert!(shown > 0.0 && shown < p.magnet.margin + 0.6, "{shown}");
+        assert!(worst_step < 0.2, "{worst_step}");
+        // And the blob is still on screen, inside its zone.
+        assert!((last.x - -39.0).abs() <= half.x * p.magnet.blob_zone + 1e-3);
+    }
+
+    fn sub(position: Vec2, grid: &SolidGrid) -> Subject<'_> {
+        Subject {
+            position,
+            velocity: Vec2::new(-6.0, 0.0),
+            gripping: false,
+            base_zoom: 1.0,
+            half_view: Vec2::new(8.0, 4.5),
+            field: Some(grid),
+        }
     }
 }

@@ -133,26 +133,6 @@ fn clearing_every_wave_clears_the_arena() {
 }
 
 #[test]
-fn there_are_always_grubs_to_throw() {
-    let (mut sim, _) = arena_at_wave_one();
-    let grubs = |sim: &Sim| {
-        sim.enemies
-            .iter()
-            .filter(|e| e.kind == EnemyKind::Grub && e.alive())
-            .count()
-    };
-    assert_eq!(grubs(&sim), 2);
-    for enemy in &mut sim.enemies {
-        if enemy.kind == EnemyKind::Grub {
-            enemy.die();
-        }
-    }
-    run(&mut sim, Intent::default(), 5.0);
-    assert_eq!(grubs(&sim), 2);
-    assert_eq!(sim.arena.as_ref().unwrap().phase, Phase::Fighting);
-}
-
-#[test]
 fn hits_chain_into_a_combo_that_drops_after_a_pause() {
     let mut sim = Sim::new(
         Level {

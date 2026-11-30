@@ -20,7 +20,7 @@ use std::path::Path;
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
-use crate::chunk::{Chunk, EnemySlot, Meta, PortalSlot, Route, Shape, Side, Socket};
+use crate::chunk::{Chunk, EnemySlot, Meta, Route, Shape, Side, Socket};
 use crate::realise::{Raster, RealiseParams, Rect};
 use crate::{ChunkError, Rng};
 
@@ -725,7 +725,6 @@ impl<'a> Assembler<'a> {
             pickups: Vec::new(),
             overheal: Vec::new(),
             enemies: Vec::new(),
-            portals: Vec::new(),
             sockets: Vec::new(),
             reward_slots: Vec::new(),
             routes: Vec::new(),
@@ -772,20 +771,12 @@ impl<'a> Assembler<'a> {
                 Shape::Rect(a, b) => Shape::Rect(mv(*a), mv(*b)),
                 Shape::Poly(v) => Shape::Poly(v.iter().map(|p| mv(*p)).collect()),
             }));
-            let base = stage.enemies.len();
             stage.enemies.extend(
                 chunk
                     .enemies
                     .iter()
                     .map(|e| EnemySlot { at: mv(e.at), ..*e }),
             );
-            stage
-                .portals
-                .extend(chunk.portals.iter().map(|q| PortalSlot {
-                    at: mv(q.at),
-                    keeps: q.keeps.map(|k| k + base),
-                    ..q.clone()
-                }));
             stage.pickups.extend(chunk.pickups.iter().map(|q| mv(*q)));
             // Close every socket that leads nowhere.
             for (si, s) in chunk.sockets.iter().enumerate() {

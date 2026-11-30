@@ -82,7 +82,9 @@ pub fn moment(event: &Event, sim: &Sim) -> Moment {
             damage,
             ..m(hit_name(by, kind)).at(at)
         },
-        Event::Killed { at, .. } => m("kill").at(at),
+        // Passing out and dying in a hazard are both a knockout to hear.
+        Event::PassedOut { at, .. } | Event::Killed { at, .. } => m("kill").at(at),
+        Event::WokeUp { at, .. } => m("wake").at(at),
         Event::Grabbed { .. } => m("grab"),
         Event::Thrown { speed, .. } => Moment {
             speed: Some(speed),
@@ -101,8 +103,6 @@ pub fn moment(event: &Event, sim: &Sim) -> Moment {
         }
         Event::WaveStarted { .. } => m("wave"),
         Event::ArenaCleared => m("cleared"),
-        Event::PortalOpening { at, .. } => m("portal_charge").at(at),
-        Event::PortalSpat { at, .. } => m("portal_spit").at(at),
         Event::Blocked { at, .. } => m("block").at(at),
         Event::PlayerHurt { .. } => m("hurt"),
         Event::PlayerDied => m("death"),
@@ -149,6 +149,7 @@ pub const NAMES: &[&str] = &[
     "hit_impact",
     "struck",
     "kill",
+    "wake",
     "grab",
     "throw",
     "drop",
@@ -158,8 +159,6 @@ pub const NAMES: &[&str] = &[
     "eaten",
     "wave",
     "cleared",
-    "portal_charge",
-    "portal_spit",
     "block",
     "hurt",
     "death",

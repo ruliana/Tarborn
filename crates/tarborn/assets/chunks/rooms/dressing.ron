@@ -276,7 +276,6 @@
             state: Unaware,
         ),
     ],
-    portals: [],
     sockets: [],
     reward_slots: [],
     routes: [],

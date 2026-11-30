@@ -196,7 +196,7 @@ pub fn scene(sim: &Sim) -> Scene {
     let near: Vec<State> = sim
         .enemies
         .iter()
-        .filter(|e| e.alive() && on_screen(e.position))
+        .filter(|e| e.awake() && on_screen(e.position))
         .map(|e| e.state)
         .collect();
     Scene {

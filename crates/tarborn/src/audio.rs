@@ -603,8 +603,6 @@ mod tests {
             "land",
             "stick",
             "surprised",
-            "portal_charge",
-            "portal_spit",
         ]
         .map(String::from)
         .to_vec();

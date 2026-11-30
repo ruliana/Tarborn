@@ -60,7 +60,7 @@ impl Arena {
     }
 
     /// Advances waves: starts the next one after a break, and starts a break
-    /// once every enemy of the current wave is dead.
+    /// once every enemy of the current wave is down (out or dead).
     pub(crate) fn step(
         &mut self,
         enemies: &mut Vec<Enemy>,
@@ -71,8 +71,15 @@ impl Arena {
     ) {
         match self.phase {
             Phase::Fighting => {
-                let alive = self.members.iter().any(|&i| enemies[i].alive());
-                if !alive {
+                // A wave is down when nobody in it is left on their feet.
+                let up = self.members.iter().any(|&i| enemies[i].awake());
+                if !up {
+                    // Whoever is still out is cleared away with the wave.
+                    for &i in &self.members {
+                        if enemies[i].alive() {
+                            enemies[i].die();
+                        }
+                    }
                     self.members.clear();
                     self.wave += 1;
                     if self.wave >= self.waves.len() {

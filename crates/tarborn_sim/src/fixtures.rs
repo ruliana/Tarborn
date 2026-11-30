@@ -11,7 +11,6 @@ use crate::Sim;
 use crate::arena::{Arena, Drop};
 use crate::enemy::{Enemy, EnemyKind};
 use crate::level::{Level, Solid, arc_points, arch, fillet};
-use crate::portal::{Portal, PortalParams};
 
 /// Where the player starts: on the high middle platform.
 pub const ARENA_SPAWN: Vec2 = Vec2::new(0.0, 9.0);
@@ -19,10 +18,6 @@ pub const ARENA_SPAWN: Vec2 = Vec2::new(0.0, 9.0);
 /// Half the screen, in metres, in the arena fixture (a copy of
 /// `chunks/rooms/arena.ron`).
 pub const ARENA_VIEW: Vec2 = Vec2::new(21.3, 12.0);
-
-/// Portals in the corners that keep a grub around each, to throw or to
-/// feed the brutes.
-const GRUB_PORTALS: [Vec2; 2] = [Vec2::new(-17.0, 0.6), Vec2::new(17.0, 0.6)];
 
 impl Arena {
     /// The waves in the arena room, mixing every kind more and more.
@@ -70,7 +65,7 @@ impl Arena {
 
 impl Sim {
     /// The test room with a dummy, grubs, guards, a spitter, a skitter, a brute
-    /// and spikes. Each enemy has a portal that brings it back.
+    /// and spikes.
     pub fn training_room(spawn: Vec2) -> Self {
         let v = Vec2::new;
         let mut sim = Self::new(Level::test_room(), spawn);
@@ -85,14 +80,6 @@ impl Sim {
             Enemy::brute(v(18.5, 4.9)),
         ];
         sim.hazards = vec![Solid::rect(v(-19.0, 0.0), v(-15.0, 0.3))];
-        // A practice room: every enemy comes back, out of a portal where it
-        // started.
-        sim.portals = sim
-            .enemies
-            .iter()
-            .enumerate()
-            .map(|(i, e)| Portal::keeping(i, e, e.position, Vec2::Y, PortalParams::default()))
-            .collect();
         sim
     }
 
@@ -109,7 +96,6 @@ impl Sim {
         let mut sim = Self::new(Level::arena(), ARENA_SPAWN);
         sim.hazards = arena_hazards();
         sim.arena = Some(Arena::standard());
-        sim.portals = grub_portals();
         // The arena camera is zoomed out to show the whole room.
         sim.view = ARENA_VIEW;
         sim
@@ -175,17 +161,6 @@ impl Level {
         solids.push(Solid::convex(arc_points(v(14.0, 2.5), 1.6, 0.0, PI, 14)));
         Self { solids }
     }
-}
-
-/// The arena's grub portals, spitting toward the middle of the room.
-pub(crate) fn grub_portals() -> Vec<Portal> {
-    GRUB_PORTALS
-        .iter()
-        .map(|&at| {
-            let inward = Vec2::new(-at.x.signum(), 1.0);
-            Portal::new(EnemyKind::Grub, at, inward, PortalParams::default())
-        })
-        .collect()
 }
 
 impl Level {

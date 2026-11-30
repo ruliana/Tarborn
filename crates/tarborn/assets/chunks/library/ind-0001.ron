@@ -79,6 +79,7 @@
             band: Some(1),
             shortcut: false,
             sticky: false,
+            pacifist: Some(Through(length: 291.0)),
         ),
         (
             from: 1,
@@ -87,6 +88,7 @@
             band: Some(1),
             shortcut: false,
             sticky: false,
+            pacifist: Some(Through(length: 510.0)),
         ),
     ],
     spawn: None,

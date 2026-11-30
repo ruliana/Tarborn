@@ -58,16 +58,23 @@ fn every_seed_gives_a_playable_first_level() {
         );
         // Validation puts the spawn in open air; the exit must be too.
         assert!(chunk.spawn.is_some(), "seed {seed}: a stage has a spawn");
-        let (at, half) = built.exit;
-        assert!(half.min_element() > 0.0, "seed {seed}: exit region {half}");
-        let inside = |s: &Shape| match s {
-            Shape::Rect(a, b) => at.cmpgt(*a).all() && at.cmplt(*b).all(),
-            Shape::Poly(_) => false,
-        };
         assert!(
-            !chunk.solids.iter().any(inside),
-            "seed {seed}: exit {at} inside a solid"
+            (1..=2).contains(&built.exits.len()),
+            "seed {seed}: {} exits",
+            built.exits.len()
         );
+        for exit in &built.exits {
+            let (at, half) = exit.region;
+            assert!(half.min_element() > 0.0, "seed {seed}: exit region {half}");
+            let inside = |s: &Shape| match s {
+                Shape::Rect(a, b) => at.cmpgt(*a).all() && at.cmplt(*b).all(),
+                Shape::Poly(_) => false,
+            };
+            assert!(
+                !chunk.solids.iter().any(inside),
+                "seed {seed}: exit {at} inside a solid"
+            );
+        }
         // The same seed builds the same stage.
         let again = assembler.build(seed).unwrap();
         assert_eq!(again.placed, built.placed, "seed {seed}");
@@ -80,8 +87,12 @@ fn signs_stand_where_fighting_is_the_quick_way() {
     let (mut chunks, stage) = setup();
     let realise = RealiseParams::default();
     // Unmeasured routes never get a sign.
+    let mut unmeasured = chunks.clone();
+    for route in unmeasured.iter_mut().flat_map(|c| &mut c.routes) {
+        route.pacifist = None;
+    }
     let plain = Assembler {
-        library: &chunks,
+        library: &unmeasured,
         stage: &stage,
         realise: &realise,
     }
@@ -124,4 +135,44 @@ fn signs_stand_where_fighting_is_the_quick_way() {
         total += built.signs.len();
     }
     assert!(total > 0, "forks with fighting routes get signs");
+}
+
+#[test]
+fn fighting_is_the_short_way_counted_in_chunks() {
+    let (chunks, stage) = setup();
+    let realise = RealiseParams::default();
+    let assembler = Assembler {
+        library: &chunks,
+        stage: &stage,
+        realise: &realise,
+    };
+    let rule = &stage.fight_shortcut;
+    for seed in 0..8 {
+        let r = assembler.build(seed).expect("a stage").report;
+        if let Some(q) = r.pacifist_chunks {
+            assert!(r.fight_chunks <= q, "seed {seed}: {r:?}");
+        }
+        let breaks = r
+            .broken
+            .iter()
+            .any(|b| b.starts_with("fight shortcut") || b.contains("without fighting"));
+        let met = r
+            .pacifist_chunks
+            .is_some_and(|q| rule.met(r.fight_chunks, q));
+        assert_eq!(breaks, !met, "seed {seed}: {r:?}");
+    }
+    // Off, it never breaks; and a short way is one that saves enough.
+    let mut off = stage.clone();
+    off.fight_shortcut.min_chunks_saved = 0;
+    let assembler = Assembler {
+        library: &chunks,
+        stage: &off,
+        realise: &realise,
+    };
+    let r = assembler.build(0).expect("a stage").report;
+    assert!(
+        !r.broken.iter().any(|b| b.starts_with("fight shortcut")),
+        "{r:?}"
+    );
+    assert!(rule.met(2, 8) && !rule.met(4, 6) && !rule.met(5, 9));
 }

@@ -59,15 +59,30 @@ pub fn load(id: &str) -> Sim {
     }
 }
 
-/// The way out of a stage, and the signs along the ways to it.
+/// The ways out of a stage, and the signs along the ways to them.
 #[derive(Clone, Debug)]
 pub struct Exit {
+    /// Reaching any of these ends the stage: the far exit first, then the
+    /// near one the short fighting way leads to, when there is one.
+    pub doors: Vec<ExitDoor>,
+    /// Signs where fighting through is the quick way (assembled stages).
+    pub signs: Vec<Sign>,
+}
+
+/// One way out of a stage.
+#[derive(Clone, Copy, Debug)]
+pub struct ExitDoor {
     /// Reaching this region, just inside the exit opening, ends the stage.
     pub goal: Goal,
     /// Unit vector pointing out of the stage through the opening.
     pub outward: Vec2,
-    /// Signs where fighting through is the quick way (assembled stages).
-    pub signs: Vec<Sign>,
+}
+
+impl Exit {
+    /// Whether the blob has reached any way out.
+    pub fn reached(&self, sim: &Sim) -> bool {
+        self.doors.iter().any(|d| d.goal.reached(sim))
+    }
 }
 
 mod baked {
@@ -163,15 +178,20 @@ fn assemble(stage: &StageParams, seed: u64) -> Result<(Sim, Exit), String> {
             format!("; breaks {:?}", r.broken)
         }
     );
-    let (at, half) = built.exit;
     let exit = Exit {
-        goal: Goal {
-            at,
-            half,
-            contact: false,
-            max_speed: f32::INFINITY,
-        },
-        outward: built.outward,
+        doors: built
+            .exits
+            .iter()
+            .map(|e| ExitDoor {
+                goal: Goal {
+                    at: e.region.0,
+                    half: e.region.1,
+                    contact: false,
+                    max_speed: f32::INFINITY,
+                },
+                outward: e.outward,
+            })
+            .collect(),
         signs: built.signs.clone(),
     };
     Ok((built.chunk.sim(), exit))
@@ -198,13 +218,15 @@ pub fn load_chunk(path: &str, exit_depth: f32, seal: f32) -> Result<(Sim, Option
     let exit = chunk.sockets.last().map(|socket| {
         let (at, half) = socket.region(chunk.bounds, exit_depth);
         Exit {
-            goal: Goal {
-                at,
-                half,
-                contact: false,
-                max_speed: f32::INFINITY,
-            },
-            outward: -socket.inward(),
+            doors: vec![ExitDoor {
+                goal: Goal {
+                    at,
+                    half,
+                    contact: false,
+                    max_speed: f32::INFINITY,
+                },
+                outward: -socket.inward(),
+            }],
             signs: Vec::new(),
         }
     });
@@ -266,7 +288,8 @@ mod tests {
                 chunk.solids.len() + chunk.sockets.len(),
                 "{id}: one plug per opening"
             );
-            assert_eq!(exit.outward, Vec2::X, "{id}");
+            assert_eq!(exit.doors.len(), 1, "{id}");
+            assert_eq!(exit.doors[0].outward, Vec2::X, "{id}");
         }
     }
 

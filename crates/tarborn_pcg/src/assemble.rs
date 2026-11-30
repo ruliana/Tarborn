@@ -20,7 +20,7 @@ use std::path::Path;
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
-use crate::chunk::{Chunk, EnemySlot, Meta, Route, Shape, Side, Socket};
+use crate::chunk::{Chunk, EnemySlot, Meta, Pacifist, Route, Shape, Side, Socket};
 use crate::realise::{Raster, RealiseParams, Rect};
 use crate::{ChunkError, Rng};
 
@@ -57,6 +57,30 @@ pub struct StageParams {
     pub spawn_inset: f32,
     pub exit_pocket: f32,
     pub fight_signs: FightSigns,
+    pub fight_shortcut: FightShortcut,
+}
+
+/// The way through enemies is the short way, counted in chunks: the
+/// pacifist's way round (never using an enemy) crosses many more.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FightShortcut {
+    /// The fewest chunks the fighting way must save over the pacifist's;
+    /// 0 turns the rule off.
+    pub min_chunks_saved: usize,
+    /// The fighting way crosses at most this share of the pacifist's chunks.
+    pub max_share: f32,
+    /// Weight multiplier for placing a chunk whose route on is fight-only
+    /// (the pacifist bot is blocked there): gates for the short way.
+    pub gate_weight: f32,
+}
+
+impl FightShortcut {
+    /// Whether `fight` chunks against the pacifist's `pacifist` meets it.
+    pub fn met(&self, fight: usize, pacifist: usize) -> bool {
+        self.min_chunks_saved == 0
+            || (pacifist >= fight + self.min_chunks_saved
+                && fight as f32 <= pacifist as f32 * self.max_share)
+    }
 }
 
 /// Where the way through enemies is the quick one, a sign says so.
@@ -126,6 +150,10 @@ pub struct StageReport {
     pub easy_band: usize,
     pub sticky: usize,
     pub shortcuts: usize,
+    /// Chunks crossed by the shortest way, and by the shortest way that
+    /// never needs an enemy (`None`: there is none).
+    pub fight_chunks: usize,
+    pub pacifist_chunks: Option<usize>,
     /// The rules it breaks; empty for a stage that meets them all.
     pub broken: Vec<String>,
 }
@@ -137,15 +165,24 @@ pub struct Stage {
     /// pickups, and where the blob starts. It has no sockets: the entrance
     /// is sealed and the exit is below.
     pub chunk: Chunk,
-    /// The exit region (centre, half size): reaching it ends the stage.
-    pub exit: (Vec2, Vec2),
-    /// Unit vector out of the stage through the exit.
-    pub outward: Vec2,
+    /// The ways out: reaching any ends the stage. The first is the far
+    /// exit at the end of the easy way; a second, when there is one, is the
+    /// near exit the short fighting way leads to.
+    pub exits: Vec<StageExit>,
     /// Which library chunk went where (id, lower-left corner).
     pub placed: Vec<(String, Vec2)>,
     /// Signs where fighting through is the quick way.
     pub signs: Vec<Sign>,
     pub report: StageReport,
+}
+
+/// A way out of a stage.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StageExit {
+    /// The exit region (centre, half size): reaching it ends the stage.
+    pub region: (Vec2, Vec2),
+    /// Unit vector out of the stage through the exit.
+    pub outward: Vec2,
 }
 
 /// One state of the search.
@@ -353,10 +390,18 @@ impl<'a> Assembler<'a> {
             let s = other.sockets[si];
             // Whether the easy way reaches this door: then a chunk with no
             // easy way on from it would cut the easy way off here.
-            let easy_here = {
+            // And whether this is the last open door the pacifist reaches:
+            // then a chunk that walls it off here is never placed.
+            let (easy_here, pacifist_last) = {
                 let (nodes, edges, node_of) = self.graph(&b);
-                easiest(&edges, nodes, node_of[&(0, entrance)])[node_of[&(pi, si)]]
-                    .is_some_and(|band| band <= p.max_easy_band)
+                let from = node_of[&(0, entrance)];
+                let easy = easiest(&edges, nodes, from)[node_of[&(pi, si)]]
+                    .is_some_and(|band| band <= p.max_easy_band);
+                let pacifist = hops(&edges, nodes, from, |e| !fight_only(&e.route));
+                let elsewhere = open
+                    .iter()
+                    .any(|&d| d != (pi, si) && pacifist[node_of[&d]].is_some());
+                (easy, pacifist[node_of[&(pi, si)]].is_some() && !elsewhere)
             };
             // Candidate placements through this door, weighted.
             let mut options: Vec<(f32, usize, (i32, i32))> = Vec::new();
@@ -396,6 +441,18 @@ impl<'a> Assembler<'a> {
                     if easy_here && !easy_on {
                         weight *= p.hard_weight;
                     }
+                    // A fight-only route is a gate for the short way, wanted
+                    // unless it walls the pacifist off: no pacifist way on
+                    // through the chunk, no loop closed, and no other open
+                    // door the pacifist reaches.
+                    let on = || chunk.routes.iter().filter(|r| r.from == ti);
+                    if on().any(fight_only) {
+                        let wall = !on().any(|r| !fight_only(r)) && joins < 2;
+                        if wall && pacifist_last {
+                            continue;
+                        }
+                        weight *= p.fight_shortcut.gate_weight;
+                    }
                     options.push((weight, ci, cell));
                 }
                 if options.len() >= 16 {
@@ -434,21 +491,60 @@ impl<'a> Assembler<'a> {
         let entrance_node = node_of[&(0, entrance)];
         let dist = shortest(&edges, nodes, entrance_node);
         let band = easiest(&edges, nodes, entrance_node);
-        let exit = self
+        let fight = hops(&edges, nodes, entrance_node, |_| true);
+        let pacifist = hops(&edges, nodes, entrance_node, |e| !fight_only(&e.route));
+        let doors: Vec<(usize, usize)> = self
             .open_doors(&b)
             .into_iter()
             .filter(|&(pi, si)| {
                 let side = lib[b.placed[pi].chunk].sockets[si].side;
                 matches!(side, Side::Left | Side::Right)
             })
-            .filter_map(|d| {
+            .collect();
+        // The far exit: the farthest door the easy way reaches, one the
+        // pacifist reaches too if any is.
+        let exit = doors
+            .iter()
+            .filter_map(|&d| {
                 let n = node_of[&d];
                 band[n].filter(|&b| b <= p.max_easy_band)?;
-                Some((dist[n]?, d))
+                Some(((pacifist[n].is_some(), dist[n]?), d))
             })
-            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))?
+            .max_by(|a, b| {
+                (a.0.0.cmp(&b.0.0))
+                    .then(a.0.1.total_cmp(&b.0.1))
+                    .then(b.1.cmp(&a.1))
+            })?
             .1;
-        b.doors[exit.0][exit.1] = Door::Exit;
+        // The near exit, for the short way through enemies: the door that
+        // saves the most chunks over the pacifist's best way out, if one
+        // meets the rule and the far exit doesn't already.
+        let rule = &p.fight_shortcut;
+        let far = node_of[&exit];
+        let met_far = matches!((fight[far], pacifist[far]), (Some(f), Some(q)) if rule.met(f, q));
+        let near = (rule.min_chunks_saved > 0 && !met_far)
+            .then(|| {
+                doors
+                    .iter()
+                    .filter(|&&d| d != exit)
+                    .filter_map(|&d| {
+                        let n = node_of[&d];
+                        let f = fight[n]?;
+                        let q = match pacifist[n] {
+                            Some(q) => q.min(pacifist[far]?),
+                            None => pacifist[far]?,
+                        };
+                        rule.met(f, q).then_some((q - f, std::cmp::Reverse(f), d))
+                    })
+                    .max()
+                    .map(|(_, _, d)| d)
+            })
+            .flatten();
+        let mut exits = vec![exit];
+        exits.extend(near);
+        for &(pi, si) in &exits {
+            b.doors[pi][si] = Door::Exit;
+        }
         for doors in &mut b.doors {
             for d in doors.iter_mut() {
                 if *d == Door::Open {
@@ -456,15 +552,14 @@ impl<'a> Assembler<'a> {
                 }
             }
         }
-        let exit_node = node_of[&exit];
         Some(self.finish(
             &b,
             &edges,
             nodes,
             entrance_node,
-            exit_node,
+            &node_of,
             (0, entrance),
-            exit,
+            &exits,
             rng,
         ))
     }
@@ -607,12 +702,16 @@ impl<'a> Assembler<'a> {
         edges: &[Vec<Edge>],
         nodes: usize,
         entrance: usize,
-        exit: usize,
+        node_of: &BTreeMap<(usize, usize), usize>,
         entrance_door: (usize, usize),
-        exit_door: (usize, usize),
+        exit_doors: &[(usize, usize)],
         rng: &mut Rng,
     ) -> Stage {
         let p = self.stage;
+        // Ways and difficulty are judged to the far exit; the fight rule to
+        // whichever exit is nearest.
+        let exit = node_of[&exit_doors[0]];
+        let exit_nodes: Vec<usize> = exit_doors.iter().map(|d| node_of[d]).collect();
         let paths = simple_paths(edges, nodes, entrance, exit, p.path_limit);
         let band_of = |e: &Edge| e.route.band.unwrap_or(0);
         let length = |path: &[Edge]| {
@@ -708,8 +807,22 @@ impl<'a> Assembler<'a> {
         if report.shortcuts < p.min_shortcuts {
             broken.push(format!("{} shortcuts", report.shortcuts));
         }
+        let nearest = |h: Vec<Option<usize>>| exit_nodes.iter().filter_map(|&n| h[n]).min();
+        report.fight_chunks = nearest(hops(edges, nodes, entrance, |_| true)).unwrap_or(0);
+        report.pacifist_chunks = nearest(hops(edges, nodes, entrance, |e| !fight_only(&e.route)));
+        let f = &p.fight_shortcut;
+        if f.min_chunks_saved > 0 {
+            match report.pacifist_chunks {
+                None => broken.push("no way through without fighting".to_string()),
+                Some(q) if !f.met(report.fight_chunks, q) => broken.push(format!(
+                    "fight shortcut: {} chunks against {q}",
+                    report.fight_chunks
+                )),
+                Some(_) => {}
+            }
+        }
         report.broken = broken;
-        self.geometry(b, entrance_door, exit_door, rewards, report)
+        self.geometry(b, entrance_door, exit_doors, rewards, report)
     }
 
     /// A sign just inside every socket the player can come in through, for
@@ -780,7 +893,7 @@ impl<'a> Assembler<'a> {
         &self,
         b: &Build,
         entrance: (usize, usize),
-        exit: (usize, usize),
+        exit_doors: &[(usize, usize)],
         rewards: Vec<(Vec2, bool)>,
         report: StageReport,
     ) -> Stage {
@@ -881,21 +994,27 @@ impl<'a> Assembler<'a> {
                 stage.pickups.push(at);
             }
         }
-        // The exit pocket, past the exit opening.
-        let (ec, es) = (
-            &lib[b.placed[exit.0].chunk],
-            lib[b.placed[exit.0].chunk].sockets[exit.1],
-        );
-        let eshift = self.origin(b.placed[exit.0].cell) - ec.bounds.0;
-        let (a, bb) = es.ends(ec.bounds);
-        let (a, bb) = (a + eshift, bb + eshift);
-        let outward = -es.inward();
-        let far = outward * self.stage.exit_pocket;
-        let pocket = Rect::new(a.min(bb), (a + far).max(bb + far).max(a.max(bb)));
-        let pocket = Rect::new(pocket.min.min(a + far), pocket.max.max(bb + far));
-        raster.fill(pocket, false);
-        let exit_half = (pocket.max - pocket.min) * 0.5;
-        let exit_region = ((pocket.min + pocket.max) * 0.5, exit_half);
+        // An exit pocket past each exit opening.
+        let mut exits = Vec::new();
+        for exit in exit_doors {
+            let (ec, es) = (
+                &lib[b.placed[exit.0].chunk],
+                lib[b.placed[exit.0].chunk].sockets[exit.1],
+            );
+            let eshift = self.origin(b.placed[exit.0].cell) - ec.bounds.0;
+            let (a, bb) = es.ends(ec.bounds);
+            let (a, bb) = (a + eshift, bb + eshift);
+            let outward = -es.inward();
+            let far = outward * self.stage.exit_pocket;
+            let pocket = Rect::new(a.min(bb), (a + far).max(bb + far).max(a.max(bb)));
+            let pocket = Rect::new(pocket.min.min(a + far), pocket.max.max(bb + far));
+            raster.fill(pocket, false);
+            let half = (pocket.max - pocket.min) * 0.5;
+            exits.push(StageExit {
+                region: ((pocket.min + pocket.max) * 0.5, half),
+                outward,
+            });
+        }
         // The spawn, just inside the entrance.
         let (sc, ss) = (
             &lib[b.placed[entrance.0].chunk],
@@ -916,8 +1035,7 @@ impl<'a> Assembler<'a> {
             .collect();
         Stage {
             chunk: stage,
-            exit: exit_region,
-            outward,
+            exits,
             placed: placed_list,
             signs,
             report,
@@ -936,6 +1054,35 @@ impl<'a> Assembler<'a> {
         let inward = s.inward() * depth;
         Rect::new(a.min(b).min(a + inward), a.max(b).max(b + inward))
     }
+}
+
+/// Whether only the way through enemies gets along `route`: the pacifist
+/// bot was measured and blocked there.
+fn fight_only(route: &Route) -> bool {
+    route.pacifist == Some(Pacifist::Blocked)
+}
+
+/// Chunks crossed from `from` to every node, if reachable, over the edges
+/// `keep` allows: each route is one chunk.
+fn hops(
+    edges: &[Vec<Edge>],
+    nodes: usize,
+    from: usize,
+    keep: impl Fn(&Edge) -> bool,
+) -> Vec<Option<usize>> {
+    let mut hops: Vec<Option<usize>> = vec![None; nodes];
+    hops[from] = Some(0);
+    let mut queue = std::collections::VecDeque::from([from]);
+    while let Some(n) = queue.pop_front() {
+        let h = hops[n].unwrap_or(0) + 1;
+        for e in edges[n].iter().filter(|e| keep(e)) {
+            if hops[e.to].is_none() {
+                hops[e.to] = Some(h);
+                queue.push_back(e.to);
+            }
+        }
+    }
+    hops
 }
 
 /// Route length from `from` to every node, if reachable.

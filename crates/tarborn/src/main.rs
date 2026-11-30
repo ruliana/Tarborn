@@ -20,8 +20,8 @@ use bevy::app::RunFixedMainLoopSystems;
 use bevy::prelude::*;
 use camera::{CameraParams, CameraRig, Subject};
 use tarborn_sim::{
-    ARENA_SPAWN, AttackPhase, DT, Enemy, EnemyKind, Event, Intent, Phase, Sim, State,
-    TICKS_PER_SECOND, TarModes,
+    ARENA_SPAWN, AttackPhase, DT, Enemy, Event, Intent, Phase, Sim, State, TICKS_PER_SECOND,
+    TarModes,
 };
 use toggles::{AddToggle, Toggles};
 use visuals::{Ink, Look, VisualTuning};
@@ -599,6 +599,7 @@ fn draw(
                 game.room == Room::Dark,
                 bars.shown(&tuning),
                 &tuning.baton,
+                &tuning.enemy,
                 &sim.enemy_params,
             );
             // A tar ring on an enemy that is held or flying after a throw.
@@ -705,18 +706,6 @@ fn draw_exit(
     }
 }
 
-/// Each kind's own color, for outlines.
-fn kind_color(kind: EnemyKind) -> Color {
-    match kind {
-        EnemyKind::Dummy => Color::srgb(0.6, 0.6, 0.65),
-        EnemyKind::Grub => Color::srgb(0.75, 0.55, 0.85),
-        EnemyKind::Guard => Color::srgb(0.45, 0.6, 0.95),
-        EnemyKind::Spitter => Color::srgb(0.95, 0.6, 0.35),
-        EnemyKind::Skitter => Color::srgb(0.95, 0.9, 0.4),
-        EnemyKind::Brute => Color::srgb(0.75, 0.35, 0.3),
-    }
-}
-
 /// Enemies are plain shapes whose colour and marks show their state, so the
 /// player can read how vulnerable each one is at a glance. In the filled
 /// looks the body, eyes and state marks are meshes (see `visuals`), so only
@@ -732,13 +721,15 @@ fn draw_enemy(
     dark: bool,
     health_bar: bool,
     baton: &visuals::baton::BatonLook,
+    looks: &visuals::tuning::EnemyLook,
     kinds: &tarborn_sim::EnemyParams,
 ) {
+    let kind_look = looks.kind(enemy.kind);
     let r = enemy.radius * PIXELS_PER_METER;
     let windup = kinds.attack(enemy.kind).map_or(1.0, |a| a.windup);
     let facing = Vec2::X * enemy.facing;
     let lines = !look.filled();
-    let base = ink.apply(kind_color(enemy.kind));
+    let base = ink.apply(visuals::tuning::srgb(kind_look.line_color));
     let flash = ((now * 20.0) as u32).is_multiple_of(2);
     let color = match enemy.state {
         _ if enemy.hit_cooldown > 0.0 => ink.apply(Color::WHITE),
@@ -751,79 +742,34 @@ fn draw_enemy(
         _ => base,
     };
 
-    // Body.
-    match (enemy.kind, enemy.state) {
-        _ if !lines => {}
-        (_, State::Prone) => {
-            gizmos.rect_2d(
-                Isometry2d::from_translation(at - Vec2::Y * r * 0.5),
-                Vec2::new(r * 2.4, r),
-                color,
-            );
-        }
-        (EnemyKind::Guard, _) => {
-            gizmos.rect_2d(
-                Isometry2d::from_translation(at),
-                Vec2::new(r * 1.6, r * 2.0),
-                color,
-            );
-        }
-        (EnemyKind::Dummy, _) => {
-            gizmos.circle_2d(at, r, color);
-            gizmos.line_2d(at - Vec2::X * r * 0.5, at + Vec2::X * r * 0.5, color);
-            gizmos.line_2d(at - Vec2::Y * r * 0.5, at + Vec2::Y * r * 0.5, color);
-        }
-        (EnemyKind::Grub, _) => {
-            gizmos.circle_2d(at, r, color);
-        }
-        (EnemyKind::Spitter, _) => {
-            let corners = [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y, Vec2::X];
-            gizmos.linestrip_2d(corners.iter().map(|c| at + *c * r * 1.2), color);
-        }
-        (EnemyKind::Skitter, _) => {
-            // A triangle pointing the way it faces.
-            let tip = at + facing * r * 1.3;
-            let back_up = at - facing * r + Vec2::Y * r;
-            let back_down = at - facing * r - Vec2::Y * r;
-            gizmos.linestrip_2d([tip, back_up, back_down, tip], color);
-        }
-        (EnemyKind::Brute, _) => {
-            // Raised up during the wind-up, so the slam is easy to read.
-            let lift = if enemy.state == State::Attacking(AttackPhase::Windup) {
-                (enemy.state_time / windup).min(1.0) * r * 0.4
-            } else {
-                0.0
-            };
-            gizmos.rect_2d(
-                Isometry2d::from_translation(at + Vec2::Y * lift),
-                Vec2::splat(r * 2.0),
-                color,
-            );
-        }
+    // Body: the same outline the filled looks fill.
+    if lines {
+        let mut body = visuals::enemy_body(enemy, at, looks, kinds);
+        body.extend(body.first().copied());
+        gizmos.linestrip_2d(body, color);
     }
-    // The reach of a ground slam: drawn faintly as it winds up, solid as it lands.
-    if let Some((slam, true)) = enemy.attack_hitbox(0, kinds)
+    // The reach of an attack along the ground, growing as it winds up (the
+    // strike ring shows it as it lands).
+    if enemy.state == State::Attacking(AttackPhase::Windup)
+        && let Some((slam, _)) = enemy.attack_hitbox(0, kinds)
         && slam.ground_only
     {
         let radius = slam.radius * PIXELS_PER_METER;
         let ground = at - Vec2::Y * r;
-        match enemy.state {
-            State::Attacking(AttackPhase::Windup) => {
-                let k = (enemy.state_time / windup).min(1.0);
-                gizmos.line_2d(
-                    ground - Vec2::X * radius * k,
-                    ground + Vec2::X * radius * k,
-                    ink.apply(Color::srgba(1.0, 0.3, 0.2, 0.6)),
-                );
-            }
-            State::Attacking(AttackPhase::Strike) => {
-                gizmos.circle_2d(at, radius, ink.apply(Color::srgb(1.0, 0.3, 0.2)));
-            }
-            _ => {}
-        }
+        let k = (enemy.state_time / windup).min(1.0);
+        gizmos.line_2d(
+            ground - Vec2::X * radius * k,
+            ground + Vec2::X * radius * k,
+            ink.apply(Color::srgba(1.0, 0.3, 0.2, 0.6)),
+        );
     }
-    // A spitter's aim line while it winds up, so you can see the shot coming.
-    if enemy.kind == EnemyKind::Spitter
+    // An aim line while a shooter winds up, so you can see the shot coming.
+    let shoots = kinds
+        .kind(enemy.kind)
+        .attack
+        .as_ref()
+        .is_some_and(|a| matches!(a.out, tarborn_sim::enemy::Out::Shot(_)));
+    if shoots
         && enemy.state == State::Attacking(AttackPhase::Windup)
         && let Some(target) = enemy.target
     {
@@ -835,31 +781,31 @@ fn draw_enemy(
             ink.apply(Color::srgba(1.0, 0.4, 0.2, 0.5)),
         );
     }
-    if lines && enemy.kind != EnemyKind::Dummy && enemy.state != State::Prone {
+    if lines && kind_look.eyes.count > 0 && enemy.state != State::Prone {
         // An eye on the side it faces.
         gizmos.circle_2d(at + facing * r * 0.45 + Vec2::Y * r * 0.3, 2.5, color);
     }
 
-    // Guard baton (the filled looks draw it as a mesh) and swing.
-    if enemy.kind == EnemyKind::Guard {
-        if lines {
-            let (grip, dir) = baton.target(enemy).place(r, enemy.facing);
-            let c = if enemy.baton_raised() {
-                Color::srgb(0.4, 0.95, 1.0)
-            } else {
-                color
-            };
-            gizmos.line_2d(at + grip, at + grip + dir * baton.length * r, ink.apply(c));
-        }
-        if enemy.striking()
-            && let Some((swing, _)) = enemy.attack_hitbox(0, kinds)
-        {
-            gizmos.circle_2d(
-                swing.at * PIXELS_PER_METER,
-                swing.radius * PIXELS_PER_METER,
-                ink.apply(Color::srgb(1.0, 0.3, 0.2)),
-            );
-        }
+    // The baton (the filled looks draw it as a mesh).
+    if kind_look.baton && lines {
+        let (grip, dir) = baton.target(enemy).place(r, enemy.facing);
+        let c = if enemy.baton_raised() {
+            Color::srgb(0.4, 0.95, 1.0)
+        } else {
+            color
+        };
+        gizmos.line_2d(at + grip, at + grip + dir * baton.length * r, ink.apply(c));
+    }
+    // The attack's hitbox while it is out.
+    if kind_look.strike_ring
+        && enemy.striking()
+        && let Some((hitbox, _)) = enemy.attack_hitbox(0, kinds)
+    {
+        gizmos.circle_2d(
+            (hitbox.at - enemy.position) * PIXELS_PER_METER + at,
+            hitbox.radius * PIXELS_PER_METER,
+            ink.apply(Color::srgb(1.0, 0.3, 0.2)),
+        );
     }
 
     // A mark above the head for the states that matter.
@@ -871,8 +817,7 @@ fn draw_enemy(
             gizmos.line_2d(head, head + Vec2::Y * 12.0, white);
             gizmos.circle_2d(head - Vec2::Y * 5.0, 1.5, white);
         }
-        // Skitters are always searching, so it isn't marked on them.
-        State::Searching if enemy.kind != EnemyKind::Skitter => {
+        State::Searching if kind_look.marks_searching => {
             gizmos.circle_2d(
                 head + Vec2::Y * 4.0,
                 6.0,

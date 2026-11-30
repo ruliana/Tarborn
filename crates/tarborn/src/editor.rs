@@ -4,11 +4,19 @@
 //! the palette and the playtest (Tab), and edits through
 //! [`tarborn_pcg::editor::Editor`], which has all the rules.
 
+use std::sync::Arc;
+
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
+use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
 use serde::Deserialize;
+use tarborn_pcg::check::{CheckParams, Checker, RouteCheck, RouteResult};
 use tarborn_pcg::editor::{Editor, EditorParams, Hang};
-use tarborn_pcg::{Chunk, Shape, SocketKind};
+use tarborn_pcg::metrics::{MetricParams, Metrics};
+use tarborn_pcg::{
+    BeatParams, Chunk, ChunkParams, Pacifist, Planner, PlannerParams, RealiseParams, Shape,
+    SocketKind, Verifier, VerifyParams, assets_dir,
+};
 use tarborn_sim::EnemyKind;
 
 use crate::flow::{Screen, Signal};
@@ -60,6 +68,7 @@ struct Colors {
     text: Rgba,
     problem: Rgba,
     ok: Rgba,
+    pending: Rgba,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -71,6 +80,16 @@ struct Texts {
     unsaved: String,
     valid: String,
     problems: String,
+    checking: String,
+    proven: String,
+    not_proven: String,
+    pass: String,
+    fail: String,
+    needs_combat: String,
+    combat_quicker: String,
+    no_combat_ok: String,
+    sticky: String,
+    run_check: String,
 }
 
 /// Everything in `assets/editor.ron`.
@@ -93,6 +112,12 @@ struct EditorUi {
     colors: Colors,
     grid_major_every: i32,
     cursor_arm: f32,
+    check_debounce: f32,
+    auto_check_native: bool,
+    auto_check_web: bool,
+    check_lines: usize,
+    panel_size: f32,
+    band_names: Vec<String>,
     texts: Texts,
 }
 
@@ -110,6 +135,35 @@ impl EditorUi {
                 ron::from_str(BUILT_IN).expect("built-in assets/editor.ron is valid")
             })
     }
+}
+
+/// The checker, with the generator's own parameters: the same files the
+/// chunk generator reads, or the built-in copies where there is no disk.
+fn build_checker() -> Checker {
+    let pcg = assets_dir().join("pcg");
+    fn load<T: Default>(what: &str, r: Result<T, tarborn_pcg::ChunkError>) -> T {
+        r.unwrap_or_else(|e| {
+            warn!("{what}: {e}; using the built-in parameters");
+            T::default()
+        })
+    }
+    let beats = load("beats.ron", BeatParams::load(&pcg.join("beats.ron")));
+    Checker::new(
+        load("check.ron", CheckParams::load(&pcg.join("check.ron"))),
+        ChunkParams::default(),
+        Verifier::new(
+            load("verify.ron", VerifyParams::load(&pcg.join("verify.ron"))),
+            load("realise.ron", RealiseParams::load(&pcg.join("realise.ron"))),
+            Planner::new(
+                load("planner.ron", PlannerParams::load(&pcg.join("planner.ron"))),
+                beats.clone(),
+            ),
+            Metrics::new(
+                load("metrics.ron", MetricParams::load(&pcg.join("metrics.ron"))),
+                beats,
+            ),
+        ),
+    )
 }
 
 /// A button held down on the map: where, in metres and in screen pixels.
@@ -153,6 +207,21 @@ pub struct EditSession {
     /// A discard was asked for with unsaved changes; asking again confirms.
     confirm: bool,
     pending_tool: Option<Tool>,
+    checker: Arc<Checker>,
+    /// The bots' check of the chunk as it stands, route by route.
+    check: Option<Checking>,
+    /// The revision last seen, and when it changed (seconds).
+    seen: u64,
+    changed_at: f32,
+    check_now: bool,
+}
+
+/// A check in progress: one task per route, and what has come back.
+struct Checking {
+    revision: u64,
+    pending: Vec<(usize, usize, Task<RouteCheck>)>,
+    done: Vec<RouteCheck>,
+    total: usize,
 }
 
 impl EditSession {
@@ -183,6 +252,11 @@ impl EditSession {
             needs_frame: true,
             confirm: false,
             pending_tool: None,
+            checker: Arc::new(build_checker()),
+            check: None,
+            seen: 0,
+            changed_at: 0.0,
+            check_now: false,
         };
         session.refresh();
         session
@@ -269,7 +343,56 @@ impl EditSession {
         Some((center, inner, radius, mid - sweep * 0.5, mid + sweep * 0.5))
     }
 
+    /// Starts the bots on every route of the chunk as it is now, one task
+    /// per route so each result shows as soon as it is in.
+    fn start_check(&mut self) {
+        self.check = None;
+        let Ok(prepared) = self.checker.prepare(&self.editor.chunk) else {
+            return;
+        };
+        let prepared = Arc::new(prepared);
+        let pairs = prepared.pairs(self.checker.verifier.params.all_pairs);
+        let pool = AsyncComputeTaskPool::get();
+        let pending = pairs
+            .iter()
+            .map(|&(from, to)| {
+                let (checker, prepared) = (self.checker.clone(), prepared.clone());
+                let task = pool.spawn(async move { checker.check_route(&prepared, from, to) });
+                (from, to, task)
+            })
+            .collect();
+        self.check = Some(Checking {
+            revision: self.editor.revision,
+            pending,
+            total: pairs.len(),
+            done: Vec::new(),
+        });
+    }
+
+    fn auto_check(&self) -> bool {
+        if cfg!(target_arch = "wasm32") {
+            self.ui.auto_check_web
+        } else {
+            self.ui.auto_check_native
+        }
+    }
+
+    /// Whether the check covers the chunk as it is now, and every route is in.
+    fn check_complete(&self) -> Option<&[RouteCheck]> {
+        let c = self.check.as_ref()?;
+        (c.revision == self.editor.revision && c.pending.is_empty()).then_some(&c.done[..])
+    }
+
     fn save(&mut self) {
+        // A chunk the bots have checked keeps what they measured.
+        if let Some(done) = self.check_complete() {
+            let check = tarborn_pcg::check::Check {
+                problems: Vec::new(),
+                routes: done.to_vec(),
+            };
+            let routes = self.checker.with_routes(&self.editor.chunk, &check).routes;
+            self.editor.chunk.routes = routes;
+        }
         let id = match &self.file {
             Some(id) => id.clone(),
             None => rooms::next_user_id(),
@@ -341,6 +464,7 @@ impl Plugin for EditorPlugin {
                 (
                     editor_input,
                     editor_sync,
+                    editor_check,
                     editor_camera,
                     editor_draw,
                     update_ui,
@@ -437,6 +561,9 @@ fn editor_input(
         }
         if keys.just_pressed(KeyCode::KeyG) {
             s.grid = !s.grid;
+        }
+        if keys.just_pressed(KeyCode::KeyV) {
+            s.check_now = true;
         }
         if keys.just_pressed(KeyCode::KeyC) {
             s.ceiling = !s.ceiling;
@@ -641,6 +768,47 @@ fn editor_sync(
         s.editor.chunk.sim()
     };
     *game = Game::with(Room::Edit, sim, None);
+}
+
+/// Runs the bots on the chunk: automatically a moment after the last edit
+/// where the machine can spare a thread, or on V where it can't (the browser
+/// has one thread, and the bots take seconds).
+fn editor_check(time: Res<Time>, flow: Res<RunFlow>, mut session: ResMut<EditSession>) {
+    if !editing(&flow) {
+        return;
+    }
+    let s = &mut *session;
+    let now = time.elapsed_secs();
+    if s.editor.revision != s.seen {
+        s.seen = s.editor.revision;
+        s.changed_at = now;
+        // What was measured describes the chunk as it was.
+        s.check = None;
+    }
+    if let Some(check) = &mut s.check {
+        let mut i = 0;
+        while i < check.pending.len() {
+            if let Some(result) = block_on(poll_once(&mut check.pending[i].2)) {
+                drop(check.pending.remove(i));
+                check.done.push(result);
+            } else {
+                i += 1;
+            }
+        }
+        if check.pending.is_empty() && check.done.len() == check.total {
+            check.done.sort_by_key(|r| (r.from, r.to));
+            let mut done = std::mem::take(&mut check.done);
+            s.checker.fill_novelty(&mut done);
+            check.done = done;
+        }
+    }
+    let settled = now - s.changed_at >= s.ui.check_debounce;
+    let force = s.check_now;
+    let wanted = force || (s.auto_check() && settled);
+    if wanted && (s.check.is_none() || force) && s.problems.is_empty() && !flow.0.playtest {
+        s.start_check();
+    }
+    s.check_now = false;
 }
 
 /// While editing, the camera is ours; in a playtest it follows the blob.
@@ -932,6 +1100,99 @@ fn spawn_ui(mut commands: Commands, session: Res<EditSession>) {
         },
         ui.text_size * 0.9,
     );
+    // The bots' verdict on each route, top right.
+    commands
+        .spawn(Node {
+            position_type: PositionType::Absolute,
+            top: pad,
+            right: pad,
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::FlexEnd,
+            row_gap: Val::Px(3.0),
+            ..default()
+        })
+        .with_children(|panel| {
+            for i in 0..ui.check_lines {
+                panel.spawn((
+                    CheckLine(i),
+                    Text::new(""),
+                    font(ui.panel_size),
+                    TextColor(color(ui.colors.text)),
+                    GlobalZIndex(60),
+                    Visibility::Hidden,
+                ));
+            }
+        });
+}
+
+#[derive(Component)]
+struct CheckLine(usize);
+
+/// The sockets' names for the panel: the side, numbered when a side has
+/// more than one.
+fn socket_names(chunk: &Chunk) -> Vec<String> {
+    chunk
+        .sockets
+        .iter()
+        .enumerate()
+        .map(|(i, socket)| {
+            let same = chunk
+                .sockets
+                .iter()
+                .filter(|o| o.side == socket.side)
+                .count();
+            let before = chunk.sockets[..i]
+                .iter()
+                .filter(|o| o.side == socket.side)
+                .count();
+            if same > 1 {
+                format!("{:?} {}", socket.side, before + 1)
+            } else {
+                format!("{:?}", socket.side)
+            }
+        })
+        .collect()
+}
+
+/// One route's line in the panel: its words, and whether it passed.
+fn route_line(ui: &EditorUi, names: &[String], r: &RouteCheck) -> (String, bool) {
+    let t = &ui.texts;
+    let name = |i: usize| names.get(i).cloned().unwrap_or_default();
+    let head = format!("{} > {}", name(r.from), name(r.to));
+    match &r.result {
+        RouteResult::Passed(p) => {
+            let band = ui
+                .band_names
+                .get(p.band)
+                .cloned()
+                .unwrap_or_else(|| p.band.to_string());
+            let combat = match p.pacifist {
+                Pacifist::Blocked => t.needs_combat.clone(),
+                Pacifist::Through { .. } if p.combat_wins => t.combat_quicker.clone(),
+                Pacifist::Through { .. } => t.no_combat_ok.clone(),
+            };
+            let sticky = if p.sticky {
+                format!("  {}", t.sticky)
+            } else {
+                String::new()
+            };
+            (
+                format!(
+                    "{head}  {}  {band}  {:.1} s  variety {:.1}  moves {}  timing {:.2}  novel {:.2}  {combat}{sticky}",
+                    t.pass,
+                    p.scores.length / tarborn_sim::TICKS_PER_SECOND,
+                    p.scores.diversity,
+                    p.scores.complexity,
+                    p.scores.difficulty,
+                    p.scores.novelty,
+                ),
+                true,
+            )
+        }
+        RouteResult::Failed { closest, .. } => {
+            (format!("{head}  {}  {:.1} m short", t.fail, closest), false)
+        }
+    }
 }
 
 #[allow(clippy::type_complexity)]
@@ -941,9 +1202,16 @@ fn update_ui(
     mut bar: Query<&mut Visibility, (With<Bar>, Without<Label>)>,
     mut labels: Query<
         (&Label, &mut Text, &mut TextColor, &mut Visibility),
-        (Without<ToolButton>, Without<Bar>),
+        (Without<ToolButton>, Without<Bar>, Without<CheckLine>),
     >,
-    mut buttons: Query<(&ToolButton, &mut Text, &mut TextColor), Without<Label>>,
+    mut buttons: Query<
+        (&ToolButton, &mut Text, &mut TextColor),
+        (Without<Label>, Without<CheckLine>),
+    >,
+    mut lines: Query<
+        (&CheckLine, &mut Text, &mut TextColor, &mut Visibility),
+        (Without<Label>, Without<ToolButton>, Without<Bar>),
+    >,
 ) {
     let on = editing(&flow);
     let shown = if on {
@@ -979,6 +1247,18 @@ fn update_ui(
                         c.problem,
                     )
                 };
+                let check = match &s.check {
+                    _ if !s.problems.is_empty() => check,
+                    Some(c) if c.revision == s.editor.revision && c.pending.is_empty() => {
+                        let proven = c.done.iter().all(|r| r.passed()) && !c.done.is_empty();
+                        format!(
+                            "{check}   {}",
+                            if proven { &t.proven } else { &t.not_proven }
+                        )
+                    }
+                    Some(c) => format!("{check}   {} {}/{}", t.checking, c.done.len(), c.total),
+                    None => format!("{check}   {}", t.run_check),
+                };
                 let say = if s.status.is_empty() {
                     String::new()
                 } else {
@@ -1011,6 +1291,43 @@ fn update_ui(
             text.0 = new;
         }
         tint.set_if_neq(TextColor(color(col)));
+    }
+    // The bots' lines: routes in, and "checking" for the ones still running.
+    let names = socket_names(&s.editor.chunk);
+    let rows: Vec<(String, Rgba)> = match &s.check {
+        Some(ck) if ck.revision == s.editor.revision => {
+            let mut rows: Vec<(String, Rgba)> = ck
+                .done
+                .iter()
+                .map(|r| {
+                    let (line, pass) = route_line(&s.ui, &names, r);
+                    (line, if pass { c.ok } else { c.problem })
+                })
+                .collect();
+            for (from, to, _) in &ck.pending {
+                let name = |i: usize| names.get(i).cloned().unwrap_or_default();
+                rows.push((
+                    format!("{} > {}  {}", name(*from), name(*to), t.checking),
+                    c.pending,
+                ));
+            }
+            rows
+        }
+        _ => Vec::new(),
+    };
+    for (line, mut text, mut tint, mut v) in &mut lines {
+        match rows.get(line.0).filter(|_| on && !playtest) {
+            Some((new, col)) => {
+                v.set_if_neq(Visibility::Inherited);
+                if text.0 != *new {
+                    text.0.clone_from(new);
+                }
+                tint.set_if_neq(TextColor(color(*col)));
+            }
+            None => {
+                v.set_if_neq(Visibility::Hidden);
+            }
+        }
     }
     for (button, mut text, mut tint) in &mut buttons {
         let Some((i, info)) =
@@ -1057,4 +1374,48 @@ fn update_ui(
 #[allow(dead_code)]
 pub fn chunk(session: &EditSession) -> &Chunk {
     &session.editor.chunk
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_built_in_screen_parses_and_its_tools_have_keys() {
+        let ui: EditorUi = ron::from_str(BUILT_IN).expect("editor.ron parses");
+        assert!(ui.tools.len() <= 9, "digit keys 1-9 pick tools");
+        assert!(!ui.enemies.is_empty() && !ui.arc_sweeps.is_empty());
+        assert!(ui.check_lines >= 12);
+        assert!(!ui.band_names.is_empty());
+    }
+
+    #[test]
+    fn sockets_are_named_by_side_and_numbered_only_when_they_share_one() {
+        let session = EditSession::new();
+        let mut chunk = session.editor.chunk.clone();
+        assert_eq!(socket_names(&chunk), ["Left", "Right"]);
+        chunk.sockets.push(chunk.sockets[1]);
+        assert_eq!(socket_names(&chunk), ["Left", "Right 1", "Right 2"]);
+    }
+
+    #[test]
+    fn a_failed_route_says_how_far_the_bots_got() {
+        let session = EditSession::new();
+        let names = socket_names(&session.editor.chunk);
+        let failed = RouteCheck {
+            from: 0,
+            to: 1,
+            result: RouteResult::Failed {
+                leg: 0,
+                closest: 3.25,
+            },
+        };
+        let (line, pass) = route_line(&session.ui, &names, &failed);
+        assert!(!pass);
+        assert!(line.starts_with("Left > Right"), "{line}");
+        assert!(
+            line.contains("3.2 m short") || line.contains("3.3 m short"),
+            "{line}"
+        );
+    }
 }

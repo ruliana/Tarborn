@@ -356,7 +356,7 @@ fn tick(
         if game
             .exit
             .as_ref()
-            .is_some_and(|exit| exit.goal.reached(&game.sim))
+            .is_some_and(|exit| exit.reached(&game.sim))
         {
             game.reported = true;
             signals.0.push(flow::Signal::Exit {
@@ -529,10 +529,10 @@ fn draw(
         );
     }
 
-    if let Some(exit) = &game.exit {
+    for door in game.exit.iter().flat_map(|exit| &exit.doors) {
         draw_exit(
             &mut gizmos,
-            exit,
+            door,
             &flow.0.params.exit_marker,
             time.elapsed_secs(),
             ink,
@@ -646,11 +646,11 @@ fn draw(
     }
 }
 
-/// The way out of a stage: a frame around the exit region, with arrows
+/// A way out of a stage: a frame around the exit region, with arrows
 /// sliding out through the opening and fading as they go.
 fn draw_exit(
     gizmos: &mut Gizmos,
-    exit: &rooms::Exit,
+    exit: &rooms::ExitDoor,
     marker: &flow::ExitMarker,
     now: f32,
     ink: Ink,

@@ -1,0 +1,81 @@
+(
+    id: "ind-0018",
+    meta: (
+        seed: 12575237177726700014,
+        derivation: "industrial 1x1: in0=c0.Low(Right) out1=c0.Low(Left)[b0] | c0 Ceiling[b0]",
+        generator: "tarborn_pcg realise v1",
+        set: Some("industrial"),
+        source: Some((
+            grammar: "industrial",
+            shape: "1x1",
+            cells: [(at: (0, 0), portals: [Low(Left), Low(Right)], section: Ceiling, band: 0, access: [], enemies: [], seed: 13445151673397718087)],
+            sockets: [(0, Low(Right)), (0, Low(Left))],
+            bands: [0, 0],
+            links: [],
+            seed: 12575237177726700014,
+        )),
+    ),
+    bounds: ((0.0, 0.0), (22.0, 12.0)),
+    solids: [
+        Rect((0.0, 11.0), (22.0, 12.0)),
+        Rect((0.0, 5.0), (1.0, 11.25)),
+        Rect((21.0, 5.0), (22.0, 11.25)),
+        Rect((8.5, 4.5), (16.0, 5.5)),
+        Rect((0.0, 0.25), (9.5, 2.0)),
+        Rect((15.0, 0.25), (22.0, 2.0)),
+        Rect((0.0, 0.0), (22.0, 0.5)),
+    ],
+    hazards: [
+        Rect((9.5, 0.5), (15.0, 0.8)),
+    ],
+    pickups: [],
+    overheal: [],
+    enemies: [],
+    sockets: [
+        (
+            side: Right,
+            at: 3.5,
+            width: 3.0,
+            kind: Walk,
+        ),
+        (
+            side: Left,
+            at: 3.5,
+            width: 3.0,
+            kind: Walk,
+        ),
+    ],
+    reward_slots: [
+        (
+            at: (19.0, 3.2),
+            socket: 0,
+        ),
+        (
+            at: (3.0, 3.2),
+            socket: 1,
+        ),
+    ],
+    routes: [
+        (
+            from: 0,
+            to: 1,
+            scores: Some((diversity: 0.9182958, complexity: 3.0, difficulty: 0.5114516, novelty: 0.7564103, length: 262.0)),
+            band: Some(0),
+            shortcut: false,
+            sticky: false,
+            pacifist: Some(Through(length: 262.0)),
+        ),
+        (
+            from: 1,
+            to: 0,
+            scores: Some((diversity: 0.9182958, complexity: 3.0, difficulty: 0.73561835, novelty: 0.7564103, length: 270.0)),
+            band: Some(1),
+            shortcut: false,
+            sticky: false,
+            pacifist: Some(Through(length: 270.0)),
+        ),
+    ],
+    spawn: None,
+    view: None,
+    waves: [],
+)

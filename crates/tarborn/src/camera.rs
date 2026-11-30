@@ -10,9 +10,12 @@
 //! snaps. On top of that every zoom channel has a hard cap on how fast it may
 //! change, so even a bad tuning can't make the view lurch.
 
+use std::collections::HashMap;
+
 use bevy::math::Vec2;
 use serde::Deserialize;
-use tarborn_sim::{Attacker, Event, HitKind};
+
+use crate::moment::{Amount, Moment};
 
 /// All camera tuning. Missing fields in `camera.ron` keep these defaults.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -132,44 +135,44 @@ pub struct ShakeParams {
     pub kick_max: f32,
 }
 
-/// How much trauma (0..1) each event adds, and how far a kick pushes
-/// (screen pixels). Events away from the player fade with distance.
+/// How much trauma (0..1) each moment of play adds, and how far a kick
+/// pushes (screen pixels). Moments away from the player fade with distance.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct TraumaParams {
-    pub hit_lunge: f32,
-    pub hit_slam: f32,
-    pub hit_shockwave: f32,
-    pub hit_pogo: f32,
-    pub hit_impact: f32,
-    /// Extra on top of the hit, for a kill.
-    pub kill: f32,
-    /// A slam landing: base plus this per m/s of landing speed.
-    pub slam: f32,
-    pub slam_per_speed: f32,
-    /// Shield block.
-    pub blocked: f32,
-    /// An enemy hurt by something else (thrown body, spit, swing).
-    pub struck: f32,
-    /// A brute's ground slam.
-    pub quake: f32,
-    pub player_hurt: f32,
-    pub player_died: f32,
-    pub thrown: f32,
-    pub grabbed: f32,
-    pub bounced: f32,
-    pub launched: f32,
-    /// Events happening at the player count fully within `near` metres and
-    /// fade to nothing at `far`.
+    /// Moments at the player count fully within `near` metres and fade to
+    /// nothing at `far`.
     pub near: f32,
     pub far: f32,
-    /// Kick for player hits, along the hit direction.
-    pub kick_hit: f32,
-    /// Kick for a slam landing, downward, plus this per m/s.
-    pub kick_slam: f32,
-    pub kick_slam_per_speed: f32,
-    /// Kick when the player gets hurt.
-    pub kick_hurt: f32,
+    /// What each moment does (names in `crate::moment`).
+    pub moments: HashMap<String, ShakeMoment>,
+}
+
+/// What one moment does to the camera.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct ShakeMoment {
+    pub trauma: Amount,
+    /// Fades with its distance from the player.
+    pub fades: bool,
+    /// A push of the view.
+    pub kick: Option<Kick>,
+}
+
+/// A push of the view, screen pixels.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Kick {
+    pub way: KickWay,
+    pub pixels: Amount,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+pub enum KickWay {
+    /// From the player toward where it happened.
+    Toward,
+    /// Straight down: it reads as a blow.
+    Down,
 }
 
 impl Default for CameraParams {
@@ -252,30 +255,65 @@ impl Default for ShakeParams {
 
 impl Default for TraumaParams {
     fn default() -> Self {
+        let shake = |trauma: f32| ShakeMoment {
+            trauma: Amount {
+                base: trauma,
+                ..Amount::default()
+            },
+            ..ShakeMoment::default()
+        };
+        let faded = |trauma: f32| ShakeMoment {
+            fades: true,
+            ..shake(trauma)
+        };
+        let kicked = |trauma: f32, way: KickWay, pixels: f32| ShakeMoment {
+            kick: Some(Kick {
+                way,
+                pixels: Amount {
+                    base: pixels,
+                    ..Amount::default()
+                },
+            }),
+            ..shake(trauma)
+        };
+        let hit = |trauma: f32| kicked(trauma, KickWay::Toward, 6.0);
+        let mut slam = faded(0.25);
+        slam.trauma.per_speed = 0.01;
+        slam.kick = Some(Kick {
+            way: KickWay::Down,
+            pixels: Amount {
+                base: 6.0,
+                per_speed: 0.25,
+                ..Amount::default()
+            },
+        });
+        let mut launch = shake(0.05);
+        launch.trauma.per_power = 0.05;
+        let moments = [
+            ("hit_lunge", hit(0.3)),
+            ("hit_slam", hit(0.45)),
+            ("hit_shockwave", hit(0.2)),
+            ("hit_pogo", hit(0.2)),
+            ("hit_impact", hit(0.25)),
+            ("kill", faded(0.15)),
+            ("slam", slam),
+            ("block", faded(0.2)),
+            ("struck", faded(0.2)),
+            ("quake", faded(0.5)),
+            ("hurt", kicked(0.5, KickWay::Down, 8.0)),
+            ("death", shake(0.7)),
+            ("throw", shake(0.08)),
+            ("grab", shake(0.1)),
+            ("bounce", shake(0.0)),
+            ("launch", launch),
+        ];
         Self {
-            hit_lunge: 0.3,
-            hit_slam: 0.45,
-            hit_shockwave: 0.2,
-            hit_pogo: 0.2,
-            hit_impact: 0.25,
-            kill: 0.15,
-            slam: 0.25,
-            slam_per_speed: 0.01,
-            blocked: 0.2,
-            struck: 0.2,
-            quake: 0.5,
-            player_hurt: 0.5,
-            player_died: 0.7,
-            thrown: 0.08,
-            grabbed: 0.1,
-            bounced: 0.0,
-            launched: 0.05,
             near: 4.0,
             far: 16.0,
-            kick_hit: 6.0,
-            kick_slam: 6.0,
-            kick_slam_per_speed: 0.25,
-            kick_hurt: 8.0,
+            moments: moments
+                .into_iter()
+                .map(|(name, m)| (name.to_string(), m))
+                .collect(),
         }
     }
 }
@@ -357,56 +395,33 @@ impl CameraRig {
         self.kick_velocity += dir * pixels * omega;
     }
 
-    /// Feeds one simulation event in. `player` is the blob centre, metres.
-    pub fn react(&mut self, event: &Event, player: Vec2, params: &CameraParams) {
+    /// Feeds one moment of play in. `player` is the blob centre, metres.
+    pub fn react(&mut self, moment: &Moment, player: Vec2, params: &CameraParams) {
         let t = &params.trauma;
-        let fade = |at: Vec2| {
-            let d = at.distance(player);
-            if d <= t.near {
-                1.0
-            } else if d >= t.far || t.far <= t.near {
-                0.0
-            } else {
-                1.0 - (d - t.near) / (t.far - t.near)
-            }
+        let Some(shake) = t.moments.get(moment.name) else {
+            return;
         };
-        match *event {
-            Event::Hit {
-                by: Attacker::Player,
-                kind,
-                at,
-                ..
-            } => {
-                let amount = match kind {
-                    HitKind::Lunge => t.hit_lunge,
-                    HitKind::Slam => t.hit_slam,
-                    HitKind::Shockwave => t.hit_shockwave,
-                    HitKind::Pogo => t.hit_pogo,
-                    HitKind::Impact => t.hit_impact,
-                };
-                self.add_trauma(amount);
-                self.kick(at - player, t.kick_hit, &params.shake);
+        let fade = match moment.at {
+            Some(at) if shake.fades => {
+                let d = at.distance(player);
+                if d <= t.near {
+                    1.0
+                } else if d >= t.far || t.far <= t.near {
+                    0.0
+                } else {
+                    1.0 - (d - t.near) / (t.far - t.near)
+                }
             }
-            Event::Killed { at, .. } => self.add_trauma(t.kill * fade(at)),
-            Event::Slammed { at, speed } => {
-                self.add_trauma((t.slam + t.slam_per_speed * speed) * fade(at));
-                let push = t.kick_slam + t.kick_slam_per_speed * speed;
-                self.kick(Vec2::NEG_Y, push, &params.shake);
-            }
-            Event::Blocked { at, .. } => self.add_trauma(t.blocked * fade(at)),
-            Event::Hit { at, .. } => self.add_trauma(t.struck * fade(at)),
-            Event::Quake { at, .. } => self.add_trauma(t.quake * fade(at)),
-            Event::PlayerHurt { .. } => {
-                self.add_trauma(t.player_hurt);
-                // No direction is reported, so push down: it reads as a blow.
-                self.kick(Vec2::NEG_Y, t.kick_hurt, &params.shake);
-            }
-            Event::PlayerDied => self.add_trauma(t.player_died),
-            Event::Thrown { .. } => self.add_trauma(t.thrown),
-            Event::Grabbed { .. } => self.add_trauma(t.grabbed),
-            Event::Bounced { .. } => self.add_trauma(t.bounced),
-            Event::Launched { power, .. } => self.add_trauma(t.launched * (1.0 + power)),
-            _ => {}
+            _ => 1.0,
+        };
+        // A moment with no speed of its own has none to add.
+        self.add_trauma(shake.trauma.of(moment, 0.0) * fade);
+        if let Some(kick) = shake.kick {
+            let way = match kick.way {
+                KickWay::Toward => moment.at.map_or(Vec2::ZERO, |at| at - player),
+                KickWay::Down => Vec2::NEG_Y,
+            };
+            self.kick(way, kick.pixels.of(moment, 0.0), &params.shake);
         }
     }
 
@@ -798,13 +813,7 @@ mod tests {
     fn hits_shake_and_the_shake_dies_out() {
         let p = CameraParams::default();
         let mut rig = CameraRig::at(Vec2::ZERO);
-        let hit = Event::Hit {
-            enemy: 0,
-            by: Attacker::Player,
-            kind: HitKind::Slam,
-            damage: 40.0,
-            at: Vec2::new(1.0, 0.0),
-        };
+        let hit = Moment::new("hit_slam").at(Vec2::new(1.0, 0.0));
         rig.react(&hit, Vec2::ZERO, &p);
         assert!(rig.trauma() > 0.0);
         let poses = run(&mut rig, subject(Vec2::ZERO, false), &p, 0.2, FRAME);
@@ -818,10 +827,7 @@ mod tests {
     fn far_away_events_do_not_shake() {
         let p = CameraParams::default();
         let mut rig = CameraRig::at(Vec2::ZERO);
-        let quake = Event::Quake {
-            enemy: 0,
-            at: Vec2::new(p.trauma.far + 1.0, 0.0),
-        };
+        let quake = Moment::new("quake").at(Vec2::new(p.trauma.far + 1.0, 0.0));
         rig.react(&quake, Vec2::ZERO, &p);
         assert_eq!(rig.trauma(), 0.0);
     }
@@ -831,7 +837,7 @@ mod tests {
         let p = CameraParams::default();
         let mut rig = CameraRig::at(Vec2::ZERO);
         for _ in 0..10 {
-            rig.react(&Event::PlayerDied, Vec2::ZERO, &p);
+            rig.react(&Moment::new("death"), Vec2::ZERO, &p);
         }
         assert_eq!(rig.trauma(), 1.0);
     }
@@ -843,7 +849,7 @@ mod tests {
             ..CameraParams::default()
         };
         let mut rig = CameraRig::at(Vec2::ZERO);
-        rig.react(&Event::PlayerDied, Vec2::ZERO, &p);
+        rig.react(&Moment::new("death"), Vec2::ZERO, &p);
         let poses = run(
             &mut rig,
             subject(Vec2::new(25.0, 0.0), true),

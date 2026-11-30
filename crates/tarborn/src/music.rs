@@ -22,7 +22,7 @@
 
 use bevy::audio::{AddAudioSource, ChannelCount, Decodable, SampleRate, Source};
 use bevy::prelude::*;
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::num::NonZero;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -36,19 +36,18 @@ use tarborn_music::search::LibraryTune;
 use tarborn_music::stream::{AudioSync, LatencyMeter, Mixer, Scheduled, StreamParams, Timeline};
 use tarborn_music::style::Style;
 use tarborn_music::telemetry::{BarLog, HitLog, MuteLog, Rating, RunLog};
-use tarborn_music::{MusicFile, PatchBank, from_ron};
+use tarborn_music::{MoveStrength, MusicFile, PatchBank, PlayerMove, from_ron};
 use tarborn_sfx::soft_limit;
-use tarborn_sim::{
-    AttackPhase, Attacker, BeatClock, BeatSnap, DT, Event, HitKind, Sim, State, TICKS_PER_SECOND,
-};
+use tarborn_sim::{AttackPhase, BeatClock, BeatSnap, DT, Event, Sim, State, TICKS_PER_SECOND};
 // The wall and monotonic clocks: std's panic in the browser, these don't.
 use web_time::{Instant, SystemTime as WallClock};
 
+use crate::moment::{self as play, Moment as PlayMoment};
 use crate::toggles::{AddToggle, Toggles};
 use crate::tunable::Watched;
 
 /// The music file built into the game, used when the file on disk is missing.
-const BUILT_IN: &str = include_str!("../assets/music.ron");
+pub(crate) const BUILT_IN: &str = include_str!("../assets/music.ron");
 /// The same for the band's data, by path under `assets/music/`.
 const BUILT_IN_DATA: [(&str, &str); 5] = [
     ("patches.ron", include_str!("../assets/music/patches.ron")),
@@ -139,7 +138,9 @@ pub struct MusicCues {
     mood_params: MoodParams,
     /// The player's moves since the music last looked: tick, move name and
     /// strength.
-    moves: Vec<(u64, &'static str, Strength)>,
+    moves: Vec<(u64, String, Strength)>,
+    /// Which moments are moves (from `music.ron`).
+    player_moves: BTreeMap<String, PlayerMove>,
 }
 
 /// How strong a move was, as the sim reports it.
@@ -152,29 +153,19 @@ pub enum Strength {
     Speed(f32),
 }
 
-/// The move a sim event is, as the kits in the style files name them.
-pub fn move_of(event: &Event) -> Option<(&'static str, Strength)> {
-    Some(match *event {
-        Event::Jumped { .. } => ("jump", Strength::Full),
-        Event::Launched { power, .. } => ("launch", Strength::Power(power)),
-        Event::Lunged { .. } => ("lunge", Strength::Full),
-        Event::Slammed { speed, .. } => ("slam", Strength::Speed(speed)),
-        Event::Bounced { .. } => ("bounce", Strength::Full),
-        Event::Hit {
-            by: Attacker::Player,
-            kind: HitKind::Pogo,
-            ..
-        } => ("pogo", Strength::Full),
-        Event::Hit {
-            by: Attacker::Player,
-            ..
-        } => ("hit", Strength::Full),
-        Event::Killed { .. } => ("kill", Strength::Full),
-        Event::Grabbed { .. } => ("grab", Strength::Full),
-        Event::Thrown { speed, .. } => ("throw", Strength::Speed(speed)),
-        Event::Dodged { .. } => ("dodge", Strength::Full),
-        _ => return None,
-    })
+/// The move a moment of play is, as the kits in the style files name it,
+/// if the player's drummer answers it.
+pub fn move_of(
+    moment: &PlayMoment,
+    moves: &BTreeMap<String, PlayerMove>,
+) -> Option<(String, Strength)> {
+    let m = moves.get(moment.name)?;
+    let strength = match m.strength {
+        MoveStrength::Full => Strength::Full,
+        MoveStrength::Power => Strength::Power(moment.power),
+        MoveStrength::Speed => Strength::Speed(moment.speed.unwrap_or(0.0)),
+    };
+    Some((m.hit.clone(), strength))
 }
 
 /// The name a state goes by in `music.ron`'s `mood.states`.
@@ -247,7 +238,7 @@ impl MusicCues {
     /// Call after each sim tick, with the tick's events.
     pub fn observe(&mut self, sim: &Sim, events: &[Event]) {
         for e in events {
-            if let Some((name, strength)) = move_of(e) {
+            if let Some((name, strength)) = move_of(&play::moment(e, sim), &self.player_moves) {
                 self.moves.push((sim.tick, name, strength));
             }
         }
@@ -630,6 +621,7 @@ impl Music {
             }
         }
         cues.mood_params = file.mood.clone();
+        cues.player_moves = file.player_moves.clone();
         cues.beat_snap = BeatSnap {
             enabled: file.beat_snap.enabled,
             max_shift: file.beat_snap.max_shift,
@@ -996,7 +988,7 @@ impl Music {
                     });
                 }
                 let moment = moment(&band.director, &band.bars, &clock, tick as f64);
-                let (strike, answers) = band.drummer.hear(name, strength, moment);
+                let (strike, answers) = band.drummer.hear(&name, strength, moment);
                 for cue in answers {
                     match cue {
                         Cue::Fill => band.director.request_fill(),
@@ -1280,7 +1272,7 @@ mod tests {
 
     /// Replays a bot tape in the training chunk and feeds every event to
     /// the built-in style's drummer, as the game does.
-    fn drum(style: &str, tape: &tarborn_pcg::Tape, ticks: u64) -> Vec<(&'static str, String)> {
+    fn drum(style: &str, tape: &tarborn_pcg::Tape, ticks: u64) -> Vec<(String, String)> {
         use tarborn_pcg::{BeatParams, Chunk, ChunkParams, chunk_dir, play};
         let chunk = Chunk::load(
             &chunk_dir("rooms").join("training.ron"),
@@ -1293,8 +1285,9 @@ mod tests {
         let mut drummer = Drummer::new(style.kit.clone());
         let (key, _) = tarborn_music::theory::Pc::parse("C").unwrap();
         let mut hits = Vec::new();
+        let moves = from_ron::<MusicFile>(BUILT_IN).unwrap().player_moves;
         for (_, event) in &run.events {
-            let Some((name, _)) = move_of(event) else {
+            let Some((name, _)) = move_of(&play::moment(event, &sim), &moves) else {
                 continue;
             };
             let moment = Moment {
@@ -1302,7 +1295,7 @@ mod tests {
                 chord: None,
                 from_bar_line: 2.0,
             };
-            if let (Some(strike), _) = drummer.hear(name, 1.0, moment) {
+            if let (Some(strike), _) = drummer.hear(&name, 1.0, moment) {
                 hits.push((name, strike.patch));
             }
             drummer.advance(DT);
@@ -1328,9 +1321,9 @@ mod tests {
             ("forest", "for_kick", "for_rim", "for_crash"),
         ] {
             let hits = drum(style, &fight, 300);
-            let names: Vec<&str> = hits.iter().map(|(n, _)| *n).collect();
+            let names: Vec<&str> = hits.iter().map(|(n, _)| n.as_str()).collect();
             for (name, patch) in &hits {
-                let expected = match *name {
+                let expected = match name.as_str() {
                     "jump" | "launch" | "slam" => kick,
                     "lunge" | "hit" | "throw" => snare,
                     "kill" => crash,
@@ -1349,7 +1342,10 @@ mod tests {
             .at(110, Buttons::dir(Vec2::NEG_Y).with_jump())
             .at(120, Buttons::NONE);
         let hits = drum("industrial", &slam, 300);
-        assert!(hits.contains(&("slam", "ind_kick".into())), "{hits:?}");
+        assert!(
+            hits.contains(&("slam".to_string(), "ind_kick".into())),
+            "{hits:?}"
+        );
     }
 
     #[test]
@@ -1602,7 +1598,9 @@ mod tests {
         // The player drums on a few beats...
         for beat in 12..20 {
             let tick = t.cues.clock.tick_of_beat(beat as f64).round() as u64;
-            t.cues.moves.push((tick, "jump", Strength::Full));
+            t.cues
+                .moves
+                .push((tick, "jump".to_string(), Strength::Full));
             t.screen(Some(Program::Band), true, 0.25);
         }
         // ...mutes for a while, and rates the stage.

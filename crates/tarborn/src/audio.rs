@@ -18,13 +18,14 @@ use std::num::NonZero;
 use std::sync::Arc;
 use std::time::Duration;
 use tarborn_sfx::{Library, SAMPLE_RATE, Sfx};
-use tarborn_sim::{AttackPhase, Attacker, DT, Enemy, Event, HitKind, Sim, State};
+use tarborn_sim::{AttackPhase, DT, Enemy, Event, Sim, State};
 
+use crate::moment::{Amount, moment};
 use crate::toggles::{AddToggle, Toggles};
 use crate::tunable::Watched;
 
 /// The sound file built into the game, used when the file on disk is missing.
-const BUILT_IN: &str = include_str!("../assets/sfx.ron");
+pub(crate) const BUILT_IN: &str = include_str!("../assets/sfx.ron");
 
 /// When sounds fire and how loud. Read from the `cues` section of the sound
 /// file; see the comments there.
@@ -39,17 +40,26 @@ pub struct CueParams {
     pub stick_full_speed: f32,
     pub stick_min_air_time: f32,
     pub stick_wall_normal_y: f32,
-    pub impact_damage_full: f32,
-    pub shockwave_intensity: f32,
-    pub struck_intensity: f32,
-    pub slam_full_speed: f32,
-    pub bounce_full_speed: f32,
-    pub throw_full_speed: f32,
     pub hearing_near: f32,
     pub hearing_far: f32,
     pub far_volume: f32,
     pub telegraph_cut_fade: f32,
     pub reload_interval: f32,
+    /// The sound each moment makes (see [`crate::moment`]).
+    pub moments: HashMap<String, SoundMoment>,
+}
+
+/// What a moment sounds like.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SoundMoment {
+    pub sound: String,
+    /// 0..1 intensity; a bounce reads the blob's speed.
+    pub intensity: Amount,
+    /// It sounds where it happens, quieter far from the blob.
+    pub heard_at: bool,
+    /// It is the blob touching down, so no separate landing sound plays.
+    pub landing: bool,
 }
 
 #[derive(Deserialize)]
@@ -139,71 +149,17 @@ impl CueTracker {
                 owner,
             });
         };
-        let enemy_at = |i: usize| sim.enemies.get(i).map(|e| e.position);
 
         let mut landed_by_move = false;
         for event in events {
-            match *event {
-                Event::Jumped { .. } => play("jump", 1.0, None, None),
-                Event::Launched { power, .. } => play("launch", power, None, None),
-                Event::Lunged { .. } => play("lunge", 1.0, None, None),
-                Event::SlamStarted => play("slam_start", 1.0, None, None),
-                Event::Shrank => play("shrink", 1.0, None, None),
-                Event::Slammed { speed, .. } => {
-                    landed_by_move = true;
-                    play("slam", speed / p.slam_full_speed, None, None);
-                }
-                Event::Bounced { .. } => {
-                    landed_by_move = true;
-                    play(
-                        "bounce",
-                        self.velocity.length() / p.bounce_full_speed,
-                        None,
-                        None,
-                    );
-                }
-                Event::Hit {
-                    by: Attacker::Player,
-                    kind,
-                    damage,
-                    at,
-                    ..
-                } => {
-                    let k = damage / p.impact_damage_full;
-                    match kind {
-                        HitKind::Lunge | HitKind::Impact => play("impact", k, None, None),
-                        HitKind::Slam => play("impact_heavy", k, None, None),
-                        HitKind::Shockwave => {
-                            play("impact", k * p.shockwave_intensity, Some(at), None)
-                        }
-                        HitKind::Pogo => play("pogo", k, None, None),
-                    }
-                }
-                Event::Hit { damage, at, .. } => play(
-                    "impact",
-                    damage / p.impact_damage_full * p.struck_intensity,
-                    Some(at),
-                    None,
-                ),
-                Event::Killed { at, .. } => play("kill", 1.0, Some(at), None),
-                Event::Blocked { at, .. } => play("block", 1.0, Some(at), None),
-                Event::Grabbed { .. } => play("grab", 1.0, None, None),
-                Event::Thrown { speed, .. } => {
-                    play("throw", speed / p.throw_full_speed, None, None)
-                }
-                Event::Dropped { .. } => play("drop", 1.0, None, None),
-                Event::Dodged { .. } => play("dodge", 1.0, None, None),
-                Event::Evaded { at, .. } => play("evade", 1.0, Some(at), None),
-                Event::Quake { at, .. } => play("quake", 1.0, Some(at), None),
-                Event::Eaten { enemy, .. } => play("eaten", 1.0, enemy_at(enemy), None),
-                Event::WaveStarted { .. } => play("wave", 1.0, None, None),
-                Event::ArenaCleared => play("cleared", 1.0, None, None),
-                Event::PlayerHurt { .. } => play("hurt", 1.0, None, None),
-                Event::PlayerDied => play("death", 1.0, None, None),
-                Event::Healed { .. } => play("heal", 1.0, None, None),
-                Event::PortalOpening { at, .. } => play("portal_charge", 1.0, Some(at), None),
-                Event::PortalSpat { at, .. } => play("portal_spit", 1.0, Some(at), None),
-            }
+            let moment = moment(event, sim);
+            let Some(sound) = p.moments.get(moment.name) else {
+                continue;
+            };
+            landed_by_move |= sound.landing;
+            let intensity = sound.intensity.of(&moment, self.velocity.length());
+            let at = moment.at.filter(|_| sound.heard_at);
+            play(&sound.sound, intensity, at, None);
         }
 
         // Touching down. A slam or bounce already made its own sound.

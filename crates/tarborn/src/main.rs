@@ -5,6 +5,7 @@ mod audio;
 mod camera;
 mod feel;
 mod flow;
+mod moment;
 mod music;
 mod rooms;
 mod screens;
@@ -436,7 +437,8 @@ fn follow_camera(
         rig.0 = CameraRig::at(center);
     }
     for event in std::mem::take(&mut game.events) {
-        rig.0.react(&event, center, params);
+        rig.0
+            .react(&moment::moment(&event, &game.sim), center, params);
     }
     let subject = Subject {
         position: center,

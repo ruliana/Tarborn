@@ -1,0 +1,71 @@
+// The chunk editor's screen: palette, camera, colours and words. The rules
+// of editing itself (grid, arcs, history) are in pcg/editor.ron. Colours are
+// linear RGB(A); sizes are in screen pixels unless they say metres.
+(
+    // Height of the palette bar along the bottom, and the type size in it.
+    bar_height: 46.0,
+    text_size: 17.0,
+    // Camera: the orthographic scale (1 = 48 pixels per metre) it starts at,
+    // its limits, and how much one scroll notch changes it.
+    zoom_start: 0.9,
+    zoom_min: 0.2,
+    zoom_max: 3.0,
+    zoom_step: 0.12,
+    // Pixels the pointer must travel with a button down to count as a drag.
+    drag_slack: 6.0,
+    // Metres a pan key moves the camera per second at zoom 1.
+    pan_speed: 22.0,
+    // A new chunk's size in screens.
+    new_screens: (1, 1),
+    // The playtest restarts this long after the blob dies, in seconds.
+    playtest_restart: 1.0,
+    // The enemy kinds the Enemy tool cycles through with [ and ].
+    enemies: [Grub, Guard, Spitter, Skitter, Brute, Dummy],
+    // Arc tool: the sweeps in degrees ([ ] cycles) and strip
+    // thicknesses in metres (0 fills the arc).
+    arc_sweeps: [90.0, 180.0, 270.0, 360.0],
+    arc_thicknesses: [0.0, 1.0, 2.0],
+    // The tools on the palette, in order: number key, name, what it does.
+    tools: [
+        (tool: Ground, label: "Ground", help: "Drag a box of ground.   Right-drag cuts it away, right-click removes what is under the pointer."),
+        (tool: Slope, label: "Slope", help: "Drag from the foot to the top of a ramp.   C flips it to a ceiling slope."),
+        (tool: Arc, label: "Arc", help: "Drag from the centre outwards; the arc opens that way.   [ ] sets the sweep, T the thickness."),
+        (tool: Spikes, label: "Spikes", help: "Drag a box of spikes. Anything tagged hazard kills for good."),
+        (tool: Enemy, label: "Enemy", help: "Click to place.   [ ] picks the kind, Shift-click faces it left."),
+        (tool: Drop, label: "Tar", help: "Click to place a heal drop, Shift-click for a rich one."),
+        (tool: Socket, label: "Opening", help: "Drag along the border to open a socket.   K picks walk, drop or climb."),
+        (tool: Spawn, label: "Start", help: "Click to place where Tar starts."),
+    ],
+    colors: (
+        grid: (0.5, 0.5, 0.6, 0.10),
+        grid_major: (0.5, 0.5, 0.6, 0.22),
+        bounds: (1.0, 0.82, 0.4, 0.9),
+        cursor: (1.0, 0.82, 0.4, 1.0),
+        preview: (1.0, 0.82, 0.4, 0.85),
+        erase: (0.95, 0.3, 0.3, 0.9),
+        socket_walk: (0.45, 0.85, 0.5, 1.0),
+        socket_drop: (0.45, 0.7, 0.95, 1.0),
+        socket_climb: (0.9, 0.5, 0.9, 1.0),
+        spawn: (1.0, 0.82, 0.4, 1.0),
+        via: (0.8, 0.8, 0.8, 0.9),
+        bar: (0.03, 0.03, 0.04, 0.92),
+        tool: (0.6, 0.58, 0.55, 1.0),
+        tool_chosen: (1.0, 0.82, 0.4, 1.0),
+        text: (0.92, 0.9, 0.86, 1.0),
+        problem: (0.95, 0.35, 0.3, 1.0),
+        ok: (0.5, 0.85, 0.5, 1.0),
+    ),
+    // Grid: every this many cells a stronger line, and the dots at corners.
+    grid_major_every: 4,
+    // The cursor cross's arm length in metres.
+    cursor_arm: 0.35,
+    texts: (
+        hint: "Tab plays it   Ctrl+Z undo   Ctrl+Y redo   Ctrl+S save   Ctrl+N new   Ctrl+O open next   G grid   Esc leaves",
+        playing: "Playing: Tab or Esc goes back to editing",
+        saved: "Saved",
+        cant_save: "Can't save here",
+        unsaved: "unsaved",
+        valid: "Valid",
+        problems: "problems",
+    ),
+)

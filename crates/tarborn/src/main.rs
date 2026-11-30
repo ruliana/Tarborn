@@ -3,6 +3,7 @@
 
 mod audio;
 mod camera;
+mod editor;
 mod feel;
 mod flow;
 mod moment;
@@ -62,6 +63,7 @@ fn main() {
         .add_plugins(music::MusicPlugin)
         .add_plugins(visuals::VisualsPlugin)
         .add_plugins(screens::ScreensPlugin)
+        .add_plugins(editor::EditorPlugin)
         .add_plugins(version::VersionPlugin)
         .add_systems(Startup, spawn_camera)
         // Sample input after Bevy has updated devices this frame but before the
@@ -89,13 +91,15 @@ enum Room {
     Dark,
     /// A stage of a run.
     Stage,
+    /// The chunk editor's world: frozen while editing, played on Tab.
+    Edit,
 }
 
 impl Room {
     fn spawn(self) -> Vec2 {
         match self {
             Room::Arena => ARENA_SPAWN,
-            Room::Training | Room::Dressing | Room::Dark | Room::Stage => SPAWN,
+            Room::Training | Room::Dressing | Room::Dark | Room::Stage | Room::Edit => SPAWN,
         }
     }
 
@@ -103,7 +107,9 @@ impl Room {
     fn zoom(self, params: &CameraParams) -> f32 {
         match self {
             Room::Arena => params.zoom.arena,
-            Room::Training | Room::Dressing | Room::Dark | Room::Stage => params.zoom.training,
+            Room::Training | Room::Dressing | Room::Dark | Room::Stage | Room::Edit => {
+                params.zoom.training
+            }
         }
     }
 
@@ -146,7 +152,7 @@ impl Game {
         // takes effect on the next restart (R) or room switch (T).
         let sim = match room {
             Room::Arena => rooms::load("arena"),
-            Room::Training | Room::Dark | Room::Stage => rooms::load("training"),
+            Room::Training | Room::Dark | Room::Stage | Room::Edit => rooms::load("training"),
             Room::Dressing => rooms::load("dressing"),
         };
         Self::with(room, sim, None)
@@ -291,7 +297,7 @@ fn read_input(
             Room::Arena => Room::Training,
             Room::Training => Room::Dressing,
             Room::Dressing => Room::Dark,
-            Room::Dark | Room::Stage => Room::Arena,
+            Room::Dark | Room::Stage | Room::Edit => Room::Arena,
         };
         *game = Game::new(other);
     }
@@ -333,7 +339,7 @@ fn tick(
                 game.reported = true;
                 signals.0.push(flow::Signal::Died);
             }
-        } else if game.dead_for > RESTART_DELAY {
+        } else if game.room != Room::Edit && game.dead_for > RESTART_DELAY {
             *game = Game::new(game.room);
         }
         return;
@@ -430,7 +436,7 @@ fn reload_camera(time: Res<Time>, mut toggles: ResMut<Toggles>, mut tuning: ResM
     );
 }
 
-fn follow_camera(
+pub(crate) fn follow_camera(
     mut game: ResMut<Game>,
     mut rig: ResMut<Rig>,
     tuning: Res<CameraTuning>,

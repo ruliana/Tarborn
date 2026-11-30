@@ -196,6 +196,7 @@ fn run_flow(
     mut game: ResMut<Game>,
     mut loading: ResMut<Loading>,
     mut ratings: Option<ResMut<crate::music::Ratings>>,
+    mut editing: ResMut<crate::editor::EditSession>,
 ) {
     let incoming = std::mem::take(&mut signals.0);
     let orders = flow.0.update(time.delta_secs(), &incoming);
@@ -236,6 +237,7 @@ fn run_flow(
                 loading.0 = Some(task);
             }
             Order::ScanChunks => flow.0.chunks = rooms::chunk_files(),
+            Order::OpenEditor => crate::editor::open(&mut editing),
             Order::OpenRoom(id) => *game = Game::new(Room::from_id(&id)),
             Order::RandomSeed => signals.0.push(Signal::Seed(random_seed())),
             // The telemetry hook: every screen change is logged.
@@ -423,7 +425,7 @@ fn update_ui(
                 ),
             )
         }
-        Screen::Playing | Screen::Transition => (String::new(), String::new()),
+        Screen::Playing | Screen::Transition | Screen::Editor => (String::new(), String::new()),
     };
     let items = flow.menu();
     let tip = match items.get(flow.cursor) {

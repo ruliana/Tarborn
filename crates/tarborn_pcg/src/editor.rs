@@ -77,6 +77,9 @@ pub struct Editor {
     redo: Vec<Chunk>,
     /// Changed since it was last saved or loaded.
     pub dirty: bool,
+    /// Counts every change, undo and redo, so a screen can tell when to
+    /// redraw.
+    pub revision: u64,
 }
 
 impl Editor {
@@ -88,6 +91,7 @@ impl Editor {
             undo: Vec::new(),
             redo: Vec::new(),
             dirty: false,
+            revision: 0,
         }
     }
 
@@ -180,6 +184,11 @@ impl Editor {
         let after = std::mem::replace(&mut self.chunk, before);
         self.record();
         self.chunk = after;
+        // What the bots measured, and the recipe it was generated from,
+        // describe the chunk as it was.
+        self.chunk.routes.clear();
+        self.chunk.meta.source = None;
+        self.revision += 1;
         true
     }
 
@@ -202,6 +211,7 @@ impl Editor {
         };
         self.redo.push(std::mem::replace(&mut self.chunk, prev));
         self.dirty = true;
+        self.revision += 1;
         true
     }
 
@@ -211,6 +221,7 @@ impl Editor {
         };
         self.undo.push(std::mem::replace(&mut self.chunk, next));
         self.dirty = true;
+        self.revision += 1;
         true
     }
 

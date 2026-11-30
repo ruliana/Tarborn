@@ -29,6 +29,11 @@ const BUILT_IN_STAGES: [(&str, &str); 2] = [
     ("climb", include_str!("../assets/chunks/stages/climb.ron")),
 ];
 
+/// The chunk rules, from `assets/pcg/chunk.ron` or the built-in copy.
+pub fn chunk_params() -> ChunkParams {
+    params()
+}
+
 fn params() -> ChunkParams {
     let path = PathBuf::from(DIR).join("pcg/chunk.ron");
     ChunkParams::load(&path).unwrap_or_else(|e| {
@@ -234,6 +239,45 @@ pub fn load_chunk(path: &str, exit_depth: f32, seal: f32) -> Result<(Sim, Option
     // exit is sealed too, just past the exit region, so the blob can't
     // leave while the screen fades.
     Ok((chunk.sealed(seal).sim(), exit))
+}
+
+/// The size of one screen of chunk, from the realiser's parameters.
+pub fn screen_size() -> Vec2 {
+    RealiseParams::load(&PathBuf::from(DIR).join("pcg/realise.ron"))
+        .unwrap_or_default()
+        .module
+}
+
+/// The chunk file `path` (as the chunk list names it), for the editor to
+/// change. Built-in stages stand in for missing files, as when playing.
+pub fn chunk_for_editing(path: &str) -> Result<Chunk, String> {
+    let file = PathBuf::from(DIR).join(format!("chunks/{path}.ron"));
+    Chunk::load(&file, &params()).or_else(|e| {
+        path.strip_prefix("stages/")
+            .and_then(|id| BUILT_IN_STAGES.iter().find(|(name, _)| *name == id))
+            .map(|(_, text)| Chunk::from_ron(text).map_err(|e| e.to_string()))
+            .unwrap_or_else(|| Err(e.to_string()))
+    })
+}
+
+/// The folder the editor saves into: `assets/chunks/user/`.
+pub const USER_SET: &str = "user";
+
+/// The first id `user-NNN` that no chunk file has.
+pub fn next_user_id() -> String {
+    let taken = chunk_files();
+    (1..)
+        .map(|n| format!("user-{n:03}"))
+        .find(|id| !taken.contains(&format!("{USER_SET}/{id}")))
+        .expect("an unused id")
+}
+
+/// Writes a chunk to `assets/chunks/user/<id>.ron`, where the chunk list
+/// finds it. Fails where there is no disk to write to (the browser).
+pub fn save_chunk(chunk: &Chunk) -> Result<(), String> {
+    let dir = PathBuf::from(DIR).join("chunks").join(USER_SET);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join(format!("{}.ron", chunk.id)), chunk.to_ron()).map_err(|e| e.to_string())
 }
 
 /// Every chunk file that can be played on its own: `assets/chunks/<set>/

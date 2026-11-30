@@ -101,7 +101,7 @@
         (
             from: 0,
             to: 1,
-            scores: Some((diversity: 2.688722, complexity: 12.0, difficulty: 0.8303504, novelty: 0.85052913, length: 691.0)),
+            scores: Some((diversity: 2.2334585, complexity: 16.0, difficulty: 0.8012663, novelty: 0.7756831, length: 832.0)),
             band: Some(2),
             shortcut: false,
             sticky: true,
@@ -110,7 +110,7 @@
         (
             from: 1,
             to: 0,
-            scores: Some((diversity: 2.1280854, complexity: 7.0, difficulty: 0.7646268, novelty: 0.6979108, length: 526.0)),
+            scores: Some((diversity: 1.5, complexity: 8.0, difficulty: 0.6954647, novelty: 0.48540306, length: 558.0)),
             band: Some(1),
             shortcut: false,
             sticky: false,

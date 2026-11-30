@@ -534,7 +534,7 @@ impl<'a> Assembler<'a> {
                             Some(q) => q.min(pacifist[far]?),
                             None => pacifist[far]?,
                         };
-                        rule.met(f, q).then_some((q - f, std::cmp::Reverse(f), d))
+                        rule.met(f, q).then(|| (q - f, std::cmp::Reverse(f), d))
                     })
                     .max()
                     .map(|(_, _, d)| d)

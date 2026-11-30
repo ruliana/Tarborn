@@ -99,7 +99,7 @@
         fixings: (radius: (2.2, 2.2), squash: 1.0, color: (0.596, 0.522, 0.443), shadow: (0.173, 0.141, 0.122, 1.0)),
         fixing_inset: 6.0,
         burst: (0.85, 0.2, 0.18), burst_points: 9, head: (0.95, 0.93, 0.88), picture: 0.78,
-        arrow: (0.29, 0.247, 0.216), arrow_size: 0.5,
+        arrow: (0.29, 0.247, 0.216), arrow_size: 0.5, number_size: 0.4,
     ),
     skyline: (
         layers: [

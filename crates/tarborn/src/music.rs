@@ -27,7 +27,7 @@ use std::num::NonZero;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 use tarborn_music::director::{Bar, Director, Input, Voicer};
 use tarborn_music::drummer::{Cue, Drummer, Moment};
 use tarborn_music::mood::{Mood, MoodParams, Scene};
@@ -45,6 +45,7 @@ use tarborn_sim::{
 use web_time::{Instant, SystemTime as WallClock};
 
 use crate::toggles::{AddToggle, Toggles};
+use crate::tunable::Watched;
 
 /// The music file built into the game, used when the file on disk is missing.
 const BUILT_IN: &str = include_str!("../assets/music.ron");
@@ -394,9 +395,7 @@ impl Source for MusicDecoder {
 
 #[derive(Resource)]
 struct Music {
-    path: PathBuf,
-    modified: Option<SystemTime>,
-    since_check: f32,
+    source: Watched,
     file: MusicFile,
     shared: Arc<Shared>,
     sync: AudioSync,
@@ -538,7 +537,8 @@ fn seconds(t: f64) -> f32 {
 impl Music {
     /// Where run logs go.
     fn log_dir(&self) -> PathBuf {
-        self.path
+        self.source
+            .path
             .parent()
             .unwrap_or(std::path::Path::new("."))
             .join(&self.file.telemetry.dir)
@@ -601,10 +601,6 @@ impl Music {
             self.log_dirty = true;
         }
     }
-}
-
-fn modified(path: &PathBuf) -> Option<SystemTime> {
-    std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
 impl Music {
@@ -704,15 +700,13 @@ impl Music {
 
 impl Music {
     /// The music for `file`, and what it shares with its stream.
-    fn new(path: PathBuf, file: MusicFile, cues: &mut MusicCues) -> (Self, Arc<Shared>) {
+    fn new(source: Watched, file: MusicFile, cues: &mut MusicCues) -> (Self, Arc<Shared>) {
         // The sample rate is fixed for the life of the stream; edits to it apply
         // on the next launch.
         let rate = file.render.sample_rate;
         let shared = Arc::new(Shared::default());
         let mut music = Music {
-            modified: modified(&path),
-            path,
-            since_check: 0.0,
+            source,
             file: MusicFile::default(),
             shared: shared.clone(),
             sync: AudioSync::new(rate, TICKS_PER_SECOND),
@@ -744,10 +738,9 @@ fn start_music(
     mut cues: ResMut<MusicCues>,
     mut streams: ResMut<Assets<MusicStream>>,
 ) {
-    let path = music_file();
-    let from_disk = std::fs::read_to_string(&path)
-        .ok()
-        .map(|text| from_ron::<MusicFile>(&text));
+    let mut source = Watched::new(music_file());
+    let from_disk = source.changed().map(|text| from_ron::<MusicFile>(&text));
+    let path = source.path.clone();
     let file = match from_disk {
         Some(Ok(file)) => {
             info!("music loaded from {}", path.display());
@@ -760,7 +753,7 @@ fn start_music(
             from_ron(BUILT_IN).expect("the built-in music file parses")
         }
     };
-    let (music, shared) = Music::new(path, file, &mut cues);
+    let (music, shared) = Music::new(source, file, &mut cues);
     let rate = music.file.render.sample_rate;
     let handle = streams.add(MusicStream { shared, rate });
     commands.spawn((AudioPlayer(handle), PlaybackSettings::ONCE));
@@ -768,17 +761,8 @@ fn start_music(
 }
 
 fn reload_music(time: Res<Time>, mut music: ResMut<Music>, mut cues: ResMut<MusicCues>) {
-    music.since_check += time.delta_secs();
-    if music.since_check < music.file.stream.reload_interval {
-        return;
-    }
-    music.since_check = 0.0;
-    let stamp = modified(&music.path);
-    if stamp.is_none() || stamp == music.modified {
-        return;
-    }
-    music.modified = stamp;
-    let Ok(text) = std::fs::read_to_string(&music.path) else {
+    let every = music.file.stream.reload_interval;
+    let Some(text) = music.source.poll(time.delta_secs(), every) else {
         return;
     };
     match from_ron::<MusicFile>(&text) {
@@ -789,9 +773,12 @@ fn reload_music(time: Res<Time>, mut music: ResMut<Music>, mut cues: ResMut<Musi
             }
             music.install(file, &mut cues);
             music.file.render.sample_rate = rate;
-            info!("music reloaded from {}", music.path.display());
+            info!("music reloaded from {}", music.source.path.display());
         }
-        Err(e) => warn!("{}: {e}; keeping the previous music", music.path.display()),
+        Err(e) => warn!(
+            "{}: {e}; keeping the previous music",
+            music.source.path.display()
+        ),
     }
 }
 
@@ -1477,7 +1464,7 @@ mod tests {
         fn new() -> Self {
             let file: MusicFile = from_ron(BUILT_IN).expect("music.ron parses");
             let mut cues = MusicCues::default();
-            let (music, _) = Music::new(music_file(), file, &mut cues);
+            let (music, _) = Music::new(Watched::new(music_file()), file, &mut cues);
             let (bpm, bpb) = cues.tempo.expect("a tempo");
             cues.clock = BeatClock::new(bpm, bpb);
             Self {

@@ -10,11 +10,11 @@ mod rooms;
 mod screens;
 mod toggles;
 mod tunable;
+use tunable::Watched;
 mod version;
 mod visuals;
 
 use std::path::PathBuf;
-use std::time::SystemTime;
 
 use bevy::app::RunFixedMainLoopSystems;
 use bevy::prelude::*;
@@ -367,68 +367,43 @@ struct Rig(CameraRig);
 #[derive(Resource)]
 struct CameraTuning {
     params: CameraParams,
-    path: PathBuf,
-    modified: Option<SystemTime>,
-    check_in: f32,
+    file: Watched,
     /// Set by the C key; wins over the file's `effects` until restart.
     effects_override: Option<bool>,
 }
 
-const CAMERA_FILE_CHECK: f32 = 0.5;
-
 impl CameraTuning {
     fn load() -> Self {
-        let path = std::env::var_os("TARBORN_CAMERA")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("camera.ron"));
         let mut tuning = Self {
             params: CameraParams::default(),
-            path,
-            modified: None,
-            check_in: 0.0,
+            file: Watched::env_or("TARBORN_CAMERA", Watched::new(PathBuf::from("camera.ron"))),
             effects_override: None,
         };
-        tuning.refresh();
+        if let Some(text) = tuning.file.changed() {
+            tuning.take(&text);
+        }
         tuning
     }
 
-    /// Re-reads the file if it changed. A broken file keeps the last good
-    /// tuning, so a typo mid-edit never wrecks the camera.
-    fn refresh(&mut self) {
-        let Ok(modified) = std::fs::metadata(&self.path).and_then(|m| m.modified()) else {
-            if self.modified.take().is_some() {
-                warn!(
-                    "{} is gone; keeping the current camera tuning",
-                    self.path.display()
-                );
-            }
-            return;
-        };
-        if self.modified == Some(modified) {
-            return;
-        }
-        self.modified = Some(modified);
-        match std::fs::read_to_string(&self.path)
-            .map_err(|e| e.to_string())
-            .and_then(|text| ron::from_str::<CameraParams>(&text).map_err(|e| e.to_string()))
-        {
+    /// A broken file keeps the last good tuning, so a typo mid-edit never
+    /// wrecks the camera.
+    fn take(&mut self, text: &str) {
+        match ron::from_str::<CameraParams>(text) {
             Ok(params) => {
                 self.params = params;
                 if let Some(effects) = self.effects_override {
                     self.params.effects = effects;
                 }
-                info!("camera tuning loaded from {}", self.path.display());
+                info!("camera tuning loaded from {}", self.file.path.display());
             }
-            Err(e) => warn!("{}: {e}", self.path.display()),
+            Err(e) => warn!("{}: {e}", self.file.path.display()),
         }
     }
 }
 
 fn reload_camera(time: Res<Time>, mut toggles: ResMut<Toggles>, mut tuning: ResMut<CameraTuning>) {
-    tuning.check_in -= time.delta_secs();
-    if tuning.check_in <= 0.0 {
-        tuning.check_in = CAMERA_FILE_CHECK;
-        tuning.refresh();
+    if let Some(text) = tuning.file.poll(time.delta_secs(), tunable::POLL) {
+        tuning.take(&text);
     }
     if toggles.pressed("camera_fx") {
         tuning.params.effects = !tuning.params.effects;

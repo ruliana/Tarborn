@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::controller::HitKind;
 use crate::hitbox::{Aim, Attacker, Hitbox};
 use crate::level::Level;
+use crate::side;
 
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
@@ -669,7 +670,7 @@ impl Enemy {
         let Some(evade) = &p.kind(self.kind).evade else {
             return;
         };
-        let away = if self.position.x >= from.x { 1.0 } else { -1.0 };
+        let away = side(self.position.x, from.x);
         let hop = evade.velocity;
         self.velocity = Vec2::new(away * hop.x, hop.y);
         self.target = Some(from);
@@ -1129,11 +1130,7 @@ impl Enemy {
             State::Prone if t > p.prone_time => self.set_state(State::Chasing),
             State::Fleeing => {
                 if let Some(threat) = self.target {
-                    self.facing = if self.position.x >= threat.x {
-                        1.0
-                    } else {
-                        -1.0
-                    };
+                    self.facing = side(self.position.x, threat.x);
                 }
                 self.walk = self.facing * stats.run_speed;
                 if senses.threat.is_none() && t > flee_min_time {

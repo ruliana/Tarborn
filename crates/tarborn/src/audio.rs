@@ -15,13 +15,13 @@ use bevy::prelude::*;
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::num::NonZero;
-use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 use tarborn_sfx::{Library, SAMPLE_RATE, Sfx};
 use tarborn_sim::{AttackPhase, Attacker, DT, Enemy, Event, HitKind, Sim, State};
 
 use crate::toggles::{AddToggle, Toggles};
+use crate::tunable::Watched;
 
 /// The sound file built into the game, used when the file on disk is missing.
 const BUILT_IN: &str = include_str!("../assets/sfx.ron");
@@ -369,9 +369,7 @@ struct Loaded {
 
 #[derive(Resource)]
 struct SoundBank {
-    path: PathBuf,
-    modified: Option<SystemTime>,
-    since_check: f32,
+    source: Watched,
     sounds: HashMap<String, Loaded>,
     last_played: HashMap<String, f32>,
     missing: HashSet<String>,
@@ -388,20 +386,14 @@ struct Voice {
     fade: Option<(f32, f32)>,
 }
 
-fn sound_file() -> PathBuf {
-    std::env::var_os("TARBORN_SFX")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/sfx.ron")))
+fn sound_file() -> Watched {
+    Watched::env_or("TARBORN_SFX", Watched::asset("sfx.ron"))
 }
 
 fn parse(text: &str) -> Result<(CueParams, Library), String> {
     let cues = CueParams::from_ron(text).map_err(|e| e.to_string())?;
     let library = Library::from_ron(text).map_err(|e| e.to_string())?;
     Ok((cues, library))
-}
-
-fn modified(path: &PathBuf) -> Option<SystemTime> {
-    std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
 fn install(
@@ -429,26 +421,26 @@ fn load_bank(
     mut cues: ResMut<SoundCues>,
     mut assets: ResMut<Assets<Synth>>,
 ) {
-    let path = sound_file();
     let mut bank = SoundBank {
-        modified: modified(&path),
-        path,
-        since_check: 0.0,
+        source: sound_file(),
         sounds: HashMap::new(),
         last_played: HashMap::new(),
         missing: HashSet::new(),
         muted: false,
         rng: 0x1234_5678,
     };
-    let from_disk = std::fs::read_to_string(&bank.path).ok();
+    let from_disk = bank.source.changed();
     let loaded = from_disk
         .as_deref()
         .map(|text| install(text, &mut bank, &mut cues, &mut assets));
     match loaded {
-        Some(Ok(())) => info!("sounds loaded from {}", bank.path.display()),
+        Some(Ok(())) => info!("sounds loaded from {}", bank.source.path.display()),
         other => {
             if let Some(Err(e)) = other {
-                warn!("{}: {e}; using the built-in sounds", bank.path.display());
+                warn!(
+                    "{}: {e}; using the built-in sounds",
+                    bank.source.path.display()
+                );
             }
             install(BUILT_IN, &mut bank, &mut cues, &mut assets)
                 .expect("the built-in sound file parses");
@@ -464,22 +456,15 @@ fn reload_bank(
     mut assets: ResMut<Assets<Synth>>,
 ) {
     let interval = cues.params.as_ref().map_or(0.5, |p| p.reload_interval);
-    bank.since_check += time.delta_secs();
-    if bank.since_check < interval {
-        return;
-    }
-    bank.since_check = 0.0;
-    let stamp = modified(&bank.path);
-    if stamp.is_none() || stamp == bank.modified {
-        return;
-    }
-    bank.modified = stamp;
-    let Ok(text) = std::fs::read_to_string(&bank.path) else {
+    let Some(text) = bank.source.poll(time.delta_secs(), interval) else {
         return;
     };
     match install(&text, &mut bank, &mut cues, &mut assets) {
-        Ok(()) => info!("sounds reloaded from {}", bank.path.display()),
-        Err(e) => warn!("{}: {e}; keeping the previous sounds", bank.path.display()),
+        Ok(()) => info!("sounds reloaded from {}", bank.source.path.display()),
+        Err(e) => warn!(
+            "{}: {e}; keeping the previous sounds",
+            bank.source.path.display()
+        ),
     }
 }
 

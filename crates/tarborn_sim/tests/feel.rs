@@ -481,3 +481,140 @@ fn sticky_rolling_crawls_along_a_ceiling() {
     assert!(c.y > -1.0, "fell off the ceiling: {c}");
     assert!(c.x.abs() > 1.0, "didn't move along it: {c}");
 }
+
+// ---- THE MOMENTUM DIAL ----
+
+fn run_right() -> Intent {
+    Intent {
+        roll: 1.0,
+        ..Default::default()
+    }
+}
+
+/// How far the blob travels after the stick is let go at full run.
+fn coast_distance(momentum: f32) -> f32 {
+    let mut sim = settled_on_floor();
+    sim.controller.params.momentum = momentum;
+    run(&mut sim, run_right(), 1.5);
+    let let_go = sim.blob.center().x;
+    run(&mut sim, idle(), 1.5);
+    sim.blob.center().x - let_go
+}
+
+#[test]
+fn at_momentum_zero_the_blob_stops_where_the_stick_is_let_go() {
+    let distance = coast_distance(0.0);
+    assert!(distance < 1.0, "coasted {distance} m");
+}
+
+#[test]
+fn at_momentum_one_the_blob_rolls_on_as_before() {
+    let distance = coast_distance(1.0);
+    assert!(distance > 3.0, "coasted only {distance} m");
+}
+
+#[test]
+fn the_dial_moves_smoothly_between_the_two() {
+    let (low, mid, high) = (
+        coast_distance(0.0),
+        coast_distance(0.5),
+        coast_distance(1.0),
+    );
+    assert!(low < mid && mid < high, "{low} {mid} {high}");
+}
+
+#[test]
+fn at_momentum_zero_running_reaches_run_speed_quickly_and_stays_there() {
+    let mut sim = settled_on_floor();
+    sim.controller.params.momentum = 0.0;
+    let run_speed = sim.controller.params.run_speed;
+    run(&mut sim, run_right(), 0.4);
+    let speed = sim.blob.velocity().x;
+    assert!(
+        (speed - run_speed).abs() < run_speed * 0.15,
+        "speed {speed}, wanted about {run_speed}"
+    );
+}
+
+#[test]
+fn a_jump_keeps_its_sideways_speed_for_a_moment_without_the_stick() {
+    let mut sim = settled_on_floor();
+    sim.controller.params.momentum = 0.0;
+    run(&mut sim, run_right(), 0.6);
+    let before = sim.blob.velocity().x;
+    press_jump(&mut sim);
+    run(&mut sim, idle(), 0.1);
+    assert!(
+        sim.blob.velocity().x > before * 0.8,
+        "{}",
+        sim.blob.velocity().x
+    );
+}
+
+// ---- PINBALL ----
+
+/// Two walls close together with a floor, and the blob sent at one in the
+/// air with Jump held: it ricochets between them. Returns its speed after
+/// each bounce off a wall.
+fn ricochet(gain: f32, cap: f32) -> Vec<f32> {
+    let level = Level {
+        solids: vec![
+            Solid::rect(v(-100.0, -2.0), v(100.0, 0.0)),
+            Solid::rect(v(-6.0, 0.0), v(-5.0, 60.0)),
+            Solid::rect(v(5.0, 0.0), v(6.0, 60.0)),
+        ],
+    };
+    let mut sim = Sim::new(level, v(0.0, 40.0));
+    sim.controller.params.pinball_surface_gain = gain;
+    sim.controller.params.pinball_cap = cap;
+    sim.blob.gravity_scale = 0.0;
+    sim.blob.set_velocity(v(14.0, 0.0));
+    let held = Intent {
+        jump_held: true,
+        ..with_modes(BOUNCY)
+    };
+    let mut speeds = Vec::new();
+    for _ in 0..ticks(4.0) {
+        let events = sim.step(held);
+        if events.iter().any(|e| matches!(e, Event::Bounced { .. })) {
+            speeds.push(sim.blob.velocity().length());
+        }
+    }
+    speeds
+}
+
+#[test]
+fn successive_bounces_go_faster() {
+    let speeds = ricochet(0.12, 0.6);
+    assert!(speeds.len() >= 4, "{speeds:?}");
+    assert!(speeds[3] > speeds[0] * 1.15, "{speeds:?}");
+}
+
+#[test]
+fn the_gain_stops_at_the_cap_over_the_first_bounce() {
+    let speeds = ricochet(0.12, 0.3);
+    let most = speeds.iter().copied().fold(0.0, f32::max);
+    assert!(most <= speeds[0] * 1.3 + 0.1, "{speeds:?}");
+    assert!(most > speeds[0] * 1.25, "{speeds:?}");
+}
+
+#[test]
+fn no_gain_means_no_escalation() {
+    let speeds = ricochet(0.0, 0.6);
+    assert!(speeds.windows(2).all(|w| w[1] <= w[0] + 0.01), "{speeds:?}");
+}
+
+#[test]
+fn hopping_on_one_floor_still_settles() {
+    let mut sim = Sim::new(flat_floor(), v(0.0, 3.0));
+    let held = Intent {
+        jump_held: true,
+        ..with_modes(BOUNCY)
+    };
+    run(&mut sim, held, 6.0);
+    assert!(
+        sim.blob.velocity().length() < 0.5,
+        "{}",
+        sim.blob.velocity()
+    );
+}

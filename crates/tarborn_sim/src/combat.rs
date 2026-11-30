@@ -259,7 +259,8 @@ fn player_hits(sim: &mut Sim, i: usize, modes: TarModes, events: &mut Vec<Event>
     let rebound = match kind {
         HitKind::Slam | HitKind::Pogo => {
             let up = if modes.bouncy {
-                p.pogo_speed * p.bouncy_pogo_boost
+                sim.controller
+                    .pinball_off_enemy(p.pogo_speed * p.bouncy_pogo_boost)
             } else {
                 p.pogo_speed
             };

@@ -29,8 +29,6 @@ pub struct BatonLook {
     /// The knob at its end, px.
     pub knob: f32,
     pub color: Rgb,
-    /// Outline around it, px (drawn in the guard's ink).
-    pub outline: f32,
     /// How fast it moves to a new pose (per second), and faster on the swing.
     pub blend: f32,
     pub swing_blend: f32,
@@ -91,11 +89,20 @@ impl BatonPose {
 }
 
 /// Draws the baton from `grip` (world px) along `dir`.
-pub fn draw(fill: &mut Fill, look: &BatonLook, grip: Vec2, dir: Vec2, r: f32, ink: Color) {
+/// `line` is its ink weight and `ink` the color (the guard's).
+pub fn draw(
+    fill: &mut Fill,
+    look: &BatonLook,
+    grip: Vec2,
+    dir: Vec2,
+    r: f32,
+    line: f32,
+    ink: Color,
+) {
     let tip = grip + dir * look.length * r;
-    let outer = look.width + look.outline * 2.0;
+    let outer = look.width + line * 2.0;
     fill.segment(grip, tip, outer, ink);
-    fill.circle(tip, look.knob + look.outline, 12, ink);
+    fill.circle(tip, look.knob + line, 12, ink);
     fill.circle(grip, outer * 0.5, 8, ink);
     let wood = srgb(look.color);
     fill.segment(grip, tip, look.width, wood);

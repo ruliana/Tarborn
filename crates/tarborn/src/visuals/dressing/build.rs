@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use super::set::*;
 use super::shape::{CornerKind, EdgeClass, Run, Shape};
 use crate::visuals::fill::Fill;
+use crate::visuals::ink::{Lines, Tier};
 use crate::visuals::tuning::{Rgb, srgb};
 use crate::visuals::wfc::{self, Rng};
 
@@ -100,12 +101,50 @@ fn mushroom(fill: &mut Fill, base: Vec2, up: Vec2, size: f32, stem: Rgb, cap: Rg
     );
 }
 
+// ------------------------------------------------------------------ ink
+
+/// The ground's ink line: the open-air contour of every solid, terrain
+/// weight, in the body's hue. Drawn over the strips and corners.
+pub fn terrain_ink(shape: &Shape, set: &DressingSet, lines: &Lines, fill: &mut Fill) {
+    let w = lines.weight(Tier::Terrain, f32::MAX);
+    if w <= 0.0 {
+        return;
+    }
+    let (out, inside) = lines.split(w);
+    // Centre of the line, measured outward from the edge.
+    let shift = (out - inside) * 0.5;
+    let color = lines.color(srgb(set.body.fill));
+    for contour in &shape.contours {
+        let n = contour.len();
+        if n < 3 {
+            continue;
+        }
+        let mut pts: Vec<Vec2> = (0..n)
+            .map(|i| {
+                let p = contour[i];
+                let t = (contour[(i + 1) % n] - contour[(i + n - 1) % n]).normalize_or_zero();
+                let mut normal = t.perp();
+                // Point the normal into the open.
+                if shape.is_solid(p + normal * shape.cell)
+                    && !shape.is_solid(p - normal * shape.cell)
+                {
+                    normal = -normal;
+                }
+                p + normal * shift
+            })
+            .collect();
+        pts.push(pts[0]);
+        pts.push(pts[1]);
+        fill.polyline(&pts, w, color);
+    }
+}
+
 // ------------------------------------------------------------------ interior
 
-pub fn interior(shape: &Shape, set: &DressingSet, rng: &mut Rng, fill: &mut Fill) {
+pub fn interior(shape: &Shape, set: &DressingSet, seam: f32, rng: &mut Rng, fill: &mut Fill) {
     let it = &set.interior;
     let cell = it.cell.max(4.0);
-    let min_depth = set.body.trim_depth + set.body.seam_width + it.margin;
+    let min_depth = set.body.trim_depth + seam + it.margin;
     // Cover the whole raster, not just the open space.
     let lo = shape.origin;
     let hi = shape.origin + Vec2::new(shape.width as f32, shape.height as f32) * shape.cell;
@@ -180,7 +219,12 @@ pub fn interior(shape: &Shape, set: &DressingSet, rng: &mut Rng, fill: &mut Fill
 
 // ------------------------------------------------------------------ strips
 
-pub fn strips(shape: &Shape, set: &DressingSet, rng: &mut Rng, fill: &mut Fill) {
+pub fn strips(shape: &Shape, set: &DressingSet, lines: &Lines, rng: &mut Rng, fill: &mut Fill) {
+    // Seams between plates: the trim's hue in ink, detail weight.
+    let seam = (
+        lines.weight(Tier::Detail, set.body.trim_depth * 0.5),
+        lines.color(srgb(set.body.trim)),
+    );
     for run in &shape.runs {
         let pieces = match run.class {
             EdgeClass::Floor => &set.strips.floor,
@@ -191,17 +235,22 @@ pub fn strips(shape: &Shape, set: &DressingSet, rng: &mut Rng, fill: &mut Fill) 
             EdgeClass::ArcConvex => &set.strips.arc_convex,
         };
         for piece in pieces {
-            strip(run, piece, set.body.trim_depth, rng, fill);
+            strip(run, piece, set.body.trim_depth, seam, rng, fill);
         }
     }
 }
 
-fn strip(run: &Run, piece: &Piece, trim: f32, rng: &mut Rng, fill: &mut Fill) {
+fn strip(
+    run: &Run,
+    piece: &Piece,
+    trim: f32,
+    (seam_width, seam): (f32, Color),
+    rng: &mut Rng,
+    fill: &mut Fill,
+) {
     match piece {
         Piece::Plates {
             length,
-            seam,
-            seam_width,
             vent_chance,
             vent_length,
             slit_spacing,
@@ -230,9 +279,9 @@ fn strip(run: &Run, piece: &Piece, trim: f32, rng: &mut Rng, fill: &mut Fill) {
                     len.min(remaining)
                 };
                 let e = s + len;
-                if s > 0.0 {
+                if s > 0.0 && seam_width > 0.0 {
                     let (p, n) = run.at(s);
-                    fill.segment(p - n * 0.5, p - n * trim, *seam_width, srgb(*seam));
+                    fill.segment(p - n * 0.5, p - n * trim, seam_width, seam);
                 }
                 if vent && e < run.length {
                     let mut k = s + slit_spacing;
@@ -439,6 +488,7 @@ pub fn corners(
     shape: &Shape,
     solids: &[Vec<Vec2>],
     set: &DressingSet,
+    lines: &Lines,
     rng: &mut Rng,
     fill: &mut Fill,
 ) {
@@ -455,11 +505,10 @@ pub fn corners(
                     size,
                     inset,
                     color,
-                    edge,
-                    edge_width,
                     bolt_depth,
                     bolt,
                 } => {
+                    let edge_width = lines.weight(Tier::Detail, size * 0.5);
                     let center = at + inward * *inset;
                     let square = |half: f32| -> Vec<Vec2> {
                         (0..4)
@@ -472,7 +521,8 @@ pub fn corners(
                             })
                             .collect()
                     };
-                    clipped(fill, solids, &square(size * 0.5 + edge_width), srgb(*edge));
+                    let edge = lines.color(srgb(*color));
+                    clipped(fill, solids, &square(size * 0.5 + edge_width), edge);
                     clipped(fill, solids, &square(size * 0.5), srgb(*color));
                     dot(fill, at + inward * *bolt_depth, bolt.radius.0, 0.0, bolt);
                 }
@@ -480,11 +530,10 @@ pub fn corners(
                     radius,
                     spread,
                     color,
-                    edge,
-                    edge_width,
                     bolts,
                     bolt,
                 } => {
+                    let edge_width = lines.weight(Tier::Detail, *radius);
                     let sector = |r: f32| -> Vec<Vec2> {
                         let mut pts = vec![at];
                         pts.extend((0..=12).map(|k| {
@@ -493,7 +542,8 @@ pub fn corners(
                         }));
                         pts
                     };
-                    clipped(fill, solids, &sector(radius + edge_width), srgb(*edge));
+                    let edge = lines.color(srgb(*color));
+                    clipped(fill, solids, &sector(radius + edge_width), edge);
                     clipped(fill, solids, &sector(*radius), srgb(*color));
                     for k in 0..*bolts {
                         let u = if *bolts > 1 {

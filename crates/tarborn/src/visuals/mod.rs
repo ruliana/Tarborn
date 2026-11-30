@@ -6,6 +6,7 @@ pub mod baton;
 mod dressing;
 mod face;
 mod fill;
+pub mod ink;
 mod organic;
 mod stains;
 mod tuning;
@@ -31,6 +32,7 @@ use crate::{Game, InputLatch, PIXELS_PER_METER, Room};
 pub use dressing::Dressing;
 use face::{Eye, Mood, Pose};
 use fill::Fill;
+use ink::{InkChoice, Lines, Tier};
 use organic::OrganicChoice;
 use stains::Stains;
 pub use tuning::VisualTuning;
@@ -67,11 +69,11 @@ impl Plugin for VisualsPlugin {
         .init_resource::<Faces>()
         .init_resource::<OrganicChoice>()
         .init_resource::<HealthBars>()
-        .init_resource::<TarOutlineChoice>()
+        .init_resource::<InkChoice>()
         .add_toggle("enemy_motion", "Enemy motion")
         .add_toggle("enemy_health", "Enemy health bars")
         .add_toggle("look", "Look")
-        .add_toggle("tar_outline", "Tar outline")
+        .add_toggle("ink", "Ink lines")
         .add_systems(Startup, (spawn_layers, organic::spawn_label))
         .add_systems(
             Update,
@@ -80,7 +82,7 @@ impl Plugin for VisualsPlugin {
                 cycle_look,
                 cycle_organic,
                 toggle_health_bars,
-                cycle_tar_outline,
+                ink::cycle,
                 organic::update_label,
                 apply_look,
                 dressing::systems(),
@@ -115,8 +117,9 @@ impl Look {
     }
 }
 
-/// Darkens outline and mark colors so they read on the pale background in
-/// the filled looks, keeping their hue. A no-op for the line look.
+/// Darkens mark colors (telegraphs, rings, the HUD) so they read on the pale
+/// background in the filled looks, keeping their hue. A no-op for the line
+/// look. Outlines use [`Lines`] instead.
 #[derive(Clone, Copy)]
 pub struct Ink {
     max_lightness: Option<f32>,
@@ -125,7 +128,7 @@ pub struct Ink {
 impl Ink {
     pub fn new(look: Look, tuning: &VisualTuning) -> Self {
         Self {
-            max_lightness: look.filled().then_some(tuning.enemy.ink_max_lightness),
+            max_lightness: look.filled().then_some(tuning.ink.mark_lightness),
         }
     }
 
@@ -164,37 +167,6 @@ fn toggle_health_bars(
         "enemy_health",
         if bars.shown(&tuning) { "on" } else { "off" },
     );
-}
-
-/// Which of `tar.outline.widths` the blob's ink line uses. Starts at
-/// `tar.outline.start`; the toggle menu's "Tar outline" cycles it.
-#[derive(Resource, Default)]
-pub struct TarOutlineChoice {
-    picked: Option<usize>,
-}
-
-impl TarOutlineChoice {
-    pub fn index(&self, tuning: &VisualTuning) -> usize {
-        self.picked.unwrap_or(tuning.tar.outline.start)
-    }
-}
-
-fn cycle_tar_outline(
-    mut toggles: ResMut<Toggles>,
-    tuning: Res<VisualTuning>,
-    mut choice: ResMut<TarOutlineChoice>,
-) {
-    let count = tuning.tar.outline.widths.len().max(1);
-    if toggles.pressed("tar_outline") {
-        choice.picked = Some((choice.index(&tuning) + 1) % count);
-    }
-    let width = tuning.tar.outline.width(choice.index(&tuning));
-    let label = if width <= 0.0 {
-        "off".to_string()
-    } else {
-        format!("{width:.0} px")
-    };
-    toggles.show("tar_outline", &label);
 }
 
 /// The toggle menu's "Enemy motion" cycles the organic enemy motion
@@ -351,12 +323,14 @@ fn apply_look(
 struct BuiltLevel {
     solids: Vec<Vec<Vec2>>,
     tuning: Option<VisualTuning>,
+    lines: Option<Lines>,
 }
 
 fn build_level(
     game: Res<Game>,
     tuning: Res<VisualTuning>,
     look: Res<Look>,
+    ink_choice: Res<InkChoice>,
     layer: Single<&Mesh2d, With<LevelLayer>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut built: Local<BuiltLevel>,
@@ -371,19 +345,24 @@ fn build_level(
         .iter()
         .map(|s| s.vertices.clone())
         .collect();
-    if built.solids == solids && built.tuning.as_ref() == Some(&*tuning) {
+    let lines = Lines::new(&tuning, &ink_choice);
+    if built.solids == solids
+        && built.tuning.as_ref() == Some(&*tuning)
+        && built.lines == Some(lines)
+    {
         return;
     }
-    let mesh = level_fill(&game.sim, &tuning).into_mesh();
+    let mesh = level_fill(&game.sim, &tuning, &lines).into_mesh();
     if let Some(mut handle) = meshes.get_mut(&layer.0) {
         *handle = mesh;
     }
     built.solids = solids;
     built.tuning = Some(tuning.clone());
+    built.lines = Some(lines);
 }
 
 /// The spikes; the solids themselves are drawn by the dressing.
-fn level_fill(sim: &Sim, tuning: &VisualTuning) -> Fill {
+fn level_fill(sim: &Sim, tuning: &VisualTuning, lines: &Lines) -> Fill {
     let look = &tuning.level;
     let mut fill = Fill::default();
     // Spikes as filled teeth.
@@ -399,16 +378,21 @@ fn level_fill(sim: &Sim, tuning: &VisualTuning) -> Fill {
         let teeth = ((hi.x - lo.x) / look.spike_width).ceil().max(1.0) as usize;
         let w = (hi.x - lo.x) / teeth as f32;
         let top = lo.y.max(hi.y - look.spike_height).max(lo.y + 1.0);
-        for k in 0..teeth {
+        let tooth = |k: usize| {
             let x = lo.x + w * k as f32;
-            fill.polygon(
-                &[
-                    Vec2::new(x, lo.y),
-                    Vec2::new(x + w, lo.y),
-                    Vec2::new(x + w * 0.5, hi.y.max(top)),
-                ],
-                hazard,
-            );
+            [
+                Vec2::new(x, lo.y),
+                Vec2::new(x + w, lo.y),
+                Vec2::new(x + w * 0.5, hi.y.max(top)),
+            ]
+        };
+        // Ink behind every tooth first, so neighbours share one zigzag line.
+        let (out, inside) = lines.split(lines.weight(Tier::Terrain, w * 0.5));
+        for k in 0..teeth {
+            fill.polygon(&face::grow(&tooth(k), out), lines.color(hazard));
+        }
+        for k in 0..teeth {
+            fill.polygon(&face::grow(&tooth(k), -inside), hazard);
         }
     }
     fill
@@ -522,6 +506,7 @@ fn build_actors(
     time: Res<Time>,
     stains: Res<Stains>,
     organic: Res<OrganicChoice>,
+    ink_choice: Res<InkChoice>,
     mut faces: ResMut<Faces>,
     actors: Single<&Mesh2d, With<ActorsLayer>>,
     eyes_layer: Single<&Mesh2d, With<EyesLayer>>,
@@ -541,7 +526,7 @@ fn build_actors(
     let dark_color = srgb(f.dark.color);
     // Anything drawn above the dark that isn't meant to glow is darkened with it.
     let shade = |c: Color| c.mix(&dark_color, dark);
-    let ink = Ink::new(*look, &tuning);
+    let lines = Lines::new(&tuning, &ink_choice);
     let mut fill = Fill::default();
     let mut eyes = Fill::default();
 
@@ -616,12 +601,10 @@ fn build_actors(
         let body: Vec<Vec2> = body.into_iter().map(|p| pose.apply(p)).collect();
         let middle = body.iter().copied().sum::<Vec2>() / body.len().max(1) as f32;
         let color = enemy_fill(enemy, t);
-        fill.star(
-            middle,
-            &face::grow(&body, f.outline_width),
-            ink.apply(crate::kind_color(enemy.kind)),
-        );
-        fill.star(middle, &body, color);
+        let line_color = lines.color(crate::kind_color(enemy.kind));
+        let (out, inside) = lines.split(lines.weight(Tier::Actor, r));
+        fill.star(middle, &face::grow(&body, out), line_color);
+        fill.star(middle, &face::grow(&body, -inside), color);
         stains.draw_enemy(&mut fill, i, at, r, enemy.facing, &pose, &tuning.stains);
         if enemy.kind == EnemyKind::Guard {
             let b = &tuning.baton;
@@ -636,7 +619,8 @@ fn build_actors(
                 pose.apply(at + grip),
                 dir,
                 r,
-                ink.apply(crate::kind_color(enemy.kind)),
+                lines.weight(Tier::Actor, b.width * 0.5),
+                line_color,
             );
         }
 
@@ -694,13 +678,9 @@ fn build_actors(
             center = base + Vec2::new(set.offset.0 * enemy.facing * r + sway, set.stalk * r);
             let bulb = set.size.0.max(set.size.1) * r * mood.scale * 0.65;
             eyes.segment(base, center, bulb * 0.5, shade(color));
-            eyes.circle(
-                center,
-                bulb + f.outline_width,
-                14,
-                shade(ink.apply(crate::kind_color(enemy.kind))),
-            );
-            eyes.circle(center, bulb, 14, shade(color));
+            let (out, inside) = lines.split(lines.weight(Tier::Actor, bulb));
+            eyes.circle(center, bulb + out, 14, shade(line_color));
+            eyes.circle(center, bulb - inside, 14, shade(color));
         }
         let size = Vec2::new(set.size.0, set.size.1) * r * mood.scale;
         let iris = if attacking {
@@ -788,30 +768,37 @@ fn build_actors(
     }
 
     let danger = srgb(t.danger);
+    let shot_r = SPIT_RADIUS * PIXELS_PER_METER * t.spit_radius_scale;
+    let (shot_out, shot_in) = lines.split(lines.weight(Tier::Actor, shot_r));
     for shot in &sim.projectiles {
-        fill.circle(
-            shot.position * PIXELS_PER_METER,
-            SPIT_RADIUS * PIXELS_PER_METER * t.spit_radius_scale,
-            14,
-            danger,
-        );
+        let at = shot.position * PIXELS_PER_METER;
+        fill.circle(at, shot_r + shot_out, 14, lines.color(danger));
+        fill.circle(at, shot_r - shot_in, 14, danger);
     }
 
-    let tar = srgb(tuning.tar.body);
-    let shine = srgb(tuning.tar.highlight);
+    // Tar drops: inked like the blob, with the same pale line inside.
     let r = tuning.tar.pickup_radius;
     for pickup in &sim.pickups {
-        let at = *pickup * PIXELS_PER_METER;
-        fill.circle(at, r, 16, tar);
-        fill.circle(at + Vec2::new(-0.3, 0.35) * r, r * 0.22, 8, shine);
+        tar_drop(
+            &mut fill,
+            *pickup * PIXELS_PER_METER,
+            r,
+            &[(-0.3, 0.35, 0.22)],
+            &tuning,
+            &lines,
+        );
     }
     // Rich drops: bigger, with a second shine.
     let rich = r * tuning.tar.overheal_scale;
     for pickup in &sim.overheal {
-        let at = *pickup * PIXELS_PER_METER;
-        fill.circle(at, rich, 20, tar);
-        fill.circle(at + Vec2::new(-0.3, 0.35) * rich, rich * 0.22, 8, shine);
-        fill.circle(at + Vec2::new(0.3, -0.2) * rich, rich * 0.12, 8, shine);
+        tar_drop(
+            &mut fill,
+            *pickup * PIXELS_PER_METER,
+            rich,
+            &[(-0.3, 0.35, 0.22), (0.3, -0.2, 0.12)],
+            &tuning,
+            &lines,
+        );
     }
 
     blob_eyes(
@@ -825,6 +812,7 @@ fn build_actors(
         time.delta_secs(),
         blend,
         dark,
+        &lines,
     );
 
     let mut walls = Fill::default();
@@ -899,6 +887,42 @@ fn draw_portal(
 /// The tar blob's eyes: they slosh on a spring, glance at enemies nearby,
 /// squint when shrunk and pop wide after a pogo.
 #[allow(clippy::too_many_arguments)]
+/// A tar drop of radius `r` at `at`: ink, the pale line, the body, and a
+/// shine per (x, y, size) in radii.
+fn tar_drop(
+    fill: &mut Fill,
+    at: Vec2,
+    r: f32,
+    shines: &[(f32, f32, f32)],
+    tuning: &VisualTuning,
+    lines: &Lines,
+) {
+    let tar = srgb(tuning.tar.body);
+    let (out, inside) = lines.split(lines.weight(Tier::Actor, r));
+    let gap = &tuning.tar.ink_gap;
+    fill.circle(at, r + out, 16, lines.color(tar));
+    if inside > 0.0 && gap.width > 0.0 {
+        let pale = tar.mix(&srgb(gap.color), gap.strength.clamp(0.0, 1.0));
+        fill.circle(at, r - inside, 16, pale);
+    }
+    fill.circle(
+        at,
+        r - inside
+            - if inside > 0.0 {
+                gap.width.max(0.0)
+            } else {
+                0.0
+            },
+        16,
+        tar,
+    );
+    let shine = srgb(tuning.tar.highlight);
+    for (x, y, size) in shines {
+        fill.circle(at + Vec2::new(*x, *y) * r, r * size, 8, shine);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn blob_eyes(
     eyes: &mut Fill,
     game: &Game,
@@ -910,6 +934,7 @@ fn blob_eyes(
     dt: f32,
     blend: f32,
     dark: f32,
+    lines: &Lines,
 ) {
     let sim = &game.sim;
     let b = &tuning.face.blob;
@@ -1020,7 +1045,7 @@ fn blob_eyes(
                 lid: srgb(tuning.tar.body),
                 crossed: sim.dead,
                 x_width: tuning.face.x_width,
-                border: b.border,
+                border: lines.weight(Tier::Detail, size.min_element() * 0.5),
                 border_color: srgb(b.border_color),
             },
         );
@@ -1131,7 +1156,7 @@ fn update_tar(
     latch: Res<InputLatch>,
     tuning: Res<VisualTuning>,
     look: Res<Look>,
-    outline_choice: Res<TarOutlineChoice>,
+    ink_choice: Res<InkChoice>,
     fixed: Res<Time<Fixed>>,
     time: Res<Time>,
     layer: Single<(&MeshMaterial2d<TarMaterial>, &mut Transform), With<TarLayer>>,
@@ -1167,18 +1192,26 @@ fn update_tar(
     u.highlight = linear(t.highlight);
     u.light = Vec4::new(t.light.0, t.light.1, t.light.2, t.spec_power);
     u.strength = Vec4::new(t.spec_strength, t.rim_strength, t.rim_power, t.tint_body);
-    let ink = t.outline.width(outline_choice.index(&tuning));
-    u.outline = linear(t.outline.color).truncate().extend(ink);
+    // The ink: the actor tier around the blob, capped by its size.
+    let lines = Lines::new(&tuning, &ink_choice);
+    let (lo, hi) = outline.iter().fold((Vec2::MAX, Vec2::MIN), |(lo, hi), v| {
+        (lo.min(*v), hi.max(*v))
+    });
+    let radius = (hi - lo).min_element() * 0.5 + t.round;
+    let ink = lines.weight(Tier::Actor, radius);
+    let (outside, _) = lines.split(ink);
+    let ink_color = lines.color(srgb(t.body)).to_linear();
+    u.outline = Vec4::new(ink_color.red, ink_color.green, ink_color.blue, ink);
     // The pale line only makes sense alongside the ink.
     let gap = if ink > 0.0 {
-        t.outline.gap.max(0.0)
+        t.ink_gap.width.max(0.0)
     } else {
         0.0
     };
-    u.gap = linear(t.outline.gap_color)
+    u.gap = linear(t.ink_gap.color)
         .truncate()
-        .extend(t.outline.gap_strength.clamp(0.0, 1.0));
-    u.gap_width = Vec4::new(gap, t.outline.outside.clamp(0.0, 1.0), 0.0, 0.0);
+        .extend(t.ink_gap.strength.clamp(0.0, 1.0));
+    u.gap_width = Vec4::new(gap, if ink > 0.0 { outside / ink } else { 0.0 }, 0.0, 0.0);
     u.tint = match crate::tar_state_color(&game, &latch, time.elapsed_secs()) {
         Some(color) => {
             let l = color.to_linear();
@@ -1187,11 +1220,8 @@ fn update_tar(
         None => Vec4::ZERO,
     };
 
-    // Cover the outline plus the rounding and a margin for soft edges.
-    let (lo, hi) = outline.iter().fold((Vec2::MAX, Vec2::MIN), |(lo, hi), v| {
-        (lo.min(*v), hi.max(*v))
-    });
-    let pad = t.round + ink * t.outline.outside.clamp(0.0, 1.0) + t.aa + 2.0;
+    // Cover the outline plus the rounding, the ink and a margin for soft edges.
+    let pad = t.round + outside + t.aa + 2.0;
     let (lo, hi) = (lo - pad, hi + pad);
     transform.translation = ((lo + hi) * 0.5).extend(TAR_Z);
     transform.scale = (hi - lo).extend(1.0);

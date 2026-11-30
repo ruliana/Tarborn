@@ -7,8 +7,6 @@
         fill: (0.22, 0.192, 0.149),
         trim: (0.322, 0.384, 0.216),
         trim_depth: 9.0,
-        seam: (0.149, 0.133, 0.106),
-        seam_width: 2.0,
         wobble: 3.5,
         wobble_scale: 9.0,
         panel: (1000.0, 1000.0),

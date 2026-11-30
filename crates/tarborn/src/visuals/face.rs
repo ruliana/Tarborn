@@ -142,9 +142,8 @@ pub struct BlobFace {
     /// The eyes shift this far toward where they look (fraction of the blob
     /// radius), which is how hollow eyes show a gaze.
     pub gaze_shift: f32,
-    /// A dark ring around each eye (px), so eyes that slosh past the edge
-    /// of the body still read.
-    pub border: f32,
+    /// A dark ring around each eye (the ink's detail weight), so eyes that
+    /// slosh past the edge of the body still read.
     pub border_color: Rgb,
     /// Looks at the nearest enemy this close (metres).
     pub glance_range: f32,
@@ -171,8 +170,6 @@ pub struct FaceLook {
     pub socket: Rgb,
     pub glint: Rgb,
     pub danger: Rgb,
-    /// Body outline width, px.
-    pub outline_width: f32,
     /// Searching: how fast the pupils sweep (Hz).
     pub sweep_hz: f32,
     /// Dizzy: how fast the pupils spin (turns per second).

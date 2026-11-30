@@ -32,6 +32,7 @@ pub fn linear(c: Rgb) -> Vec4 {
 
 #[derive(Resource, Deserialize, Clone, Debug, PartialEq)]
 pub struct VisualTuning {
+    pub ink: InkLook,
     pub level: LevelLook,
     pub dressing: DressingLook,
     pub tar: TarLook,
@@ -82,35 +83,51 @@ pub struct TarLook {
     /// Drops that heal past the maximum are drawn this many times bigger.
     #[serde(default = "overheal_scale")]
     pub overheal_scale: f32,
-    /// The cartoon ink line around the blob's silhouette.
-    pub outline: TarOutline,
+    /// A pale line just inside the ink, so a dark line reads on a dark body.
+    pub ink_gap: InkGap,
 }
 
-/// A thick ink line drawn outside the blob's silhouette, with an optional
-/// pale line just inside it so the ink reads against the dark body. The
-/// toggle menu cycles through `widths`.
+/// A pale line just inside the ink line, for things as dark as their ink
+/// (the blob and its drops).
 #[derive(Deserialize, Clone, Debug, PartialEq)]
-pub struct TarOutline {
-    /// Ink widths in pixels the toggle cycles through (0 = no outline).
-    pub widths: Vec<f32>,
-    /// Index into `widths` used at the start.
-    pub start: usize,
+pub struct InkGap {
+    /// Width in pixels (0 = none).
+    pub width: f32,
     pub color: Rgb,
-    /// Width in pixels of the pale line just inside the ink (0 = none).
-    pub gap: f32,
-    pub gap_color: Rgb,
-    /// How strongly the pale line shows (0..1).
-    pub gap_strength: f32,
-    /// Share of the ink drawn outside the silhouette (0..1); the rest eats
-    /// into the body, so 0 keeps the blob its true size.
-    pub outside: f32,
+    /// How strongly it shows (0..1).
+    pub strength: f32,
 }
 
-impl TarOutline {
-    /// The ink width at `index` into `widths`, or 0 if there is none.
-    pub fn width(&self, index: usize) -> f32 {
-        self.widths.get(index).copied().unwrap_or(0.0).max(0.0)
-    }
+/// The one line style every outline in the filled looks shares. A line
+/// takes its hue from the shape it outlines, darkened to `line_lightness`,
+/// and its weight from its tier: thickest around what you fight and touch,
+/// a step thinner around the ground, thin for lines inside a shape. Effects
+/// (portals, rings, stains) and the distance (hanging parts, skyline) get no
+/// ink, so the playfield reads first.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct InkLook {
+    /// Outlines keep their hue but are darkened to at most this Oklab
+    /// lightness.
+    pub line_lightness: f32,
+    /// Marks and telegraph lines over the scene (not outlines) are darkened
+    /// to at most this Oklab lightness, so they read on the pale background.
+    pub mark_lightness: f32,
+    /// Silhouettes of Tar, enemies, what they hold and throw, and drops, px.
+    pub actor: f32,
+    /// The ground's open-air contour and hazards, px.
+    pub terrain: f32,
+    /// Lines inside a shape: eye rims, seams, edges of dressing pieces, px.
+    pub detail: f32,
+    /// Share of an outline drawn outside the silhouette (0..1); the rest
+    /// eats into the shape, so 0 keeps everything its true size.
+    pub outside: f32,
+    /// A line is never wider than this share of its shape's smallest
+    /// radius, so small things don't drown in ink.
+    pub max_share: f32,
+    /// Weight multipliers the toggle menu's "Ink lines" cycles (0 = off).
+    pub scales: Vec<f32>,
+    /// Index into `scales` used at the start.
+    pub start: usize,
 }
 
 fn overheal_scale() -> f32 {
@@ -125,7 +142,6 @@ pub struct EnemyLook {
     pub flash: Rgb,
     pub coat: Rgb,
     pub coat_width: f32,
-    pub ink_max_lightness: f32,
     pub spit_radius_scale: f32,
     /// Health bars over hurt enemies at the start (the toggle menu flips it).
     pub health_bars: bool,

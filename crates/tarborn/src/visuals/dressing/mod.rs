@@ -32,6 +32,7 @@ use bevy::sprite_render::{Material2d, Material2dPlugin};
 
 use super::Look;
 use super::fill::Fill;
+use super::ink::{InkChoice, Lines, Tier};
 use super::tuning::{VisualTuning, linear, srgb};
 use super::wfc::Rng;
 use crate::toggles::{AddToggle, Toggles};
@@ -220,7 +221,7 @@ fn spawn(
 /// What the dressing was last built from, and the parts kept between frames.
 #[derive(Resource, Default)]
 struct Built {
-    key: Option<(Vec<Vec<Vec2>>, DressingSet, VisualTuning)>,
+    key: Option<(Vec<Vec<Vec2>>, DressingSet, VisualTuning, Lines)>,
     shape: Option<Shape>,
     hangers: Vec<build::Hanger>,
 }
@@ -241,6 +242,7 @@ fn rebuild(
     tuning: Res<VisualTuning>,
     dressing: Res<Dressing>,
     look: Res<Look>,
+    ink_choice: Res<InkChoice>,
     mut clear: ResMut<ClearColor>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -271,10 +273,11 @@ fn rebuild(
         clear.0 = srgb(set.background);
     }
     let solids = solids_px(&game);
+    let lines = Lines::new(&tuning, &ink_choice);
     let unchanged = built
         .key
         .as_ref()
-        .is_some_and(|(s, d, t)| *s == solids && d == set && *t == *tuning);
+        .is_some_and(|(s, d, t, l)| *s == solids && d == set && *t == *tuning && *l == lines);
     if unchanged {
         return;
     }
@@ -320,8 +323,16 @@ fn rebuild(
             area: Vec4::new(shape.origin.x, shape.origin.y, size.x, size.y),
             fill: linear(b.fill),
             trim: linear(b.trim),
-            seam: linear(b.seam),
-            band: Vec4::new(b.trim_depth, b.seam_width, b.wobble, b.wobble_scale),
+            seam: {
+                let c = lines.color(srgb(b.trim)).to_linear();
+                Vec4::new(c.red, c.green, c.blue, 1.0)
+            },
+            band: Vec4::new(
+                b.trim_depth,
+                lines.weight(Tier::Detail, b.trim_depth * 0.5),
+                b.wobble,
+                b.wobble_scale,
+            ),
             panel: Vec4::new(b.panel.0, b.panel.1, b.panel_variation, b.grain),
             shade: Vec4::new(b.grain_scale, b.depth_darken, b.depth_range, d.depth_max),
         };
@@ -336,9 +347,11 @@ fn rebuild(
     // Details: strips, corners, interior.
     let mut rng = Rng::new(seed);
     let mut fill = Fill::default();
-    build::interior(&shape, set, &mut rng, &mut fill);
-    build::strips(&shape, set, &mut rng, &mut fill);
-    build::corners(&shape, &solids, set, &mut rng, &mut fill);
+    // Unscaled, so the interior layout holds still while the ink toggles.
+    build::interior(&shape, set, tuning.ink.detail, &mut rng, &mut fill);
+    build::strips(&shape, set, &lines, &mut rng, &mut fill);
+    build::corners(&shape, &solids, set, &lines, &mut rng, &mut fill);
+    build::terrain_ink(&shape, set, &lines, &mut fill);
     if let Some(mut mesh) = meshes.get_mut(&detail.0) {
         *mesh = fill.into_mesh();
     }
@@ -364,7 +377,7 @@ fn rebuild(
     let mut rng = Rng::new(seed ^ 0x4a4e);
     built.hangers = build::plan_hanging(&shape, set, &mut rng);
     built.shape = Some(shape);
-    built.key = Some((solids, set.clone(), tuning.clone()));
+    built.key = Some((solids, set.clone(), tuning.clone(), lines));
 }
 
 /// Sways the hanging parts and slides the skyline layers with the camera.
@@ -515,6 +528,7 @@ mod tests {
     fn every_set_dresses_every_room() {
         let tuning = VisualTuning::default();
         let dressing = Dressing::default();
+        let lines = Lines::new(&tuning, &InkChoice::default());
         for level in [
             tarborn_sim::level::Level::dressing_room(),
             tarborn_sim::Sim::arena_room().level,
@@ -522,12 +536,14 @@ mod tests {
         ] {
             let solids = room_px(&level);
             let shape = Shape::read(&solids, &tuning.dressing.shape);
+            assert!(!shape.contours.is_empty(), "no ground outline to ink");
             for set in &dressing.sets {
                 let mut rng = Rng::new(1);
                 let mut fill = Fill::default();
-                build::interior(&shape, set, &mut rng, &mut fill);
-                build::strips(&shape, set, &mut rng, &mut fill);
-                build::corners(&shape, &solids, set, &mut rng, &mut fill);
+                build::interior(&shape, set, tuning.ink.detail, &mut rng, &mut fill);
+                build::strips(&shape, set, &lines, &mut rng, &mut fill);
+                build::corners(&shape, &solids, set, &lines, &mut rng, &mut fill);
+                build::terrain_ink(&shape, set, &lines, &mut fill);
                 let hangers = build::plan_hanging(&shape, set, &mut rng);
                 assert!(!hangers.is_empty(), "{}: nothing hangs", set.name);
                 build::draw_hanging(&hangers, &shape, set, 1.0, 1, &mut fill);

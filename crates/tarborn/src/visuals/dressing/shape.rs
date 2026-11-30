@@ -77,6 +77,8 @@ pub struct Shape {
     pub depth: Vec<f32>,
     pub runs: Vec<Run>,
     pub corners: Vec<Corner>,
+    /// The closed open-air outlines the runs were cut from.
+    pub contours: Vec<Vec<Vec2>>,
     /// Bounds of the open space.
     pub open_min: Vec2,
     pub open_max: Vec2,
@@ -224,10 +226,12 @@ impl Shape {
             depth,
             runs: Vec::new(),
             corners: Vec::new(),
+            contours: Vec::new(),
             open_min,
             open_max,
         };
         for contour in shape.contours(params.smoothing) {
+            shape.contours.push(contour.clone());
             shape.label(contour, params);
         }
         shape

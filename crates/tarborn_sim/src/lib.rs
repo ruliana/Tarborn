@@ -49,6 +49,12 @@ pub struct Combo {
     pub left: f32,
 }
 
+/// Which side of `from` (along x) `x` is on: 1 for right, -1 for left. Right
+/// on it counts as right, so something always has a side to go to.
+pub fn side(x: f32, from: f32) -> f32 {
+    if x >= from { 1.0 } else { -1.0 }
+}
+
 impl Combo {
     fn update(&mut self, events: &[Event], dt: f32, window: f32) {
         self.left -= dt;

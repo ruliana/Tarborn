@@ -9,7 +9,7 @@ use glam::Vec2;
 use crate::controller::{Event, HitKind, Intent};
 use crate::enemy::{EnemyKind, HitOutcome, Out, Senses, State, line_of_sight};
 use crate::hitbox::{Aim, Attacker, Hitbox, Push, strike};
-use crate::{DT, Sim, TarModes};
+use crate::{DT, Sim, TarModes, side};
 
 /// How hits, throws and getting hurt work, from `sim.ron`.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -468,11 +468,7 @@ fn hazards(sim: &mut Sim, events: &mut Vec<Event>) {
         return;
     };
     let middle = hazard.vertices.iter().copied().sum::<Vec2>() / hazard.vertices.len() as f32;
-    let away = if sim.blob.center().x >= middle.x {
-        1.0
-    } else {
-        -1.0
-    };
+    let away = side(sim.blob.center().x, middle.x);
     hurt_player(sim, away, events);
 }
 

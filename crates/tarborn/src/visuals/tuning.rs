@@ -1,8 +1,6 @@
 //! Every number of the look, read from `visuals.ron` and re-read while the game runs.
 
 use std::collections::BTreeMap;
-use std::path::Path;
-use std::time::SystemTime;
 
 use bevy::prelude::*;
 use serde::Deserialize;
@@ -13,13 +11,11 @@ use super::dressing::shape::ShapeParams;
 use super::face::{EyeSet, FaceLook};
 use super::organic::OrganicLook;
 use super::stains::StainLook;
+use crate::tunable::{POLL, Watched};
 
-/// The tuning file next to this crate's Cargo.toml. Its contents are also
-/// compiled in, so the game still has a look when the file isn't there.
-const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/visuals.ron");
+/// The tuning file's copy compiled in, so the game still has a look when the
+/// file isn't there; `assets/visuals.ron` on disk wins while the game runs.
 const BUILT_IN: &str = include_str!("../../assets/visuals.ron");
-/// Seconds between checks for an edited file.
-const POLL: f32 = 0.5;
 
 pub type Rgb = (f32, f32, f32);
 
@@ -266,34 +262,14 @@ impl VisualTuning {
 
 /// Re-reads the tuning file when it changes. A broken edit is reported and
 /// the last good tuning stays in place.
-pub fn reload(
-    time: Res<Time>,
-    mut tuning: ResMut<VisualTuning>,
-    mut since: Local<f32>,
-    mut seen: Local<Option<SystemTime>>,
-) {
-    *since += time.delta_secs();
-    if *since < POLL {
+pub fn reload(time: Res<Time>, mut tuning: ResMut<VisualTuning>, mut file: Local<Option<Watched>>) {
+    let file = file.get_or_insert_with(|| Watched::asset("visuals.ron"));
+    let Some(text) = file.poll(time.delta_secs(), POLL) else {
         return;
-    }
-    *since = 0.0;
-    let Ok(modified) = std::fs::metadata(Path::new(PATH)).and_then(|m| m.modified()) else {
-        return;
-    };
-    if *seen == Some(modified) {
-        return;
-    }
-    let first = seen.is_none();
-    *seen = Some(modified);
-    let text = match std::fs::read_to_string(PATH) {
-        Ok(text) => text,
-        Err(err) => return warn!("visuals.ron: {err}"),
     };
     match VisualTuning::parse(&text) {
         Ok(new) if new != *tuning => {
-            if !first {
-                info!("visuals.ron reloaded");
-            }
+            info!("visuals.ron reloaded");
             *tuning = new;
         }
         Ok(_) => {}

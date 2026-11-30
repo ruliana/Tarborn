@@ -10,9 +10,9 @@
 
 use glam::Vec2;
 
-use crate::Sim;
 use crate::combat::{Reached, dodge_or_hurt, receive};
 use crate::controller::{Event, HitKind};
+use crate::{Sim, side};
 
 /// Who is behind a hit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,13 +86,7 @@ impl Hitbox {
     fn side(&self, victim: Vec2, direction: Vec2) -> f32 {
         match self.push {
             Push::Along { .. } => direction.x.signum(),
-            Push::Outward { .. } => {
-                if victim.x >= self.at.x {
-                    1.0
-                } else {
-                    -1.0
-                }
-            }
+            Push::Outward { .. } => side(victim.x, self.at.x),
         }
     }
 

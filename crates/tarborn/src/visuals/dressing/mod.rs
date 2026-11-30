@@ -15,9 +15,6 @@ mod build;
 pub mod set;
 pub mod shape;
 
-use std::path::PathBuf;
-use std::time::SystemTime;
-
 use bevy::asset::{RenderAssetUsages, embedded_asset};
 use bevy::ecs::schedule::ScheduleConfigs;
 use bevy::ecs::system::ScheduleSystem;
@@ -36,6 +33,7 @@ use super::ink::{InkChoice, Lines, Tier};
 use super::tuning::{VisualTuning, linear, srgb};
 use super::wfc::Rng;
 use crate::toggles::{AddToggle, Toggles};
+use crate::tunable::{POLL, Watched};
 use crate::{Game, PIXELS_PER_METER};
 use set::DressingSet;
 use shape::Shape;
@@ -45,8 +43,6 @@ const SKY_Z: f32 = -30.0;
 const BODY_Z: f32 = -12.0;
 const DETAIL_Z: f32 = -11.0;
 const HANGING_Z: f32 = -9.0;
-/// Seconds between checks for edited set files.
-const POLL: f32 = 0.5;
 
 pub struct DressingPlugin;
 
@@ -73,7 +69,7 @@ pub fn systems() -> ScheduleConfigs<ScheduleSystem> {
 pub struct Dressing {
     pub sets: Vec<DressingSet>,
     pub current: usize,
-    seen: Vec<Option<SystemTime>>,
+    files: Vec<Watched>,
     /// The tuning's default set when it was last applied.
     default: Option<String>,
 }
@@ -87,7 +83,10 @@ impl Default for Dressing {
             })
             .collect();
         Self {
-            seen: vec![None; sets.len()],
+            files: set::BUILT_IN
+                .iter()
+                .map(|(name, _)| Watched::asset(&format!("dressing/{name}.ron")))
+                .collect(),
             sets,
             current: 0,
             default: None,
@@ -99,11 +98,6 @@ impl Dressing {
     pub fn set(&self) -> &DressingSet {
         &self.sets[self.current]
     }
-}
-
-fn set_path(name: &str) -> PathBuf {
-    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/dressing"))
-        .join(format!("{name}.ron"))
 }
 
 /// Re-reads set files that changed. A broken edit is reported and the last
@@ -128,27 +122,12 @@ fn reload_sets(
     }
     *since = 0.0;
     for (i, (name, _)) in set::BUILT_IN.iter().enumerate() {
-        let path = set_path(name);
-        let Ok(modified) = std::fs::metadata(&path).and_then(|m| m.modified()) else {
+        let Some(text) = dressing.files[i].changed() else {
             continue;
-        };
-        if dressing.seen[i] == Some(modified) {
-            continue;
-        }
-        let first = dressing.seen[i].is_none();
-        dressing.seen[i] = Some(modified);
-        let text = match std::fs::read_to_string(&path) {
-            Ok(text) => text,
-            Err(err) => {
-                warn!("{name}.ron: {err}");
-                continue;
-            }
         };
         match ron::from_str::<DressingSet>(&text) {
             Ok(new) if new != dressing.sets[i] => {
-                if !first {
-                    info!("dressing {name}.ron reloaded");
-                }
+                info!("dressing {name}.ron reloaded");
                 dressing.sets[i] = new;
             }
             Ok(_) => {}

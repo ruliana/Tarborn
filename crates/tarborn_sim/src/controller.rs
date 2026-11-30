@@ -46,6 +46,19 @@ pub struct Intent {
     pub modes: TarModes,
 }
 
+/// A run of bounces made with Jump held.
+#[derive(Clone, Copy, Debug, Default)]
+struct Pinball {
+    hits: u32,
+    /// Speed the first surface bounce sent the blob off at; 0 until then.
+    reference: f32,
+    /// Share added over the first bounce so far.
+    level: f32,
+    idle: f32,
+    /// The surface the last surface bounce came off.
+    surface: Option<Vec2>,
+}
+
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FeelParams {
     /// A jump pressed this long before landing still happens on landing.
@@ -100,6 +113,19 @@ pub struct FeelParams {
     /// After a jump, burst, lunge end or hit, the stick can speed the blob up
     /// in the air but not slow it down for this long, so launches carry.
     pub steer_pause: f32,
+    /// PINBALL. While Jump is held, each bounce in a chain (off a surface, or
+    /// off an enemy) sends the blob out faster or higher than the last, as a
+    /// share of the chain's first bounce: this much more per surface bounce,
+    /// and this much more per bounce off an enemy (hits are worth more).
+    pub pinball_surface_gain: f32,
+    pub pinball_enemy_gain: f32,
+    /// The most a chain adds, as a share over the first bounce.
+    pub pinball_cap: f32,
+    /// A bounce off a surface whose normal is this close (as a dot product)
+    /// to the last one's is the same surface, and adds nothing.
+    pub pinball_same_surface: f32,
+    /// A chain ends when this long passes with no bounce, or Jump is let go.
+    pub pinball_window: f32,
     /// Jump lunges at enemies within this distance...
     pub lunge_range: f32,
     /// ...and, when the stick is pushed, within this angle (radians) of it.
@@ -205,6 +231,9 @@ pub struct Controller {
     off_surface_for: f32,
     /// The last bounce: the surface's normal, where the blob was, and seconds since.
     last_bounce: Option<(Vec2, Vec2, f32)>,
+    /// The pinball chain: bounces so far, the first rebound's speed, how much
+    /// over it the chain now adds, and seconds since the last bounce.
+    pinball: Pinball,
     /// Seconds left in which the stick can't slow the blob in the air.
     steer_pause_left: f32,
 }
@@ -355,6 +384,7 @@ impl Controller {
             dodge_ready_in: 0.0,
             jump_hold: 0.0,
             last_bounce: None,
+            pinball: Pinball::default(),
             steer_pause_left: 0.0,
             gripped: None,
             splatted: false,
@@ -546,6 +576,10 @@ impl Controller {
         let impact = blob.velocity();
         let roll = self.surface_roll(blob, intent, dt);
         self.steer(blob, intent, dt);
+        self.pinball.idle += dt;
+        if self.pinball.idle > self.params.pinball_window || !intent.modes.bouncy {
+            self.pinball = Pinball::default();
+        }
         let bounce = blob.step(level, dt, roll, intent.modes);
 
         if self.slamming && blob.touching_count() > 0 {
@@ -561,6 +595,7 @@ impl Controller {
             if normal.y < self.params.splat_max_normal_y {
                 self.last_bounce = Some((normal, blob.center(), 0.0));
             }
+            self.pinball_off_surface(blob, normal);
             events.push(Event::Bounced { normal });
         }
         self.splat(blob, intent.modes, dt);
@@ -645,6 +680,52 @@ impl Controller {
         }
     }
 
+    /// Adds a bounce to the pinball chain and returns the share the chain
+    /// now adds over its first bounce (0 for the first).
+    fn pinball_hit(&mut self, gain: f32) -> f32 {
+        let chain = &mut self.pinball;
+        if chain.hits > 0 {
+            chain.level = (chain.level + gain).min(self.params.pinball_cap);
+        }
+        chain.hits += 1;
+        chain.idle = 0.0;
+        chain.level
+    }
+
+    /// A bouncy blob rebounded off a surface: each bounce in the chain leaves
+    /// at least as fast as the first, plus the chain's share. Only a bounce
+    /// to a different surface than the last adds to the chain: hopping on one
+    /// floor has nothing to push it, so it settles as it always did.
+    fn pinball_off_surface(&mut self, blob: &mut Blob, normal: Vec2) {
+        let same = self
+            .pinball
+            .surface
+            .is_some_and(|last| last.dot(normal) > self.params.pinball_same_surface);
+        self.pinball.surface = Some(normal);
+        if same {
+            self.pinball.idle = 0.0;
+            return;
+        }
+        let level = self.pinball_hit(self.params.pinball_surface_gain);
+        let velocity = blob.velocity();
+        let speed = velocity.length();
+        if self.pinball.reference <= 0.0 {
+            self.pinball.reference = speed;
+            return;
+        }
+        let wanted = self.pinball.reference * (1.0 + level);
+        if speed > 0.0 && wanted > speed {
+            blob.set_velocity(velocity * (wanted / speed));
+        }
+    }
+
+    /// A bouncy pogo or slam off an enemy: the height it would give, raised
+    /// by the chain's share.
+    pub fn pinball_off_enemy(&mut self, height: f32) -> f32 {
+        let level = self.pinball_hit(self.params.pinball_enemy_gain);
+        height * (1.0 + level)
+    }
+
     /// MOMENTUM DIAL: pulls the blob's horizontal speed toward what the
     /// stick asks for, as much as the dial allows (none at momentum 1).
     ///
@@ -667,7 +748,8 @@ impl Controller {
         if authority <= 0.0 || self.is_lunging() || self.slamming || intent.modes.sticky {
             return;
         }
-        let grounded = blob.touching_count() > 0;
+        // On the ground means on a floor: a wall is not something to run on.
+        let grounded = blob.support_normal(intent.modes).is_some();
         let input = if intent.roll.abs() > p.stick_deadzone {
             intent.roll.clamp(-1.0, 1.0)
         } else {

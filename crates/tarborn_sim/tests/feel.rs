@@ -550,3 +550,71 @@ fn a_jump_keeps_its_sideways_speed_for_a_moment_without_the_stick() {
         sim.blob.velocity().x
     );
 }
+
+// ---- PINBALL ----
+
+/// Two walls close together with a floor, and the blob sent at one in the
+/// air with Jump held: it ricochets between them. Returns its speed after
+/// each bounce off a wall.
+fn ricochet(gain: f32, cap: f32) -> Vec<f32> {
+    let level = Level {
+        solids: vec![
+            Solid::rect(v(-100.0, -2.0), v(100.0, 0.0)),
+            Solid::rect(v(-6.0, 0.0), v(-5.0, 60.0)),
+            Solid::rect(v(5.0, 0.0), v(6.0, 60.0)),
+        ],
+    };
+    let mut sim = Sim::new(level, v(0.0, 40.0));
+    sim.controller.params.pinball_surface_gain = gain;
+    sim.controller.params.pinball_cap = cap;
+    sim.blob.gravity_scale = 0.0;
+    sim.blob.set_velocity(v(14.0, 0.0));
+    let held = Intent {
+        jump_held: true,
+        ..with_modes(BOUNCY)
+    };
+    let mut speeds = Vec::new();
+    for _ in 0..ticks(4.0) {
+        let events = sim.step(held);
+        if events.iter().any(|e| matches!(e, Event::Bounced { .. })) {
+            speeds.push(sim.blob.velocity().length());
+        }
+    }
+    speeds
+}
+
+#[test]
+fn successive_bounces_go_faster() {
+    let speeds = ricochet(0.12, 0.6);
+    assert!(speeds.len() >= 4, "{speeds:?}");
+    assert!(speeds[3] > speeds[0] * 1.15, "{speeds:?}");
+}
+
+#[test]
+fn the_gain_stops_at_the_cap_over_the_first_bounce() {
+    let speeds = ricochet(0.12, 0.3);
+    let most = speeds.iter().copied().fold(0.0, f32::max);
+    assert!(most <= speeds[0] * 1.3 + 0.1, "{speeds:?}");
+    assert!(most > speeds[0] * 1.25, "{speeds:?}");
+}
+
+#[test]
+fn no_gain_means_no_escalation() {
+    let speeds = ricochet(0.0, 0.6);
+    assert!(speeds.windows(2).all(|w| w[1] <= w[0] + 0.01), "{speeds:?}");
+}
+
+#[test]
+fn hopping_on_one_floor_still_settles() {
+    let mut sim = Sim::new(flat_floor(), v(0.0, 3.0));
+    let held = Intent {
+        jump_held: true,
+        ..with_modes(BOUNCY)
+    };
+    run(&mut sim, held, 6.0);
+    assert!(
+        sim.blob.velocity().length() < 0.5,
+        "{}",
+        sim.blob.velocity()
+    );
+}

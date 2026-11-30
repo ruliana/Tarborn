@@ -115,7 +115,11 @@ fn bad_data_is_listed_before_any_bot_runs() {
 #[test]
 fn a_generated_chunk_checked_without_its_derivation_still_passes() {
     let c = checker();
-    let path = chunk_dir("library").join("ind-0000.ron");
+    // Any generated chunk: a regenerated library renumbers its files.
+    let index =
+        tarborn_pcg::library::Library::load(&tarborn_pcg::assets_dir().join("pcg/library.ron"))
+            .unwrap();
+    let path = chunk_dir("library").join(format!("{}.ron", index.chunks[0].id));
     let mut chunk = Chunk::load(&path, &ChunkParams::default()).unwrap();
     let stored = chunk.routes.clone();
     chunk.meta.source = None;

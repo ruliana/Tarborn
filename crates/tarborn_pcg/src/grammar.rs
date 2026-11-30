@@ -131,22 +131,33 @@ pub enum Section {
     /// slowly. Only in a cell whose openings are all low side ones, since
     /// the wall cuts the cell in two below its ceiling.
     Tunnel,
+    /// A hill on the floor: roll up an inclined face and down the other
+    /// side. The slope's angle is set by the band.
+    Hill,
+    /// A bowl in the floor, a circular arc: roll down it and use the speed
+    /// to come up the far side.
+    Bowl,
 }
 
 impl Section {
-    pub const ALL: [Section; 6] = [
+    pub const ALL: [Section; 8] = [
         Section::Traverse,
         Section::Gap,
         Section::Ceiling,
         Section::Encounter,
         Section::Pogo,
         Section::Tunnel,
+        Section::Hill,
+        Section::Bowl,
     ];
 
     /// Whether the section digs a pit into the floor (so it can't share the
     /// cell with a floor hole).
     pub fn pit(self) -> bool {
-        matches!(self, Section::Gap | Section::Ceiling | Section::Pogo)
+        matches!(
+            self,
+            Section::Gap | Section::Ceiling | Section::Pogo | Section::Bowl
+        )
     }
 
     /// The beats the section asks for.
@@ -158,6 +169,7 @@ impl Section {
             Section::Encounter => &[BeatKind::Fight],
             Section::Pogo => &[BeatKind::Jump, BeatKind::Lunge, BeatKind::Pogo],
             Section::Tunnel => &[BeatKind::Fight],
+            Section::Hill | Section::Bowl => &[BeatKind::Roll],
         }
     }
 }
@@ -171,16 +183,20 @@ pub enum Access {
     Wall,
     /// One tall step only a charged burst clears.
     Burst,
+    /// An inclined ramp up to the ledge, its angle set by the band: roll up
+    /// it, or stick to it when it is steep.
+    Ramp,
 }
 
 impl Access {
-    pub const ALL: [Access; 3] = [Access::Steps, Access::Wall, Access::Burst];
+    pub const ALL: [Access; 4] = [Access::Steps, Access::Wall, Access::Burst, Access::Ramp];
 
     pub fn beats(self) -> &'static [BeatKind] {
         match self {
             Access::Steps => &[BeatKind::Jump, BeatKind::Jump],
             Access::Wall => &[BeatKind::StickWall],
             Access::Burst => &[BeatKind::Burst],
+            Access::Ramp => &[BeatKind::Roll],
         }
     }
 }
@@ -225,6 +241,10 @@ pub struct Grammar {
     pub sockets: Vec<Weighted<usize>>,
     pub portals: Vec<Weighted<OpeningKind>>,
     pub sections: Vec<Weighted<Section>>,
+    /// Chance that a cell gets rounded corners where its floor meets its
+    /// closed walls (a quarter-circle arc instead of a right angle).
+    #[serde(default)]
+    pub round_chance: f32,
     pub access: Vec<Weighted<Access>>,
     pub bands: Vec<Band>,
     /// Weight of each band when an exit's target is picked. Branches pick
@@ -279,6 +299,9 @@ pub struct CellPlan {
     /// How each raised portal (High or Top) is reached, and for which band.
     pub access: Vec<(Opening, Access, usize)>,
     pub enemies: Vec<EnemyKind>,
+    /// Whether the floor meets the closed walls in arcs, not right angles.
+    #[serde(default)]
+    pub round: bool,
     /// Seeds the realiser's choices in this cell.
     pub seed: u64,
 }
@@ -492,7 +515,7 @@ fn allowed<T>(rules: &[Weighted<T>], pick: impl Fn(&T) -> bool) -> bool {
 fn conflicts_ok(cell: &CellPlan) -> bool {
     for side in [Side::Left, Side::Right] {
         if cell.portals.contains(&Opening::Low(side))
-            && let Some((_, Access::Wall, _)) = cell
+            && let Some((_, Access::Wall | Access::Ramp, _)) = cell
                 .access
                 .iter()
                 .find(|(p, _, _)| *p == Opening::High(side))
@@ -701,6 +724,7 @@ fn propose_once(grammar: &Grammar, sockets: Option<usize>, seed: u64) -> Option<
                 band: 0,
                 access: Vec::new(),
                 enemies: Vec::new(),
+                round: false,
                 seed: 0,
             })
             .collect(),
@@ -763,11 +787,16 @@ fn propose_once(grammar: &Grammar, sockets: Option<usize>, seed: u64) -> Option<
             let options: Vec<Weighted<Access>> = grammar
                 .access
                 .iter()
-                .filter(|w| !(low_too && w.pick == Access::Wall))
+                .filter(|w| !(low_too && matches!(w.pick, Access::Wall | Access::Ramp)))
+                // A ramp climbs to a ledge at the side, not to a hole above.
+                .filter(|w| !(matches!(portal, Opening::Top) && w.pick == Access::Ramp))
                 .cloned()
                 .collect();
             let access = pick(rng, &options, |w| w.weight)?.pick;
             cell.access.push((portal, access, band));
+        }
+        if grammar.round_chance > 0.0 {
+            cell.round = rng.unit() < grammar.round_chance;
         }
         let enemies: Vec<&EnemyRule> = grammar
             .enemies

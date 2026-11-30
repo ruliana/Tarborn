@@ -176,3 +176,29 @@ fn fighting_is_the_short_way_counted_in_chunks() {
     );
     assert!(rule.met(2, 8) && !rule.met(4, 6) && !rule.met(5, 9));
 }
+
+#[test]
+fn a_stage_keeps_every_placed_chunks_inclined_and_curved_solids() {
+    let (chunks, stage) = setup();
+    let realise = RealiseParams::default();
+    let assembler = Assembler {
+        library: &chunks,
+        stage: &stage,
+        realise: &realise,
+    };
+    let slanted = |c: &Chunk| {
+        c.solids
+            .iter()
+            .filter(|s| matches!(s, Shape::Poly(_)))
+            .count()
+    };
+    for seed in 0..8 {
+        let built = assembler.build(seed).expect("a stage");
+        let expected: usize = built
+            .placed
+            .iter()
+            .map(|(id, _)| slanted(chunks.iter().find(|c| &c.id == id).unwrap()))
+            .sum();
+        assert_eq!(slanted(&built.chunk), expected, "seed {seed}");
+    }
+}

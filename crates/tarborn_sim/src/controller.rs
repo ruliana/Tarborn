@@ -166,10 +166,16 @@ pub struct FeelParams {
     /// CLINGING AROUND CORNERS. However many surfaces the blob crawls over
     /// while it clings, the way they face may turn at most this much in
     /// total (radians, one direction) from the surface it started on. Past
-    /// it the grip lets go, so a wall to a ceiling (90 degrees) is fine but a
-    /// 270 degree wrap round an outer corner is not. Letting go of Grip,
-    /// or leaving the surface for `surface_memory`, starts a fresh cling.
+    /// it Tar holds where it is and won't roll further the way that turns it
+    /// (rolling back is fine), so a wall to a ceiling (90 degrees) is fine
+    /// but a 270 degree wrap round an outer corner is not. Letting go of
+    /// Grip, or leaving the surface for `surface_memory`, starts a fresh cling.
     pub max_cling_turn: f32,
+    /// Turning along a curve of at least this radius (metres) doesn't count
+    /// toward `max_cling_turn`: only tighter turns do. A square corner is
+    /// far tighter; a smooth round one (an arc, a pipe bend) lets Tar keep
+    /// going all the way round. Level makers read this to gate climbs.
+    pub gentle_turn_radius: f32,
     /// Stick or roll input weaker than this doesn't count (no facing change,
     /// no climbing direction).
     pub stick_deadzone: f32,
@@ -204,10 +210,14 @@ impl Default for FeelParams {
 struct Cling {
     /// Facing of the surface gripped last tick.
     facing: Vec2,
-    /// Signed angle (radians) the facing has turned since the cling began.
+    /// Where the blob was last tick, to tell how far it went while turning.
+    at: Vec2,
+    /// Signed angle (radians) the facing has turned since the cling began,
+    /// not counting gentle curves.
     turned: f32,
-    /// The turn went past `max_cling_turn`: grip stays off until it ends.
-    spent: bool,
+    /// Which way the player was rolling (-1 or 1) while the turn last grew:
+    /// at the limit, rolling that way is held back.
+    advance: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -248,6 +258,8 @@ pub struct Controller {
     off_surface_for: f32,
     /// The cling in progress (see `limit_cling`).
     cling: Option<Cling>,
+    /// The player is pushing against the cling's limit (see `hold_at_cling_limit`).
+    cling_blocked: bool,
     /// How long the blob has been off every surface or without Grip.
     unclung_for: f32,
     /// The last bounce: the surface's normal, where the blob was, and seconds since.
@@ -413,6 +425,7 @@ impl Controller {
             settle_left: 0.0,
             off_surface_for: 0.0,
             cling: None,
+            cling_blocked: false,
             unclung_for: 0.0,
         }
     }
@@ -598,11 +611,7 @@ impl Controller {
         }
 
         let impact = blob.velocity();
-        // A spent cling is Grip without the stickiness: the tar is shrunk but
-        // slides like any other.
         let grip = intent.modes.sticky;
-        let mut intent = intent;
-        intent.modes.sticky &= !self.cling_spent();
         let roll = self.surface_roll(blob, intent, dt);
         self.steer(blob, intent, dt);
         self.pinball.idle += dt;
@@ -628,7 +637,7 @@ impl Controller {
             events.push(Event::Bounced { normal });
         }
         self.splat(blob, intent.modes, dt);
-        self.limit_cling(blob, grip, dt);
+        self.limit_cling(blob, grip, roll, dt);
 
         if self.is_lunging() {
             self.lunge_left -= dt;
@@ -674,7 +683,38 @@ impl Controller {
         let travel = Vec2::new(normal.y, -normal.x);
         let along = stick.dot(travel);
         let into = stick.dot(-normal) * travel.y * self.params.wall_push_climb;
-        (along + into).clamp(-1.0, 1.0)
+        let wanted = (along + into).clamp(-1.0, 1.0);
+        self.hold_at_cling_limit(wanted)
+    }
+
+    /// At the limit of the cling's turning, rolling the way that turns it
+    /// further is held back to nothing; Tar stays gripped where it is.
+    fn hold_at_cling_limit(&mut self, wanted: f32) -> f32 {
+        self.cling_blocked = false;
+        let Some(cling) = self.cling else {
+            return wanted;
+        };
+        let pushing = wanted.abs() > self.params.stick_deadzone;
+        if pushing
+            && cling.turned.abs() >= self.params.max_cling_turn
+            && wanted.signum() == cling.advance
+        {
+            self.cling_blocked = true;
+            return 0.0;
+        }
+        wanted
+    }
+
+    /// How far the facing of the surfaces Tar clings to has turned (radians,
+    /// gentle curves not counted); 0 when not clinging.
+    pub fn cling_turn(&self) -> f32 {
+        self.cling.map_or(0.0, |cling| cling.turned)
+    }
+
+    /// True while the player pushes Tar on round a cling that has turned as
+    /// far as it may: Tar holds at the edge instead.
+    pub fn cling_blocked(&self) -> bool {
+        self.cling_blocked
     }
 
     /// Tar hitting a wall or ceiling with Grip held splats onto it: the soft
@@ -713,9 +753,12 @@ impl Controller {
     /// Tar can only cling round so much turning: the facing of the surfaces
     /// it grips, added up from where the cling began, may not pass
     /// `max_cling_turn`. Net turning counts (round a pillar adds up, back and
-    /// forth cancels). Once spent, the tar stops being sticky until the
-    /// cling ends: Grip released, or off every surface for `surface_memory`.
-    fn limit_cling(&mut self, blob: &Blob, grip: bool, dt: f32) {
+    /// forth cancels), and gentle curves (see `gentle_turn_radius`) don't
+    /// count. At the limit Tar holds (see `hold_at_cling_limit`)
+    /// until the player rolls back, lets go of Grip, or is off every surface
+    /// for `surface_memory`.
+    fn limit_cling(&mut self, blob: &Blob, grip: bool, roll: f32, dt: f32) {
+        let at = blob.center();
         if grip && blob.touching_count() > 0 {
             self.unclung_for = 0.0;
         } else {
@@ -726,9 +769,7 @@ impl Controller {
         }
         if !grip {
             self.cling = None;
-            return;
-        }
-        if self.cling_spent() {
+            self.cling_blocked = false;
             return;
         }
         let Some(facing) = blob.grip_normal() else {
@@ -736,18 +777,25 @@ impl Controller {
         };
         let cling = self.cling.get_or_insert(Cling {
             facing,
+            at,
             turned: 0.0,
-            spent: false,
+            advance: 0.0,
         });
-        cling.turned += cling.facing.angle_to(facing);
+        let turn = cling.facing.angle_to(facing);
+        let gone = cling.at.distance(at);
         cling.facing = facing;
-        if cling.turned.abs() > self.params.max_cling_turn {
-            cling.spent = true;
+        cling.at = at;
+        // Turning no faster than 1 / radius per metre travelled is a gentle curve.
+        let turn = if turn.abs() * self.params.gentle_turn_radius <= gone {
+            0.0
+        } else {
+            turn
+        };
+        let before = cling.turned;
+        cling.turned += turn;
+        if cling.turned.abs() > before.abs() && roll.abs() > self.params.stick_deadzone {
+            cling.advance = roll.signum();
         }
-    }
-
-    fn cling_spent(&self) -> bool {
-        self.cling.is_some_and(|cling| cling.spent)
     }
 
     /// Adds a bounce to the pinball chain and returns the share the chain

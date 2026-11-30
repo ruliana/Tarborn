@@ -9,7 +9,7 @@ mod fill;
 pub mod ink;
 mod organic;
 mod stains;
-mod tuning;
+pub mod tuning;
 pub mod wfc;
 
 use bevy::asset::embedded_asset;
@@ -24,9 +24,7 @@ use bevy::render::extract_component::ExtractComponent;
 use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
 use bevy::sprite_render::{AlphaMode2d, Material2d, Material2dPlugin};
-use tarborn_sim::{
-    AttackPhase, Attacker, Enemy, EnemyKind, Event, HitKind, Portal, PortalPhase, Sim, State,
-};
+use tarborn_sim::{AttackPhase, Attacker, Enemy, Event, HitKind, Portal, PortalPhase, Sim, State};
 
 use crate::toggles::{AddToggle, Toggles};
 use crate::{Game, InputLatch, PIXELS_PER_METER, Room};
@@ -603,7 +601,8 @@ fn build_actors(
         if carried {
             fill.circle(pose.apply(at), r + t.coat_width, 20, srgb(t.coat));
         }
-        let body = enemy_body(enemy, at, &sim.enemy_params);
+        let look = t.kind(enemy.kind);
+        let body = enemy_body(enemy, at, t, &sim.enemy_params);
         let body = match variant {
             Some(v) => organic::shape(v, body, at, r, enemy.velocity.length(), now, phase),
             None => body,
@@ -613,7 +612,7 @@ fn build_actors(
         let color = enemy_fill(enemy, t);
         ink::star(&mut fill, &lines, middle, &body, r, color);
         stains.draw_enemy(&mut fill, i, at, r, enemy.facing, &pose, &tuning.stains);
-        if enemy.kind == EnemyKind::Guard {
+        if look.baton {
             let b = &tuning.baton;
             let want = b.target(enemy);
             let k = 1.0 - (-b.rate(enemy) * dt).exp();
@@ -631,8 +630,8 @@ fn build_actors(
         }
 
         // Where it looks.
-        let set = f.eyes(enemy.kind);
-        let head = at + Vec2::Y * body_lift(enemy, r, &sim.enemy_params);
+        let set = &look.eyes;
+        let head = at + Vec2::Y * body_lift(enemy, r, look.rise, &sim.enemy_params);
         let to_player = (player - head).normalize_or_zero();
         let gaze = match enemy.state {
             _ if carried => Vec2::from_angle(now * f.spin_hz * std::f32::consts::TAU + phase),
@@ -1041,12 +1040,14 @@ fn blob_eyes(
     }
 }
 
-/// How far a brute's body rises as it winds up its slam, px.
-fn body_lift(enemy: &Enemy, r: f32, kinds: &tarborn_sim::EnemyParams) -> f32 {
-    if enemy.kind == EnemyKind::Brute && enemy.state == State::Attacking(AttackPhase::Windup) {
-        (enemy.state_time / kinds.attack(enemy.kind).map_or(1.0, |a| a.windup)).min(1.0) * r * 0.4
-    } else {
-        0.0
+/// How far a body rises as it winds up, px: `rise` of its radius by the
+/// end of the windup.
+pub fn body_lift(enemy: &Enemy, r: f32, rise: f32, kinds: &tarborn_sim::EnemyParams) -> f32 {
+    match (enemy.state, kinds.attack(enemy.kind)) {
+        (State::Attacking(AttackPhase::Windup), Some(attack)) => {
+            (enemy.state_time / attack.windup).min(1.0) * r * rise
+        }
+        _ => 0.0,
     }
 }
 
@@ -1059,47 +1060,39 @@ fn enemy_fill(enemy: &Enemy, t: &tuning::EnemyLook) -> Color {
     }
 }
 
-/// The body outline the line look draws, as a filled polygon (world pixels).
-fn enemy_body(enemy: &Enemy, at: Vec2, kinds: &tarborn_sim::EnemyParams) -> Vec<Vec2> {
+/// An enemy's body outline, counter-clockwise in world pixels: its kind's
+/// shape (or the shared prone one), turned the way it faces and raised as
+/// it winds up.
+pub fn enemy_body(
+    enemy: &Enemy,
+    at: Vec2,
+    t: &tuning::EnemyLook,
+    kinds: &tarborn_sim::EnemyParams,
+) -> Vec<Vec2> {
     let r = enemy.radius * PIXELS_PER_METER;
-    let facing = Vec2::X * enemy.facing;
-    let rect = |c: Vec2, size: Vec2| {
-        let h = size * 0.5;
-        vec![
-            c + Vec2::new(-h.x, -h.y),
-            c + Vec2::new(h.x, -h.y),
-            c + h,
-            c + Vec2::new(-h.x, h.y),
-        ]
+    let look = t.kind(enemy.kind);
+    let (shape, lift) = match enemy.state {
+        State::Prone => (&t.prone, 0.0),
+        _ => (&look.shape, body_lift(enemy, r, look.rise, kinds)),
     };
-    let circle = |c: Vec2, r: f32| {
-        (0..24)
-            .map(|k| c + Vec2::from_angle(k as f32 / 24.0 * std::f32::consts::TAU) * r)
-            .collect()
-    };
-    match (enemy.kind, enemy.state) {
-        (_, State::Prone) => rect(at - Vec2::Y * r * 0.5, Vec2::new(r * 2.4, r)),
-        (EnemyKind::Guard, _) => rect(at, Vec2::new(r * 1.6, r * 2.0)),
-        (EnemyKind::Dummy | EnemyKind::Grub, _) => circle(at, r),
-        (EnemyKind::Spitter, _) => [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y]
-            .iter()
-            .map(|c| at + *c * r * 1.2)
-            .collect(),
-        (EnemyKind::Skitter, _) => {
-            let tip = at + facing * r * 1.3;
-            let up = at - facing * r + Vec2::Y * r;
-            let down = at - facing * r - Vec2::Y * r;
-            // Keep counter-clockwise whichever way it faces.
+    let centre = at + Vec2::Y * lift;
+    match shape {
+        tuning::BodyShape::Circle => {
+            let n = t.circle_points;
+            (0..n)
+                .map(|k| centre + Vec2::from_angle(k as f32 / n as f32 * std::f32::consts::TAU) * r)
+                .collect()
+        }
+        tuning::BodyShape::Polygon(corners) => {
+            let place = |c: &Vec2| centre + Vec2::new(c.x * enemy.facing, c.y) * r;
+            // Mirroring turns the winding around; walk it backwards to keep
+            // it counter-clockwise.
             if enemy.facing >= 0.0 {
-                vec![down, tip, up]
+                corners.iter().map(place).collect()
             } else {
-                vec![up, tip, down]
+                corners.iter().rev().map(place).collect()
             }
         }
-        (EnemyKind::Brute, _) => rect(
-            at + Vec2::Y * body_lift(enemy, r, kinds),
-            Vec2::splat(r * 2.0),
-        ),
     }
 }
 
@@ -1288,5 +1281,96 @@ fn update_post(
             dither_spread: p.dither_spread,
             red_keep: p.red_keep,
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::prelude::Vec2;
+    use tarborn_sim::{AttackPhase, Enemy, EnemyKind, EnemyParams, State};
+
+    use super::{PIXELS_PER_METER, VisualTuning, enemy_body};
+
+    /// The outlines as they were written in code, one match arm per kind,
+    /// before they moved into `visuals.ron`.
+    fn hand_written(enemy: &Enemy, at: Vec2, kinds: &EnemyParams) -> Vec<Vec2> {
+        let r = enemy.radius * PIXELS_PER_METER;
+        let facing = Vec2::X * enemy.facing;
+        let rect = |c: Vec2, size: Vec2| {
+            let h = size * 0.5;
+            vec![
+                c + Vec2::new(-h.x, -h.y),
+                c + Vec2::new(h.x, -h.y),
+                c + h,
+                c + Vec2::new(-h.x, h.y),
+            ]
+        };
+        let circle = |c: Vec2, r: f32| -> Vec<Vec2> {
+            (0..24)
+                .map(|k| c + Vec2::from_angle(k as f32 / 24.0 * std::f32::consts::TAU) * r)
+                .collect()
+        };
+        let lift = if enemy.kind == EnemyKind::Brute
+            && enemy.state == State::Attacking(AttackPhase::Windup)
+        {
+            (enemy.state_time / kinds.attack(enemy.kind).unwrap().windup).min(1.0) * r * 0.4
+        } else {
+            0.0
+        };
+        match (enemy.kind, enemy.state) {
+            (_, State::Prone) => rect(at - Vec2::Y * r * 0.5, Vec2::new(r * 2.4, r)),
+            (EnemyKind::Guard, _) => rect(at, Vec2::new(r * 1.6, r * 2.0)),
+            (EnemyKind::Dummy | EnemyKind::Grub, _) => circle(at, r),
+            (EnemyKind::Spitter, _) => [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y]
+                .iter()
+                .map(|c| at + *c * r * 1.2)
+                .collect(),
+            (EnemyKind::Skitter, _) => {
+                let tip = at + facing * r * 1.3;
+                let up = at - facing * r + Vec2::Y * r;
+                let down = at - facing * r - Vec2::Y * r;
+                if enemy.facing >= 0.0 {
+                    vec![down, tip, up]
+                } else {
+                    vec![up, tip, down]
+                }
+            }
+            (EnemyKind::Brute, _) => rect(at + Vec2::Y * lift, Vec2::splat(r * 2.0)),
+        }
+    }
+
+    /// Same polygon: the same corners in the same winding, from any start.
+    fn same_outline(a: &[Vec2], b: &[Vec2]) -> bool {
+        let close = |p: Vec2, q: Vec2| p.distance(q) < 1e-3;
+        a.len() == b.len()
+            && (0..a.len()).any(|shift| (0..a.len()).all(|k| close(a[(k + shift) % a.len()], b[k])))
+    }
+
+    #[test]
+    fn looks_from_data_match_the_hand_written_ones() {
+        let tuning = VisualTuning::default();
+        let kinds = EnemyParams::default();
+        let at = Vec2::new(30.0, -12.0);
+        let states = [
+            State::Unaware,
+            State::Prone,
+            State::Attacking(AttackPhase::Windup),
+        ];
+        for kind in EnemyKind::ALL {
+            for state in states {
+                for facing in [1.0, -1.0] {
+                    let mut enemy = Enemy::new(kind, Vec2::ZERO);
+                    enemy.state = state;
+                    enemy.state_time = 0.3;
+                    enemy.facing = facing;
+                    let data = enemy_body(&enemy, at, &tuning.enemy, &kinds);
+                    let code = hand_written(&enemy, at, &kinds);
+                    assert!(
+                        same_outline(&data, &code),
+                        "{kind:?} {state:?} facing {facing}: {data:?} vs {code:?}"
+                    );
+                }
+            }
+        }
     }
 }

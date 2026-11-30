@@ -10,7 +10,7 @@ use std::f32::consts::TAU;
 
 use bevy::prelude::*;
 use serde::Deserialize;
-use tarborn_sim::{AttackPhase, EnemyKind, State};
+use tarborn_sim::{AttackPhase, State};
 
 use super::fill::Fill;
 use super::tuning::Rgb;
@@ -186,26 +186,7 @@ pub struct FaceLook {
     pub dizzy_hz: f32,
     pub moods: Moods,
     pub blob: BlobFace,
-    pub dummy: EyeSet,
-    pub grub: EyeSet,
-    pub guard: EyeSet,
-    pub spitter: EyeSet,
-    pub skitter: EyeSet,
-    pub brute: EyeSet,
     pub dark: DarkLook,
-}
-
-impl FaceLook {
-    pub fn eyes(&self, kind: EnemyKind) -> &EyeSet {
-        match kind {
-            EnemyKind::Dummy => &self.dummy,
-            EnemyKind::Grub => &self.grub,
-            EnemyKind::Guard => &self.guard,
-            EnemyKind::Spitter => &self.spitter,
-            EnemyKind::Skitter => &self.skitter,
-            EnemyKind::Brute => &self.brute,
-        }
-    }
 }
 
 // ---------------------------------------------------------------- pose

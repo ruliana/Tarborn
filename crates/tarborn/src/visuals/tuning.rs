@@ -1,14 +1,16 @@
 //! Every number of the look, read from `visuals.ron` and re-read while the game runs.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::SystemTime;
 
 use bevy::prelude::*;
 use serde::Deserialize;
+use tarborn_sim::EnemyKind;
 
 use super::baton::BatonLook;
 use super::dressing::shape::ShapeParams;
-use super::face::FaceLook;
+use super::face::{EyeSet, FaceLook};
 use super::organic::OrganicLook;
 use super::stains::StainLook;
 
@@ -147,6 +149,45 @@ pub struct EnemyLook {
     pub spit_radius_scale: f32,
     /// Health bars over hurt enemies at the start (the toggle menu flips it).
     pub health_bars: bool,
+    /// Points around a round body.
+    pub circle_points: usize,
+    /// Every kind's body when knocked over.
+    pub prone: BodyShape,
+    /// Each kind's own look, by name.
+    pub kinds: BTreeMap<EnemyKind, KindLook>,
+}
+
+impl EnemyLook {
+    /// The look of `kind`. Every kind has one (checked on loading).
+    pub fn kind(&self, kind: EnemyKind) -> &KindLook {
+        &self.kinds[&kind]
+    }
+}
+
+/// One kind of enemy's look.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct KindLook {
+    pub shape: BodyShape,
+    /// Its outline in the line look.
+    pub line_color: Rgb,
+    pub eyes: EyeSet,
+    /// Share of its radius its body rises as it winds up (a slam you can read).
+    pub rise: f32,
+    /// It holds a baton (shield and weapon).
+    pub baton: bool,
+    /// A ring shows its hitbox while the attack is out.
+    pub strike_ring: bool,
+    /// Searching gets a mark over its head (not on kinds that always search).
+    pub marks_searching: bool,
+}
+
+/// A body outline in body radii, written facing right: x toward the facing
+/// side, y up.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub enum BodyShape {
+    Circle,
+    /// Corners, counter-clockwise.
+    Polygon(Vec<Vec2>),
 }
 
 /// Portals: a swirl of particles flowing into a mouth. While a portal
@@ -205,7 +246,21 @@ pub struct PostLook {
 
 impl Default for VisualTuning {
     fn default() -> Self {
-        ron::from_str(BUILT_IN).expect("the built-in visuals.ron parses")
+        VisualTuning::parse(BUILT_IN).expect("the built-in visuals.ron parses")
+    }
+}
+
+impl VisualTuning {
+    /// Parses a `visuals.ron`, checking every enemy kind has a look.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let tuning: VisualTuning = ron::from_str(text).map_err(|e| e.to_string())?;
+        if let Some(kind) = EnemyKind::ALL
+            .iter()
+            .find(|k| !tuning.enemy.kinds.contains_key(k))
+        {
+            return Err(format!("enemy.kinds: {kind:?} has no look"));
+        }
+        Ok(tuning)
     }
 }
 
@@ -234,7 +289,7 @@ pub fn reload(
         Ok(text) => text,
         Err(err) => return warn!("visuals.ron: {err}"),
     };
-    match ron::from_str::<VisualTuning>(&text) {
+    match VisualTuning::parse(&text) {
         Ok(new) if new != *tuning => {
             if !first {
                 info!("visuals.ron reloaded");
@@ -251,5 +306,11 @@ mod tests {
     #[test]
     fn built_in_tuning_parses() {
         let _ = super::VisualTuning::default();
+    }
+
+    #[test]
+    fn a_kind_without_a_look_is_refused() {
+        let text = super::BUILT_IN.replace("Brute: (", "Unknown: (");
+        assert!(super::VisualTuning::parse(&text).is_err());
     }
 }

@@ -67,9 +67,11 @@ impl Plugin for VisualsPlugin {
         .init_resource::<Faces>()
         .init_resource::<OrganicChoice>()
         .init_resource::<HealthBars>()
+        .init_resource::<TarOutlineChoice>()
         .add_toggle("enemy_motion", "Enemy motion")
         .add_toggle("enemy_health", "Enemy health bars")
         .add_toggle("look", "Look")
+        .add_toggle("tar_outline", "Tar outline")
         .add_systems(Startup, (spawn_layers, organic::spawn_label))
         .add_systems(
             Update,
@@ -78,6 +80,7 @@ impl Plugin for VisualsPlugin {
                 cycle_look,
                 cycle_organic,
                 toggle_health_bars,
+                cycle_tar_outline,
                 organic::update_label,
                 apply_look,
                 dressing::systems(),
@@ -161,6 +164,37 @@ fn toggle_health_bars(
         "enemy_health",
         if bars.shown(&tuning) { "on" } else { "off" },
     );
+}
+
+/// Which of `tar.outline.widths` the blob's ink line uses. Starts at
+/// `tar.outline.start`; the toggle menu's "Tar outline" cycles it.
+#[derive(Resource, Default)]
+pub struct TarOutlineChoice {
+    picked: Option<usize>,
+}
+
+impl TarOutlineChoice {
+    pub fn index(&self, tuning: &VisualTuning) -> usize {
+        self.picked.unwrap_or(tuning.tar.outline.start)
+    }
+}
+
+fn cycle_tar_outline(
+    mut toggles: ResMut<Toggles>,
+    tuning: Res<VisualTuning>,
+    mut choice: ResMut<TarOutlineChoice>,
+) {
+    let count = tuning.tar.outline.widths.len().max(1);
+    if toggles.pressed("tar_outline") {
+        choice.picked = Some((choice.index(&tuning) + 1) % count);
+    }
+    let width = tuning.tar.outline.width(choice.index(&tuning));
+    let label = if width <= 0.0 {
+        "off".to_string()
+    } else {
+        format!("{width:.0} px")
+    };
+    toggles.show("tar_outline", &label);
 }
 
 /// The toggle menu's "Enemy motion" cycles the organic enemy motion
@@ -1066,6 +1100,13 @@ pub struct TarUniform {
     tint: Vec4,
     light: Vec4,
     strength: Vec4,
+    /// rgb = ink color, a = ink width in pixels.
+    outline: Vec4,
+    /// rgb = pale inner line color, a = its strength.
+    gap: Vec4,
+    /// x = pale inner line width in pixels, y = share of the ink outside
+    /// the silhouette.
+    gap_width: Vec4,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug, Default)]
@@ -1090,6 +1131,7 @@ fn update_tar(
     latch: Res<InputLatch>,
     tuning: Res<VisualTuning>,
     look: Res<Look>,
+    outline_choice: Res<TarOutlineChoice>,
     fixed: Res<Time<Fixed>>,
     time: Res<Time>,
     layer: Single<(&MeshMaterial2d<TarMaterial>, &mut Transform), With<TarLayer>>,
@@ -1125,6 +1167,18 @@ fn update_tar(
     u.highlight = linear(t.highlight);
     u.light = Vec4::new(t.light.0, t.light.1, t.light.2, t.spec_power);
     u.strength = Vec4::new(t.spec_strength, t.rim_strength, t.rim_power, t.tint_body);
+    let ink = t.outline.width(outline_choice.index(&tuning));
+    u.outline = linear(t.outline.color).truncate().extend(ink);
+    // The pale line only makes sense alongside the ink.
+    let gap = if ink > 0.0 {
+        t.outline.gap.max(0.0)
+    } else {
+        0.0
+    };
+    u.gap = linear(t.outline.gap_color)
+        .truncate()
+        .extend(t.outline.gap_strength.clamp(0.0, 1.0));
+    u.gap_width = Vec4::new(gap, t.outline.outside.clamp(0.0, 1.0), 0.0, 0.0);
     u.tint = match crate::tar_state_color(&game, &latch, time.elapsed_secs()) {
         Some(color) => {
             let l = color.to_linear();
@@ -1137,7 +1191,7 @@ fn update_tar(
     let (lo, hi) = outline.iter().fold((Vec2::MAX, Vec2::MIN), |(lo, hi), v| {
         (lo.min(*v), hi.max(*v))
     });
-    let pad = t.round + t.aa + 2.0;
+    let pad = t.round + ink * t.outline.outside.clamp(0.0, 1.0) + t.aa + 2.0;
     let (lo, hi) = (lo - pad, hi + pad);
     transform.translation = ((lo + hi) * 0.5).extend(TAR_Z);
     transform.scale = (hi - lo).extend(1.0);

@@ -63,6 +63,20 @@
         // past the maximum are.
         pickup_radius: 9.6,
         overheal_scale: 1.6,
+        // Cartoon ink line around the silhouette. The toggle menu (0) cycles
+        // `widths` (pixels, 0 = off), starting at index `start`. A pale line
+        // `gap` px wide just inside the ink keeps it readable on the dark body.
+        outline: (
+            widths: [0.0, 3.0, 5.0, 8.0],
+            start: 2,
+            color: (0.0, 0.0, 0.0),
+            gap: 1.5,
+            gap_color: (0.55, 0.52, 0.48),
+            gap_strength: 0.6,
+            // Share of the ink outside the silhouette; the rest eats into the
+            // body. 0 keeps the blob its true size, 1 makes it look bigger.
+            outside: 0.3,
+        ),
     ),
 
     enemy: (

@@ -774,6 +774,17 @@ impl Controller {
         if slows && (keeps_launch || keeps_speed || keeps_slide) {
             return;
         }
+        // Steering never pushes into a wall it is already touching: the
+        // surface takes that speed away each tick, and the push would squeeze
+        // the soft body up the face instead.
+        let into_wall = blob
+            .contacts
+            .iter()
+            .flatten()
+            .any(|n| n.y < p.splat_max_normal_y && n.x * change < 0.0);
+        if into_wall {
+            return;
+        }
         blob.add_velocity(Vec2::new(change, 0.0));
     }
 

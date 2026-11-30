@@ -81,7 +81,7 @@
         (
             from: 0,
             to: 1,
-            scores: Some((diversity: 1.5849626, complexity: 3.0, difficulty: 0.6632538, novelty: 0.64484125, length: 390.0)),
+            scores: Some((diversity: 2.321928, complexity: 5.0, difficulty: 0.6707539, novelty: 0.68838763, length: 380.0)),
             band: Some(1),
             shortcut: false,
             sticky: false,
@@ -89,8 +89,8 @@
         (
             from: 1,
             to: 0,
-            scores: Some((diversity: 1.8464394, complexity: 10.0, difficulty: 0.7049633, novelty: 0.76324224, length: 540.0)),
-            band: Some(1),
+            scores: Some((diversity: 2.1971598, complexity: 9.0, difficulty: 0.785839, novelty: 0.6755555, length: 451.0)),
+            band: Some(2),
             shortcut: false,
             sticky: false,
         ),

@@ -616,7 +616,7 @@ fn draw(
     for shot in sim.projectiles.iter().filter(|_| lines) {
         gizmos.circle_2d(
             shot.position * PIXELS_PER_METER,
-            sim.enemy_params.spitter.shot_radius * PIXELS_PER_METER,
+            shot.radius * PIXELS_PER_METER,
             Color::srgb(1.0, 0.45, 0.2),
         );
     }
@@ -735,6 +735,7 @@ fn draw_enemy(
     kinds: &tarborn_sim::EnemyParams,
 ) {
     let r = enemy.radius * PIXELS_PER_METER;
+    let windup = kinds.attack(enemy.kind).map_or(1.0, |a| a.windup);
     let facing = Vec2::X * enemy.facing;
     let lines = !look.filled();
     let base = ink.apply(kind_color(enemy.kind));
@@ -789,7 +790,7 @@ fn draw_enemy(
         (EnemyKind::Brute, _) => {
             // Raised up during the wind-up, so the slam is easy to read.
             let lift = if enemy.state == State::Attacking(AttackPhase::Windup) {
-                (enemy.state_time / kinds.brute.attack.windup).min(1.0) * r * 0.4
+                (enemy.state_time / windup).min(1.0) * r * 0.4
             } else {
                 0.0
             };
@@ -800,13 +801,15 @@ fn draw_enemy(
             );
         }
     }
-    // The reach of a brute's slam: drawn faintly as it winds up, solid as it lands.
-    if enemy.kind == EnemyKind::Brute {
-        let radius = kinds.brute.slam_radius * PIXELS_PER_METER;
+    // The reach of a ground slam: drawn faintly as it winds up, solid as it lands.
+    if let Some((slam, true)) = enemy.attack_hitbox(0, kinds)
+        && slam.ground_only
+    {
+        let radius = slam.radius * PIXELS_PER_METER;
         let ground = at - Vec2::Y * r;
         match enemy.state {
             State::Attacking(AttackPhase::Windup) => {
-                let k = (enemy.state_time / kinds.brute.attack.windup).min(1.0);
+                let k = (enemy.state_time / windup).min(1.0);
                 gizmos.line_2d(
                     ground - Vec2::X * radius * k,
                     ground + Vec2::X * radius * k,
@@ -825,7 +828,7 @@ fn draw_enemy(
         && let Some(target) = enemy.target
     {
         let to = target * PIXELS_PER_METER;
-        let k = (enemy.state_time / kinds.spitter.attack.windup).min(1.0);
+        let k = (enemy.state_time / windup).min(1.0);
         gizmos.line_2d(
             at,
             at.lerp(to, k),
@@ -848,11 +851,12 @@ fn draw_enemy(
             };
             gizmos.line_2d(at + grip, at + grip + dir * baton.length * r, ink.apply(c));
         }
-        if enemy.striking() {
-            let center = at + facing * kinds.guard.swing_offset * PIXELS_PER_METER;
+        if enemy.striking()
+            && let Some((swing, _)) = enemy.attack_hitbox(0, kinds)
+        {
             gizmos.circle_2d(
-                center,
-                kinds.guard.swing_radius * PIXELS_PER_METER,
+                swing.at * PIXELS_PER_METER,
+                swing.radius * PIXELS_PER_METER,
                 ink.apply(Color::srgb(1.0, 0.3, 0.2)),
             );
         }

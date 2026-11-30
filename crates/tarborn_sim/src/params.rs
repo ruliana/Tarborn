@@ -15,7 +15,7 @@ use crate::blob::BlobParams;
 use crate::combat::CombatParams;
 use crate::contact::ContactParams;
 use crate::controller::FeelParams;
-use crate::enemy::{EnemyKind, EnemyParams};
+use crate::enemy::EnemyParams;
 use crate::portal::PortalParams;
 
 const BUILT_IN_SIM: &str = include_str!("../../tarborn/assets/sim.ron");
@@ -78,14 +78,7 @@ impl SimParams {
         if self.blob.point_count < 3 {
             return Err("blob.point_count must be at least 3".into());
         }
-        for kind in EnemyKind::ALL {
-            let body = self.enemies.body(kind);
-            if body.radius <= 0.0 || body.health <= 0.0 {
-                return Err(format!(
-                    "enemies: {kind:?} needs a positive radius and health"
-                ));
-            }
-        }
+        self.enemies.validate()?;
         Ok(())
     }
 }

@@ -308,8 +308,8 @@ fn shrinking_as_the_quake_lands_dodges_it() {
         && sim.enemies[0].state_time
             > tarborn_sim::SimParams::built_in()
                 .enemies
-                .brute
-                .attack
+                .attack(tarborn_sim::EnemyKind::Brute)
+                .unwrap()
                 .windup
                 - 0.05)
     {

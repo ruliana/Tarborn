@@ -37,7 +37,7 @@ pub enum Aim {
 }
 
 /// How a hit shoves each victim.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Push {
     /// Along the hit's direction at `along`, plus `up`.
     Along { along: f32, up: f32 },

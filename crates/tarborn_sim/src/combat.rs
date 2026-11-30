@@ -7,7 +7,7 @@
 use glam::Vec2;
 
 use crate::controller::{Event, HitKind, Intent};
-use crate::enemy::{EnemyKind, HitOutcome, Senses, State, line_of_sight};
+use crate::enemy::{EnemyKind, HitOutcome, Out, Senses, State, line_of_sight};
 use crate::hitbox::{Aim, Attacker, Hitbox, Push, strike};
 use crate::{DT, Sim, TarModes};
 
@@ -47,12 +47,6 @@ pub struct CombatParams {
     pub thrown_damage_per_speed: f32,
     /// A thrown body hitting a wall faster than this hurts itself.
     pub splat_speed: f32,
-    pub spit_damage: f32,
-    pub swing_damage: f32,
-    /// A skitter's pounce, to anything it lands on other than the player.
-    pub pounce_damage: f32,
-    /// A brute's slam, to other enemies.
-    pub quake_damage: f32,
 
     // The player's hits.
     /// A hit whose direction points down more than this lands from above
@@ -182,7 +176,7 @@ fn player_hits(sim: &mut Sim, i: usize, modes: TarModes, events: &mut Vec<Event>
 
     let kind = if sim.controller.is_slamming() && from_above {
         HitKind::Slam
-    } else if sim.controller.is_lunging() && enemy.can_evade() {
+    } else if sim.controller.is_lunging() && enemy.can_evade(&sim.enemy_params) {
         // A skitter sees lunges coming and hops aside; the lunge carries on.
         let at = enemy.position;
         sim.enemies[i].evade(center, &sim.enemy_params);
@@ -202,7 +196,7 @@ fn player_hits(sim: &mut Sim, i: usize, modes: TarModes, events: &mut Vec<Event>
         }
     } else if touch_grab && enemy.grabbable(direction, &sim.enemy_params) {
         // Touching an enemy in the air with Grip held grabs it.
-        if enemy.can_evade() {
+        if enemy.can_evade(&sim.enemy_params) {
             let at = enemy.position;
             sim.enemies[i].evade(center, &sim.enemy_params);
             events.push(Event::Evaded { enemy: i, at });
@@ -369,6 +363,7 @@ fn perceive_and_think(sim: &mut Sim) {
         if !enemy.alive() {
             continue;
         }
+        let archetype = sim.enemy_params.kind(enemy.kind);
         let closest = |wanted: &dyn Fn(EnemyKind, Vec2) -> bool| {
             bodies
                 .iter()
@@ -381,12 +376,13 @@ fn perceive_and_think(sim: &mut Sim) {
                 })
         };
         let prey = closest(&|kind, at| {
-            enemy.kind.hunts(kind)
+            archetype.hunts.contains(&kind)
                 && in_view(view, at, enemy.position)
                 && line_of_sight(&sim.level, enemy.position, at, sight_step)
         });
         let threat = closest(&|kind, at| {
-            enemy.kind.fears(kind) && at.distance(enemy.position) < sim.enemy_params.fear_distance
+            archetype.fears.contains(&kind)
+                && at.distance(enemy.position) < sim.enemy_params.fear_distance
         });
         let player_airborne = sim.blob.touching_count() == 0;
         let sees_player = !sim.dead
@@ -403,76 +399,6 @@ fn perceive_and_think(sim: &mut Sim) {
     }
 }
 
-/// The hitbox enemy `i`'s attack puts out while it strikes, if it has one
-/// (a spitter's attack is its shot), and whether it fires only on the first
-/// tick of the strike (a quake is one pulse).
-fn attack_hitbox(sim: &Sim, i: usize) -> Option<(Hitbox, bool)> {
-    let e = &sim.enemies[i];
-    let (p, c) = (&sim.enemy_params, &sim.combat);
-    let base = |at, radius, damage| Hitbox {
-        owner: Attacker::Enemy(i),
-        at,
-        radius,
-        reach: 0.0,
-        ground_only: false,
-        hits_player: !e.struck,
-        kind: HitKind::Impact,
-        damage,
-        aim: Aim::Radial {
-            fallback: Vec2::X * e.facing,
-        },
-        push: Push::Along {
-            along: 0.0,
-            up: 0.0,
-        },
-    };
-    match e.kind {
-        // A swing ahead of it.
-        EnemyKind::Guard => {
-            let g = &p.guard;
-            let at = e.position + Vec2::X * e.facing * g.swing_offset;
-            let swing = Hitbox {
-                aim: Aim::Ahead(e.facing),
-                push: Push::Along {
-                    along: g.swing_knockback.x,
-                    up: g.swing_knockback.y,
-                },
-                ..base(at, g.swing_radius, c.swing_damage)
-            };
-            Some((swing, false))
-        }
-        // A pounce bites whatever it lands on.
-        EnemyKind::Skitter => {
-            let k = p.skitter.bite_knockback;
-            let bite = Hitbox {
-                reach: p.skitter.bite_reach,
-                push: Push::Along {
-                    along: k.x,
-                    up: k.y,
-                },
-                ..base(e.position, e.radius, c.pounce_damage)
-            };
-            Some((bite, false))
-        }
-        // A quake hits everything on the ground around it: be in the air.
-        EnemyKind::Brute => {
-            let b = &p.brute;
-            let quake = Hitbox {
-                ground_only: true,
-                kind: HitKind::Shockwave,
-                aim: Aim::Radial { fallback: Vec2::Y },
-                push: Push::Outward {
-                    side: b.quake_knockback.x,
-                    up: b.quake_knockback.y,
-                },
-                ..base(e.position, b.slam_radius, c.quake_damage)
-            };
-            Some((quake, true))
-        }
-        EnemyKind::Dummy | EnemyKind::Grub | EnemyKind::Spitter => None,
-    }
-}
-
 /// Attacks that are out this tick. Each hits anything in it, friend or not,
 /// and the player at most once.
 fn enemy_attacks(sim: &mut Sim, events: &mut Vec<Event>) {
@@ -481,7 +407,7 @@ fn enemy_attacks(sim: &mut Sim, events: &mut Vec<Event>) {
         if !enemy.alive() || !enemy.striking() {
             continue;
         }
-        let Some((hitbox, pulse)) = attack_hitbox(sim, i) else {
+        let Some((hitbox, pulse)) = enemy.attack_hitbox(i, &sim.enemy_params) else {
             continue;
         };
         if pulse {
@@ -498,24 +424,24 @@ fn enemy_attacks(sim: &mut Sim, events: &mut Vec<Event>) {
     }
 }
 
-/// A brute that touches a grub eats it.
+/// An enemy that eats something eats what it touches of that.
 fn eating(sim: &mut Sim, events: &mut Vec<Event>) {
     for i in 0..sim.enemies.len() {
-        let brute = &sim.enemies[i];
+        let eater = &sim.enemies[i];
         let busy = matches!(
-            brute.state,
+            eater.state,
             State::Attacking(_) | State::Dizzy | State::Prone
         );
-        if brute.kind != EnemyKind::Brute || !brute.alive() || brute.held || busy {
+        let Some(diet) = &sim.enemy_params.kind(eater.kind).eats else {
+            continue;
+        };
+        if !eater.alive() || eater.held || busy {
             continue;
         }
-        let (at, reach) = (
-            brute.position,
-            brute.radius + sim.enemy_params.brute.eat_reach,
-        );
+        let (at, reach) = (eater.position, eater.radius + diet.reach);
         let meal = (0..sim.enemies.len()).find(|&j| {
             let e = &sim.enemies[j];
-            e.kind == EnemyKind::Grub
+            diet.prey.contains(&e.kind)
                 && e.alive()
                 && !e.held
                 && e.position.distance(at) < reach + e.radius
@@ -661,32 +587,43 @@ pub struct Projectile {
     pub dodged: bool,
     /// The enemy that fired it, which it can't hit.
     pub owner: usize,
+    pub radius: f32,
+    /// Damage to an enemy it hits, and the knockback (along the shot, up).
+    pub damage: f32,
+    pub knockback: Vec2,
 }
 
 fn spawn_projectiles(sim: &mut Sim) {
-    let spit = &sim.enemy_params.spitter;
     for (owner, enemy) in sim.enemies.iter_mut().enumerate() {
-        if let Some(direction) = enemy.fire.take() {
-            sim.projectiles.push(Projectile {
-                position: enemy.position
-                    + direction * (enemy.radius + spit.shot_radius + spit.shot_gap),
-                velocity: direction * spit.shot_speed,
-                life: spit.shot_life,
-                dodged: false,
-                owner,
-            });
-        }
+        let Some(direction) = enemy.fire.take() else {
+            continue;
+        };
+        let Some(attack) = &sim.enemy_params.kind(enemy.kind).attack else {
+            continue;
+        };
+        let Out::Shot(shot) = &attack.out else {
+            continue;
+        };
+        sim.projectiles.push(Projectile {
+            position: enemy.position + direction * (enemy.radius + shot.radius + shot.gap),
+            velocity: direction * shot.speed,
+            life: shot.life,
+            dodged: false,
+            owner,
+            radius: shot.radius,
+            damage: attack.damage,
+            knockback: shot.knockback,
+        });
     }
 }
 
 fn move_projectiles(sim: &mut Sim, events: &mut Vec<Event>) {
-    let shot_radius = sim.enemy_params.spitter.shot_radius;
     let mut i = 0;
     while i < sim.projectiles.len() {
         let shot = &mut sim.projectiles[i];
         shot.position += shot.velocity * DT;
         shot.life -= DT;
-        let at = shot.position;
+        let (at, shot_radius) = (shot.position, shot.radius);
         let blocked = shot.life <= 0.0
             || sim
                 .level
@@ -700,7 +637,7 @@ fn move_projectiles(sim: &mut Sim, events: &mut Vec<Event>) {
         // Spit hits other enemies too, including one the player is holding,
         // and passes through a blob that dodges it.
         let shot = &sim.projectiles[i];
-        let k = sim.enemy_params.spitter.shot_knockback;
+        let k = shot.knockback;
         let hitbox = Hitbox {
             owner: Attacker::Enemy(shot.owner),
             at,
@@ -709,7 +646,7 @@ fn move_projectiles(sim: &mut Sim, events: &mut Vec<Event>) {
             ground_only: false,
             hits_player: !shot.dodged,
             kind: HitKind::Impact,
-            damage: sim.combat.spit_damage,
+            damage: shot.damage,
             aim: Aim::Along(shot.velocity.normalize_or(Vec2::X)),
             push: Push::Along {
                 along: k.x,

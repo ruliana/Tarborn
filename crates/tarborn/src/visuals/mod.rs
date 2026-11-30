@@ -772,9 +772,9 @@ fn build_actors(
     }
 
     let danger = srgb(t.danger);
-    let shot_r = sim.enemy_params.spitter.shot_radius * PIXELS_PER_METER * t.spit_radius_scale;
     for shot in &sim.projectiles {
         let at = shot.position * PIXELS_PER_METER;
+        let shot_r = shot.radius * PIXELS_PER_METER * t.spit_radius_scale;
         ink::circle(&mut fill, &lines, at, shot_r, 14, danger);
     }
 
@@ -1044,7 +1044,7 @@ fn blob_eyes(
 /// How far a brute's body rises as it winds up its slam, px.
 fn body_lift(enemy: &Enemy, r: f32, kinds: &tarborn_sim::EnemyParams) -> f32 {
     if enemy.kind == EnemyKind::Brute && enemy.state == State::Attacking(AttackPhase::Windup) {
-        (enemy.state_time / kinds.brute.attack.windup).min(1.0) * r * 0.4
+        (enemy.state_time / kinds.attack(enemy.kind).map_or(1.0, |a| a.windup)).min(1.0) * r * 0.4
     } else {
         0.0
     }

@@ -683,6 +683,25 @@ fn draw_exit(
     }
 }
 
+/// Points along a clock face: the arc that covers `share` of the circle,
+/// starting at the top and running clockwise. A wedge (`ring` false) comes
+/// back to the centre at both ends.
+fn clock_points(centre: Vec2, radius: f32, share: f32, segments: usize, ring: bool) -> Vec<Vec2> {
+    let steps = ((segments as f32 * share).ceil() as usize).max(1);
+    let mut points: Vec<Vec2> = (0..=steps)
+        .map(|k| {
+            let turn = share * k as f32 / steps as f32;
+            let angle = std::f32::consts::FRAC_PI_2 - turn * std::f32::consts::TAU;
+            centre + Vec2::from_angle(angle) * radius
+        })
+        .collect();
+    if !ring {
+        points.insert(0, centre);
+        points.push(centre);
+    }
+    points
+}
+
 /// Enemies are plain shapes whose colour and marks show their state, so the
 /// player can read how vulnerable each one is at a glance. In the filled
 /// looks the body, eyes and state marks are meshes (see `visuals`), so only
@@ -819,6 +838,25 @@ fn draw_enemy(
             }
         }
         _ => {}
+    }
+
+    // How long a passed-out body has left: a ring with a wedge that empties.
+    if let Some(share) = enemy.out_share(kinds) {
+        let clock = &looks.out_clock;
+        let centre = at + Vec2::Y * (r + clock.lift + clock.radius);
+        let wedge = if share <= clock.waking_share {
+            clock.waking
+        } else {
+            clock.left
+        };
+        gizmos.linestrip_2d(
+            clock_points(centre, clock.radius, 1.0, clock.segments, true),
+            ink.apply(visuals::tuning::srgb(clock.ring)),
+        );
+        gizmos.linestrip_2d(
+            clock_points(centre, clock.radius, share, clock.segments, false),
+            ink.apply(visuals::tuning::srgb(wedge)),
+        );
     }
 
     if health_bar && enemy.health < enemy.max_health && !dark {

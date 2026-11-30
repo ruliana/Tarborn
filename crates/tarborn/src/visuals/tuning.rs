@@ -149,6 +149,11 @@ pub struct EnemyLook {
     pub circle_points: usize,
     /// Every kind's body when knocked over.
     pub prone: BodyShape,
+    /// Every kind's body passed out: a slumped mound whose top is where the
+    /// blob stands on it (written in the radii of the collision circle).
+    pub out: BodyShape,
+    /// The clock over a passed-out body that shows when it wakes.
+    pub out_clock: OutClock,
     /// Each kind's own look, by name.
     pub kinds: BTreeMap<EnemyKind, KindLook>,
 }
@@ -175,6 +180,24 @@ pub struct KindLook {
     pub strike_ring: bool,
     /// Searching gets a mark over its head (not on kinds that always search).
     pub marks_searching: bool,
+}
+
+/// The clock over a body that is out: a ring whose wedge empties as the
+/// time runs out.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct OutClock {
+    /// Ring radius and the gap above the body's top, in pixels.
+    pub radius: f32,
+    pub lift: f32,
+    /// Segments around the ring.
+    pub segments: usize,
+    pub ring: Rgb,
+    /// The wedge of time left.
+    pub left: Rgb,
+    /// The wedge once it is nearly up.
+    pub waking: Rgb,
+    /// Below this share of the time left the wedge turns `waking`.
+    pub waking_share: f32,
 }
 
 /// A body outline in body radii, written facing right: x toward the facing

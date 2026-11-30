@@ -115,7 +115,7 @@ pub(crate) fn strike(sim: &mut Sim, hitbox: &Hitbox, events: &mut Vec<Event>) ->
         let held_by_owner = e.held && hitbox.owner == Attacker::Player;
         if Some(j) == owner
             || held_by_owner
-            || !e.alive()
+            || !e.awake()
             || e.hit_cooldown > 0.0
             || (hitbox.ground_only && !e.on_ground)
             || !hitbox.touches(e.position, e.radius)

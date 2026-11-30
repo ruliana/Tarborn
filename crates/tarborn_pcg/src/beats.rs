@@ -206,7 +206,7 @@ impl BeatDetector {
                     let target = sim
                         .enemies
                         .iter()
-                        .filter(|e| e.alive() && !e.held && e.position.distance(at) <= reach)
+                        .filter(|e| e.awake() && !e.held && e.position.distance(at) <= reach)
                         .min_by(|a, b| {
                             let score = |e: &tarborn_sim::Enemy| {
                                 let to = e.position - at;
@@ -249,7 +249,7 @@ impl BeatDetector {
                     self.touch(enemy, tick);
                     self.fight_hit(tick, at, kind_of(enemy), false);
                 }
-                Event::Killed { enemy, .. } => {
+                Event::PassedOut { enemy, .. } => {
                     let window = ticks(p.fight_window);
                     if self
                         .touched

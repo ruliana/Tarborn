@@ -166,6 +166,10 @@
         surprise_time: 0.6,
         dizzy_time: 1.5,
         prone_time: 1.2,
+        // Health running out makes an enemy pass out for this long, then it
+        // wakes with this share of its health. Only hazards kill.
+        pass_out_time: 5.0,
+        wake_health: 1.0,
         search_time: 4.0,
         search_arrive: 0.5,
         search_look_rate: 1.25,

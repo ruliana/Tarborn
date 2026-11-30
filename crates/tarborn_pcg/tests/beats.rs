@@ -166,7 +166,7 @@ fn kills_by_other_enemies_are_not_the_players_fight() {
     assert!(
         run.events
             .iter()
-            .any(|(_, e)| matches!(e, tarborn_sim::Event::Killed { .. })),
+            .any(|(_, e)| matches!(e, tarborn_sim::Event::PassedOut { .. })),
         "nothing died, so this test checks nothing"
     );
     assert!(!has(&run, BeatKind::Fight), "{:?}", kinds(&run));

@@ -10,14 +10,15 @@ use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
 use serde::Deserialize;
-use tarborn_pcg::check::{CheckParams, Checker, RouteCheck, RouteResult};
+use tarborn_pcg::check::{CheckParams, Checker, Prepared, RouteCheck, RouteResult};
 use tarborn_pcg::editor::{Editor, EditorParams, Hang};
 use tarborn_pcg::metrics::{MetricParams, Metrics};
+use tarborn_pcg::tape::Tape;
 use tarborn_pcg::{
     BeatParams, Chunk, ChunkParams, Pacifist, Planner, PlannerParams, RealiseParams, Shape,
     SocketKind, Verifier, VerifyParams, assets_dir,
 };
-use tarborn_sim::EnemyKind;
+use tarborn_sim::{EnemyKind, Intent};
 
 use crate::flow::{Screen, Signal};
 use crate::screens::{RunFlow, Signals};
@@ -90,6 +91,8 @@ struct Texts {
     no_combat_ok: String,
     sticky: String,
     run_check: String,
+    watching: String,
+    watch_first: String,
 }
 
 /// Everything in `assets/editor.ron`.
@@ -118,6 +121,7 @@ struct EditorUi {
     check_lines: usize,
     panel_size: f32,
     band_names: Vec<String>,
+    watch_hold: f32,
     texts: Texts,
 }
 
@@ -193,7 +197,7 @@ pub struct EditSession {
     ceiling: bool,
     socket_kind: SocketKind,
     /// The revision and playtest state the world was last built for.
-    built: Option<(u64, bool)>,
+    built: Option<(u64, bool, u64)>,
     /// Problems with the chunk's data, refreshed on every change.
     problems: Vec<String>,
     status: String,
@@ -214,11 +218,54 @@ pub struct EditSession {
     seen: u64,
     changed_at: f32,
     check_now: bool,
+    /// The route Tar is being watched on, while the bot plays it.
+    watch: Option<Watch>,
+    watch_serial: u64,
+    watch_next: usize,
+}
+
+/// A route being replayed by the bot.
+#[derive(Clone)]
+struct Watch {
+    from: usize,
+    to: usize,
+    tape: Tape,
+    /// Ticks the bot took to get through.
+    ticks: u64,
+    serial: u64,
+}
+
+/// The bot at the controls: while this holds a tape, the game's tick plays
+/// it instead of reading the keys.
+#[derive(Resource, Default)]
+pub struct BotDrive(pub Option<Drive>);
+
+pub struct Drive {
+    tape: Tape,
+    tick: u64,
+    until: u64,
+}
+
+impl Drive {
+    /// The next tick's input, or `None` once the tape and its hold are done.
+    pub fn intent(&mut self) -> Option<Intent> {
+        if self.tick >= self.until {
+            return None;
+        }
+        let intent = self.tape.intent(self.tick);
+        self.tick += 1;
+        Some(intent)
+    }
+
+    pub fn finished(&self) -> bool {
+        self.tick >= self.until
+    }
 }
 
 /// A check in progress: one task per route, and what has come back.
 struct Checking {
     revision: u64,
+    prepared: Arc<Prepared>,
     pending: Vec<(usize, usize, Task<RouteCheck>)>,
     done: Vec<RouteCheck>,
     total: usize,
@@ -257,6 +304,9 @@ impl EditSession {
             seen: 0,
             changed_at: 0.0,
             check_now: false,
+            watch: None,
+            watch_serial: 0,
+            watch_next: 0,
         };
         session.refresh();
         session
@@ -363,10 +413,43 @@ impl EditSession {
             .collect();
         self.check = Some(Checking {
             revision: self.editor.revision,
+            prepared,
             pending,
             total: pairs.len(),
             done: Vec::new(),
         });
+    }
+
+    /// Picks the next route the bots passed and sets Tar to play it. False
+    /// when there is nothing checked to watch yet.
+    fn start_watch(&mut self) -> bool {
+        let passed: Vec<(usize, usize, Tape, u64)> = self
+            .check_complete()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| match &r.result {
+                RouteResult::Passed(p) => {
+                    Some((r.from, r.to, p.tape.clone(), p.scores.length as u64))
+                }
+                _ => None,
+            })
+            .collect();
+        if passed.is_empty() {
+            self.status = self.ui.texts.watch_first.clone();
+            return false;
+        }
+        let (from, to, tape, ticks) = passed[self.watch_next % passed.len()].clone();
+        self.watch_next += 1;
+        self.watch_serial += 1;
+        self.status.clear();
+        self.watch = Some(Watch {
+            from,
+            to,
+            tape,
+            ticks,
+            serial: self.watch_serial,
+        });
+        true
     }
 
     fn auto_check(&self) -> bool {
@@ -458,6 +541,7 @@ pub struct EditorPlugin;
 impl Plugin for EditorPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(EditSession::new())
+            .init_resource::<BotDrive>()
             .add_systems(Startup, spawn_ui)
             .add_systems(
                 Update,
@@ -564,6 +648,9 @@ fn editor_input(
         }
         if keys.just_pressed(KeyCode::KeyV) {
             s.check_now = true;
+        }
+        if keys.just_pressed(KeyCode::KeyB) && s.start_watch() {
+            signals.0.push(Signal::Playtest(true));
         }
         if keys.just_pressed(KeyCode::KeyC) {
             s.ceiling = !s.ceiling;
@@ -742,6 +829,8 @@ fn editor_sync(
     window: Single<&Window>,
     mut session: ResMut<EditSession>,
     mut game: ResMut<Game>,
+    mut drive: ResMut<BotDrive>,
+    mut signals: ResMut<Signals>,
 ) {
     if !editing(&flow) {
         return;
@@ -752,17 +841,45 @@ fn editor_sync(
         s.frame(Vec2::new(window.width(), window.height()));
     }
     let playtest = flow.0.playtest;
-    if playtest && game.room == Room::Edit && game.sim.dead && game.dead_for > s.ui.playtest_restart
-    {
-        s.built = None;
+    if !playtest {
+        s.watch = None;
+        drive.0 = None;
     }
-    let now = (s.editor.revision, playtest);
+    let watching = s.watch.is_some();
+    if playtest && game.room == Room::Edit {
+        if watching {
+            // The bot's run is over, or it fell: back to editing.
+            let over = drive.0.as_ref().is_some_and(Drive::finished)
+                || (game.sim.dead && game.dead_for > s.ui.playtest_restart);
+            if over {
+                signals.0.push(Signal::Playtest(false));
+            }
+        } else if game.sim.dead && game.dead_for > s.ui.playtest_restart {
+            s.built = None;
+        }
+    }
+    let serial = s.watch.as_ref().map_or(0, |w| w.serial);
+    let now = (s.editor.revision, playtest, serial);
     if s.built == Some(now) {
         return;
     }
     s.built = Some(now);
     s.refresh();
-    let sim = if playtest {
+    // Watching Tar: the chunk with its stubs, from where the route starts,
+    // exactly as the bots played it.
+    let watched = s
+        .watch
+        .clone()
+        .zip(s.check.as_ref().map(|c| c.prepared.clone()));
+    let sim = if let (true, Some((w, prepared))) = (playtest, watched) {
+        drive.0 = Some(Drive {
+            tape: w.tape,
+            tick: 0,
+            until: w.ticks + (s.ui.watch_hold * tarborn_sim::TICKS_PER_SECOND) as u64,
+        });
+        s.checker.start(&prepared, w.from)
+    } else if playtest {
+        drive.0 = None;
         s.editor.chunk.sealed(flow.0.params.seal_thickness).sim()
     } else {
         s.editor.chunk.sim()
@@ -1268,7 +1385,12 @@ fn update_ui(
                 (format!("{name}{dirty}   {check}{say}"), col)
             }
             Label::Hint => (
-                if playtest {
+                if let Some(w) = &s.watch {
+                    let names = socket_names(&s.editor.chunk);
+                    let name = |i: usize| names.get(i).cloned().unwrap_or_default();
+                    t.watching
+                        .replace("{route}", &format!("{} > {}", name(w.from), name(w.to)))
+                } else if playtest {
                     t.playing.clone()
                 } else {
                     t.hint.clone()
@@ -1397,6 +1519,23 @@ mod tests {
         assert_eq!(socket_names(&chunk), ["Left", "Right"]);
         chunk.sockets.push(chunk.sockets[1]);
         assert_eq!(socket_names(&chunk), ["Left", "Right 1", "Right 2"]);
+    }
+
+    #[test]
+    fn the_bot_drive_plays_its_tape_then_stops() {
+        use tarborn_pcg::tape::Buttons;
+        let tape = Tape::new()
+            .at(0, Buttons::dir(Vec2::X))
+            .at(2, Buttons::NONE);
+        let mut drive = Drive {
+            tape,
+            tick: 0,
+            until: 4,
+        };
+        let rolls: Vec<f32> = std::iter::from_fn(|| drive.intent().map(|i| i.roll)).collect();
+        assert_eq!(rolls, [1.0, 1.0, 0.0, 0.0]);
+        assert!(drive.finished());
+        assert!(drive.intent().is_none());
     }
 
     #[test]

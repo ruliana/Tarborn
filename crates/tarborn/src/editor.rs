@@ -1029,7 +1029,7 @@ fn update_ui(
                     .unwrap_or_default()
             }
             Tool::Arc => format!(
-                ": {}°{}",
+                ": {} deg{}",
                 s.ui.arc_sweeps.get(s.sweep).copied().unwrap_or(0.0),
                 match s.ui.arc_thicknesses.get(s.thickness) {
                     Some(t) if *t > 0.0 => format!(", {t} m"),

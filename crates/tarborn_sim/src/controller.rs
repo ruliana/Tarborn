@@ -163,6 +163,13 @@ pub struct FeelParams {
     pub splat_max_normal_y: f32,
     /// For this long after splatting, the soft body can't spring back off.
     pub splat_settle_time: f32,
+    /// CLINGING AROUND CORNERS. However many surfaces the blob crawls over
+    /// while it clings, the way they face may turn at most this much in
+    /// total (radians, one direction) from the surface it started on. Past
+    /// it the grip lets go, so a wall to a ceiling (90 degrees) is fine but a
+    /// 270 degree wrap round an outer corner is not. Letting go of Grip,
+    /// or leaving the surface for `surface_memory`, starts a fresh cling.
+    pub max_cling_turn: f32,
     /// Stick or roll input weaker than this doesn't count (no facing change,
     /// no climbing direction).
     pub stick_deadzone: f32,
@@ -190,6 +197,17 @@ impl Default for FeelParams {
     fn default() -> Self {
         Self::built_in().clone()
     }
+}
+
+/// One stretch of clinging to surfaces: how far their facing has turned.
+#[derive(Clone, Copy, Debug)]
+struct Cling {
+    /// Facing of the surface gripped last tick.
+    facing: Vec2,
+    /// Signed angle (radians) the facing has turned since the cling began.
+    turned: f32,
+    /// The turn went past `max_cling_turn`: grip stays off until it ends.
+    spent: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -228,6 +246,10 @@ pub struct Controller {
     settle_left: f32,
     /// Seconds since the blob last gripped a wall or ceiling.
     off_surface_for: f32,
+    /// The cling in progress (see `limit_cling`).
+    cling: Option<Cling>,
+    /// How long the blob has been off every surface or without Grip.
+    unclung_for: f32,
     /// The last bounce: the surface's normal, where the blob was, and seconds since.
     last_bounce: Option<(Vec2, Vec2, f32)>,
     /// The pinball chain: bounces so far, the first rebound's speed, how much
@@ -390,6 +412,8 @@ impl Controller {
             splatted: false,
             settle_left: 0.0,
             off_surface_for: 0.0,
+            cling: None,
+            unclung_for: 0.0,
         }
     }
 
@@ -574,6 +598,11 @@ impl Controller {
         }
 
         let impact = blob.velocity();
+        // A spent cling is Grip without the stickiness: the tar is shrunk but
+        // slides like any other.
+        let grip = intent.modes.sticky;
+        let mut intent = intent;
+        intent.modes.sticky &= !self.cling_spent();
         let roll = self.surface_roll(blob, intent, dt);
         self.steer(blob, intent, dt);
         self.pinball.idle += dt;
@@ -599,6 +628,7 @@ impl Controller {
             events.push(Event::Bounced { normal });
         }
         self.splat(blob, intent.modes, dt);
+        self.limit_cling(blob, grip, dt);
 
         if self.is_lunging() {
             self.lunge_left -= dt;
@@ -678,6 +708,46 @@ impl Controller {
         } else if self.settle_left > 0.0 && v.dot(normal) > 0.0 {
             blob.set_velocity(v - normal * v.dot(normal));
         }
+    }
+
+    /// Tar can only cling round so much turning: the facing of the surfaces
+    /// it grips, added up from where the cling began, may not pass
+    /// `max_cling_turn`. Net turning counts (round a pillar adds up, back and
+    /// forth cancels). Once spent, the tar stops being sticky until the
+    /// cling ends: Grip released, or off every surface for `surface_memory`.
+    fn limit_cling(&mut self, blob: &Blob, grip: bool, dt: f32) {
+        if grip && blob.touching_count() > 0 {
+            self.unclung_for = 0.0;
+        } else {
+            self.unclung_for += dt;
+            if self.unclung_for > self.params.surface_memory {
+                self.cling = None;
+            }
+        }
+        if !grip {
+            self.cling = None;
+            return;
+        }
+        if self.cling_spent() {
+            return;
+        }
+        let Some(facing) = blob.grip_normal() else {
+            return;
+        };
+        let cling = self.cling.get_or_insert(Cling {
+            facing,
+            turned: 0.0,
+            spent: false,
+        });
+        cling.turned += cling.facing.angle_to(facing);
+        cling.facing = facing;
+        if cling.turned.abs() > self.params.max_cling_turn {
+            cling.spent = true;
+        }
+    }
+
+    fn cling_spent(&self) -> bool {
+        self.cling.is_some_and(|cling| cling.spent)
     }
 
     /// Adds a bounce to the pinball chain and returns the share the chain

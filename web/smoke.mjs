@@ -6,8 +6,8 @@
 //
 //   node web/smoke.mjs <dir with the built game>
 //
-// Needs Playwright with Chromium (npm i playwright && npx playwright install
-// chromium). Budgets are seconds, overridable from the environment:
+// Needs the Playwright library and a Chromium: either Playwright's own (npx
+// playwright install chromium) or any Chrome given as SMOKE_CHROME. Budgets are seconds, overridable from the environment:
 // SMOKE_READY (page up), SMOKE_PLAY (Start pressed -> stage playing).
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -43,6 +43,8 @@ await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
 const url = `http://127.0.0.1:${server.address().port}/`;
 
 const browser = await chromium.launch({
+  // A Chrome already on the machine (CI runners have one), else Playwright's.
+  executablePath: process.env.SMOKE_CHROME || undefined,
   args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
 });
 const page = await browser.newPage();

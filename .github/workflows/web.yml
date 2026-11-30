@@ -48,12 +48,12 @@ jobs:
       - run: web/build.sh dist
       # The site only gets a build that plays: CI's web job runs the same
       # test on PRs, this guards what is actually published.
-      - name: Install the headless browser
-        run: |
-          npm install --no-save --prefix web playwright@1.57.0
-          npx --prefix web playwright install --with-deps chromium
+      # The runner's own Chrome: Playwright's browser downloads lag behind
+      # new runner images, so only its library is installed.
+      - name: Install the headless browser driver
+        run: npm install --no-save --prefix web playwright@1.57.0
       - name: Play the web build
-        run: node web/smoke.mjs dist
+        run: SMOKE_CHROME="$(command -v google-chrome || command -v chromium)" node web/smoke.mjs dist
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

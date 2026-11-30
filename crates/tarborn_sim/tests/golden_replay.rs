@@ -101,13 +101,21 @@ struct Trace {
     counts: BTreeMap<String, usize>,
 }
 
+/// The event's variant, and for a hit who dealt it ("Hit by Player").
 fn event_name(event: &Event) -> String {
     let debug = format!("{event:?}");
-    debug
+    let name = debug
         .split(|c: char| !c.is_alphanumeric())
         .next()
-        .unwrap_or_default()
-        .to_string()
+        .unwrap_or_default();
+    match event {
+        Event::Hit { by, .. } => {
+            let by = format!("{by:?}");
+            let who = by.split('(').next().unwrap_or_default();
+            format!("{name} by {who}")
+        }
+        _ => name.to_string(),
+    }
 }
 
 fn record(mut sim: Sim, seed: u64, seconds: u64) -> Trace {
@@ -237,8 +245,8 @@ fn the_arena_replays_identically() {
         1,
         300,
         &[
-            "Hit",
-            "Struck",
+            "Hit by Player",
+            "Hit by Enemy",
             "Killed",
             "Grabbed",
             "Thrown",
@@ -258,8 +266,8 @@ fn the_training_room_replays_identically() {
         2,
         120,
         &[
-            "Hit",
-            "Struck",
+            "Hit by Player",
+            "Hit by Enemy",
             "Killed",
             "Grabbed",
             "Thrown",

@@ -8,6 +8,7 @@ use glam::Vec2;
 
 use crate::controller::{Event, HitKind, Intent};
 use crate::enemy::{EnemyKind, HitOutcome, Senses, State, line_of_sight};
+use crate::hitbox::{Aim, Attacker, Hitbox, Push, strike};
 use crate::{DT, Sim, TarModes};
 
 /// How hits, throws and getting hurt work, from `sim.ron`.
@@ -231,7 +232,16 @@ fn player_hits(sim: &mut Sim, i: usize, modes: TarModes, events: &mut Vec<Event>
     sim.controller.cancel_moves(&mut sim.blob);
     let knockback = (direction + Vec2::Y * p.knockback_lift).normalize() * p.knockback;
     let p = sim.combat.clone();
-    if apply_hit(sim, i, kind, direction, damage, knockback, events) {
+    if receive(
+        sim,
+        i,
+        Attacker::Player,
+        kind,
+        direction,
+        damage,
+        knockback,
+        events,
+    ) {
         // Blocked: bounced back, and no free lunge.
         let back = p.blocked_rebound;
         sim.blob
@@ -257,74 +267,84 @@ fn player_hits(sim: &mut Sim, i: usize, modes: TarModes, events: &mut Vec<Event>
     sim.controller.refresh_lunge();
 }
 
+/// The player's slam sends out a shockwave that hits what is around where
+/// it lands.
 fn shockwave(sim: &mut Sim, at: Vec2, events: &mut Vec<Event>) {
-    for i in 0..sim.enemies.len() {
-        let enemy = &sim.enemies[i];
-        let offset = enemy.position - at;
-        if !enemy.alive()
-            || enemy.held
-            || enemy.hit_cooldown > 0.0
-            || offset.length() > sim.combat.shockwave_radius + enemy.radius
-        {
-            continue;
-        }
-        let side = if offset.x.abs() > sim.enemy_params.face_deadzone {
-            offset.x.signum()
-        } else {
-            1.0
-        };
-        let lift = sim.combat.shockwave_lift;
-        let knockback = Vec2::new(side * lift.x, lift.y).normalize() * sim.combat.knockback;
-        let damage = sim.combat.shockwave_damage;
-        let direction = offset.normalize_or(Vec2::Y);
-        apply_hit(
-            sim,
-            i,
-            HitKind::Shockwave,
-            direction,
-            damage,
-            knockback,
-            events,
-        );
-    }
+    let c = &sim.combat;
+    let push = c.shockwave_lift.normalize() * c.knockback;
+    let hitbox = Hitbox {
+        owner: Attacker::Player,
+        at,
+        radius: c.shockwave_radius,
+        reach: 0.0,
+        ground_only: false,
+        hits_player: false,
+        kind: HitKind::Shockwave,
+        damage: c.shockwave_damage,
+        aim: Aim::Radial { fallback: Vec2::Y },
+        push: Push::Outward {
+            side: push.x,
+            up: push.y,
+        },
+    };
+    strike(sim, &hitbox, events);
 }
 
-/// Hits enemy `i`. Returns true if its shield blocked the hit.
-fn apply_hit(
+/// Enemy `j` takes a hit from `by`. Returns true if its shield blocked it.
+/// A kill drops a tar pickup and frees the enemy from the player's grip.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn receive(
     sim: &mut Sim,
-    i: usize,
+    j: usize,
+    by: Attacker,
     kind: HitKind,
     direction: Vec2,
     damage: f32,
     knockback: Vec2,
     events: &mut Vec<Event>,
 ) -> bool {
-    let enemy = &mut sim.enemies[i];
-    enemy.hit_cooldown = sim.combat.hit_cooldown;
+    let c = &sim.combat;
+    // The player's own hits land harder, with a longer freeze on a kill.
+    let (hitstop, kill_hitstop) = match by {
+        Attacker::Player => (c.hitstop, c.kill_hitstop),
+        _ => {
+            let share = c.hitstop * c.struck_hitstop_share;
+            (share, share)
+        }
+    };
+    let enemy = &mut sim.enemies[j];
+    enemy.hit_cooldown = c.hit_cooldown;
     let at = enemy.position;
-    let (damage, killed) =
-        match enemy.take_hit(kind, direction, damage, knockback, &sim.enemy_params) {
-            HitOutcome::Blocked => {
-                events.push(Event::Blocked { enemy: i, at });
-                sim.freeze(sim.combat.hitstop);
-                return true;
+    // A held enemy doesn't get knocked out of the grip.
+    let knockback = if enemy.held { Vec2::ZERO } else { knockback };
+    match enemy.take_hit(kind, direction, damage, knockback, &sim.enemy_params) {
+        HitOutcome::Blocked => {
+            events.push(Event::Blocked { enemy: j, at });
+            sim.freeze(hitstop);
+            true
+        }
+        HitOutcome::Hurt { damage, killed } => {
+            events.push(Event::Hit {
+                enemy: j,
+                by,
+                kind,
+                damage,
+                at,
+            });
+            if killed {
+                events.push(Event::Killed { enemy: j, at });
+                sim.pickups.push(at);
+                if sim.held == Some(j) {
+                    sim.held = None;
+                    sim.enemies[j].held = false;
+                }
+                sim.freeze(kill_hitstop);
+            } else {
+                sim.freeze(hitstop);
             }
-            HitOutcome::Hurt { damage, killed } => (damage, killed),
-        };
-    events.push(Event::Hit {
-        enemy: i,
-        kind,
-        damage,
-        at,
-    });
-    if killed {
-        events.push(Event::Killed { enemy: i, at });
-        sim.pickups.push(at);
-        sim.freeze(sim.combat.kill_hitstop);
-    } else {
-        sim.freeze(sim.combat.hitstop);
+            false
+        }
     }
-    false
 }
 
 /// Enemies see by line of sight only: anything on screen with no terrain in
@@ -383,135 +403,98 @@ fn perceive_and_think(sim: &mut Sim) {
     }
 }
 
-/// Attacks that are out this tick: swings, pounces and quakes.
+/// The hitbox enemy `i`'s attack puts out while it strikes, if it has one
+/// (a spitter's attack is its shot), and whether it fires only on the first
+/// tick of the strike (a quake is one pulse).
+fn attack_hitbox(sim: &Sim, i: usize) -> Option<(Hitbox, bool)> {
+    let e = &sim.enemies[i];
+    let (p, c) = (&sim.enemy_params, &sim.combat);
+    let base = |at, radius, damage| Hitbox {
+        owner: Attacker::Enemy(i),
+        at,
+        radius,
+        reach: 0.0,
+        ground_only: false,
+        hits_player: !e.struck,
+        kind: HitKind::Impact,
+        damage,
+        aim: Aim::Radial {
+            fallback: Vec2::X * e.facing,
+        },
+        push: Push::Along {
+            along: 0.0,
+            up: 0.0,
+        },
+    };
+    match e.kind {
+        // A swing ahead of it.
+        EnemyKind::Guard => {
+            let g = &p.guard;
+            let at = e.position + Vec2::X * e.facing * g.swing_offset;
+            let swing = Hitbox {
+                aim: Aim::Ahead(e.facing),
+                push: Push::Along {
+                    along: g.swing_knockback.x,
+                    up: g.swing_knockback.y,
+                },
+                ..base(at, g.swing_radius, c.swing_damage)
+            };
+            Some((swing, false))
+        }
+        // A pounce bites whatever it lands on.
+        EnemyKind::Skitter => {
+            let k = p.skitter.bite_knockback;
+            let bite = Hitbox {
+                reach: p.skitter.bite_reach,
+                push: Push::Along {
+                    along: k.x,
+                    up: k.y,
+                },
+                ..base(e.position, e.radius, c.pounce_damage)
+            };
+            Some((bite, false))
+        }
+        // A quake hits everything on the ground around it: be in the air.
+        EnemyKind::Brute => {
+            let b = &p.brute;
+            let quake = Hitbox {
+                ground_only: true,
+                kind: HitKind::Shockwave,
+                aim: Aim::Radial { fallback: Vec2::Y },
+                push: Push::Outward {
+                    side: b.quake_knockback.x,
+                    up: b.quake_knockback.y,
+                },
+                ..base(e.position, b.slam_radius, c.quake_damage)
+            };
+            Some((quake, true))
+        }
+        EnemyKind::Dummy | EnemyKind::Grub | EnemyKind::Spitter => None,
+    }
+}
+
+/// Attacks that are out this tick. Each hits anything in it, friend or not,
+/// and the player at most once.
 fn enemy_attacks(sim: &mut Sim, events: &mut Vec<Event>) {
     for i in 0..sim.enemies.len() {
         let enemy = &sim.enemies[i];
         if !enemy.alive() || !enemy.striking() {
             continue;
         }
-        match enemy.kind {
-            EnemyKind::Skitter => {
-                pounce(sim, i, events);
-                continue;
-            }
-            EnemyKind::Brute => {
-                quake(sim, i, events);
-                continue;
-            }
-            _ => {}
-        }
-        let guard = &sim.enemy_params.guard;
-        let (swing_radius, swing_knockback) = (guard.swing_radius, guard.swing_knockback);
-        let center = enemy.position + Vec2::X * enemy.facing * guard.swing_offset;
-        // The swing hits anything in it, friend or not.
-        let facing = enemy.facing;
-        for j in 0..sim.enemies.len() {
-            let other = &sim.enemies[j];
-            if j != i
-                && other.alive()
-                && other.hit_cooldown <= 0.0
-                && other.position.distance(center) < swing_radius + other.radius
-            {
-                let direction = Vec2::new(facing, 0.0);
-                let knockback = Vec2::new(facing * swing_knockback.x, swing_knockback.y);
-                let damage = sim.combat.swing_damage;
-                strike(sim, j, direction, damage, knockback, events);
-            }
-        }
-        if sim.enemies[i].struck {
+        let Some((hitbox, pulse)) = attack_hitbox(sim, i) else {
             continue;
+        };
+        if pulse {
+            if enemy.struck {
+                continue;
+            }
+            events.push(Event::Quake {
+                enemy: i,
+                at: hitbox.at,
+            });
         }
-        let reach = swing_radius + sim.blob.params.point_radius;
-        let hit = sim
-            .blob
-            .positions
-            .iter()
-            .any(|q| q.distance(center) < reach);
-        if hit {
-            let away = sim.enemies[i].facing;
-            sim.enemies[i].struck |= dodge_or_hurt(sim, away, events);
-        }
-    }
-}
-
-/// A pouncing skitter bites whatever it lands on. Shrinking doesn't help:
-/// it bites low.
-fn pounce(sim: &mut Sim, i: usize, events: &mut Vec<Event>) {
-    let (at, radius, facing) = {
-        let e = &sim.enemies[i];
-        (e.position, e.radius, e.facing)
-    };
-    let (bite_reach, bite) = (
-        sim.enemy_params.skitter.bite_reach,
-        sim.enemy_params.skitter.bite_knockback,
-    );
-    for j in 0..sim.enemies.len() {
-        let other = &sim.enemies[j];
-        if j != i
-            && other.alive()
-            && other.hit_cooldown <= 0.0
-            && other.position.distance(at) < radius + other.radius + bite_reach
-        {
-            let direction = (other.position - at).normalize_or(Vec2::X * facing);
-            let damage = sim.combat.pounce_damage;
-            strike(
-                sim,
-                j,
-                direction,
-                damage,
-                direction * bite.x + Vec2::Y * bite.y,
-                events,
-            );
-        }
-    }
-    if sim.enemies[i].struck {
-        return;
-    }
-    let reach = radius + sim.blob.params.point_radius + sim.combat.hit_reach;
-    let hit = sim.blob.positions.iter().any(|q| q.distance(at) < reach);
-    if hit {
-        sim.enemies[i].struck |= dodge_or_hurt(sim, facing, events);
-    }
-}
-
-/// A brute's slam hits everything on the ground around it, once. Shrinking
-/// doesn't dodge it; being in the air does.
-fn quake(sim: &mut Sim, i: usize, events: &mut Vec<Event>) {
-    if sim.enemies[i].struck {
-        return;
-    }
-    sim.enemies[i].struck = true;
-    let at = sim.enemies[i].position;
-    let brute = &sim.enemy_params.brute;
-    let (slam_radius, push, down) = (brute.slam_radius, brute.quake_knockback, brute.quake_down);
-    events.push(Event::Quake { enemy: i, at });
-    for j in 0..sim.enemies.len() {
-        let other = &sim.enemies[j];
-        if j != i
-            && other.alive()
-            && other.on_ground
-            && other.position.distance(at) < slam_radius + other.radius
-        {
-            let side = if other.position.x >= at.x { 1.0 } else { -1.0 };
-            let damage = sim.combat.quake_damage;
-            let knockback = Vec2::new(side * push.x, push.y);
-            strike_as(
-                sim,
-                j,
-                HitKind::Shockwave,
-                Vec2::new(side, -down),
-                damage,
-                knockback,
-                events,
-            );
-        }
-    }
-    let center = sim.blob.center();
-    let grounded = sim.blob.touching_count() > 0;
-    if grounded && center.distance(at) < slam_radius + sim.blob.params.radius {
-        let away = if center.x >= at.x { 1.0 } else { -1.0 };
-        dodge_or_hurt(sim, away, events);
+        let landed = strike(sim, &hitbox, events);
+        sim.enemies[i].struck |= pulse || landed.player.is_some_and(Reached::spent);
     }
 }
 
@@ -567,28 +550,46 @@ fn hazards(sim: &mut Sim, events: &mut Vec<Event>) {
     hurt_player(sim, away, events);
 }
 
+/// What became of an attack that reached the player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reached {
+    /// The shrinking blob slipped through it.
+    Dodged,
+    /// It hurt, or will once a late dodge's grace runs out.
+    Hurt,
+    /// The player can't be hurt right now; the attack stays live.
+    Immune,
+}
+
+impl Reached {
+    /// Whether the attack is used up on the player.
+    pub fn spent(self) -> bool {
+        self != Reached::Immune
+    }
+}
+
 /// An attack reaches the player: a shrinking blob dodges it, anything else
-/// that isn't invulnerable gets hurt. Returns true if the attack is spent.
+/// that isn't invulnerable gets hurt.
 ///
 /// A player who could still dodge gets a moment of grace: the hurt waits
 /// `dodge_grace` seconds, and a Grip press meanwhile dodges it after all.
-fn dodge_or_hurt(sim: &mut Sim, away: f32, events: &mut Vec<Event>) -> bool {
+pub(crate) fn dodge_or_hurt(sim: &mut Sim, away: f32, events: &mut Vec<Event>) -> Reached {
     if sim.controller.is_dodging() {
         events.push(Event::Dodged {
             at: sim.blob.center(),
         });
-        true
+        Reached::Dodged
     } else if sim.player_invulnerable() {
-        false
+        Reached::Immune
     } else if sim.pending_hurt.is_some() {
         // Already waiting on a late dodge; this attack shares its fate.
-        true
+        Reached::Hurt
     } else if sim.controller.can_dodge() && sim.controller.params.dodge_grace > 0.0 {
         sim.pending_hurt = Some((away, sim.controller.params.dodge_grace));
-        true
+        Reached::Hurt
     } else {
         hurt_player(sim, away, events);
-        true
+        Reached::Hurt
     }
 }
 
@@ -679,10 +680,7 @@ fn spawn_projectiles(sim: &mut Sim) {
 }
 
 fn move_projectiles(sim: &mut Sim, events: &mut Vec<Event>) {
-    let (shot_radius, shot_knockback) = (
-        sim.enemy_params.spitter.shot_radius,
-        sim.enemy_params.spitter.shot_knockback,
-    );
+    let shot_radius = sim.enemy_params.spitter.shot_radius;
     let mut i = 0;
     while i < sim.projectiles.len() {
         let shot = &mut sim.projectiles[i];
@@ -699,39 +697,31 @@ fn move_projectiles(sim: &mut Sim, events: &mut Vec<Event>) {
             sim.projectiles.remove(i);
             continue;
         }
-        // Spit hits other enemies too, including one the player is holding.
-        let owner = sim.projectiles[i].owner;
-        let victim = (0..sim.enemies.len()).find(|&j| {
-            let e = &sim.enemies[j];
-            j != owner && e.alive() && e.position.distance(at) < e.radius + shot_radius
-        });
-        if let Some(j) = victim {
-            let direction = sim.projectiles[i].velocity.normalize_or(Vec2::X);
-            sim.projectiles.remove(i);
-            let damage = sim.combat.spit_damage;
-            strike(
-                sim,
-                j,
-                direction,
-                damage,
-                direction * shot_knockback.x + Vec2::Y * shot_knockback.y,
-                events,
-            );
-            continue;
+        // Spit hits other enemies too, including one the player is holding,
+        // and passes through a blob that dodges it.
+        let shot = &sim.projectiles[i];
+        let k = sim.enemy_params.spitter.shot_knockback;
+        let hitbox = Hitbox {
+            owner: Attacker::Enemy(shot.owner),
+            at,
+            radius: shot_radius,
+            reach: 0.0,
+            ground_only: false,
+            hits_player: !shot.dodged,
+            kind: HitKind::Impact,
+            damage: sim.combat.spit_damage,
+            aim: Aim::Along(shot.velocity.normalize_or(Vec2::X)),
+            push: Push::Along {
+                along: k.x,
+                up: k.y,
+            },
+        };
+        let landed = strike(sim, &hitbox, events);
+        if landed.player == Some(Reached::Dodged) {
+            sim.projectiles[i].dodged = true;
         }
-        let reach = shot_radius + sim.blob.params.point_radius;
-        let touching = sim.blob.center().distance(at) < sim.blob.params.radius
-            || sim.blob.positions.iter().any(|q| q.distance(at) < reach);
-        if touching && sim.controller.is_dodging() {
-            // Passes straight through a shrinking blob.
-            if !sim.projectiles[i].dodged {
-                sim.projectiles[i].dodged = true;
-                events.push(Event::Dodged { at });
-            }
-        } else if touching && !sim.player_invulnerable() && !sim.projectiles[i].dodged {
-            let away = sim.projectiles[i].velocity.x.signum();
+        if !landed.enemies.is_empty() || landed.player == Some(Reached::Hurt) {
             sim.projectiles.remove(i);
-            dodge_or_hurt(sim, away, events);
             continue;
         }
         i += 1;
@@ -806,101 +796,82 @@ pub(crate) fn throw(sim: &mut Sim, aim: Vec2, events: &mut Vec<Event>) {
     events.push(Event::Thrown { enemy: i, speed });
 }
 
-/// A thrown enemy hurts the first other enemy it hits, and itself when it
-/// hits a wall hard. It stops being a projectile once it slows down.
+/// A thrown enemy hurts what it hits, and itself when it hits a wall hard.
+/// It stops being a projectile once it slows down or hits something.
 fn thrown_bodies(sim: &mut Sim, events: &mut Vec<Event>) {
     for i in 0..sim.enemies.len() {
         let body = &sim.enemies[i];
         if !body.alive() || !body.thrown {
             continue;
         }
+        let c = &sim.combat;
         let speed = body.velocity.length();
-        if body.impact > sim.combat.splat_speed {
-            let damage = body.impact * sim.combat.thrown_damage_per_speed;
+        if body.impact > c.splat_speed {
+            let damage = body.impact * c.thrown_damage_per_speed;
             let direction = -body.velocity.normalize_or(Vec2::Y);
+            let knockback = Vec2::Y * c.splat_lift;
             sim.enemies[i].thrown = false;
-            let lift = sim.combat.splat_lift;
-            strike(sim, i, direction, damage, Vec2::Y * lift, events);
+            receive(
+                sim,
+                i,
+                Attacker::World,
+                HitKind::Impact,
+                direction,
+                damage,
+                knockback,
+                events,
+            );
             continue;
         }
-        if speed < sim.combat.thrown_stop_speed && body.on_ground {
+        if speed < c.thrown_stop_speed && body.on_ground {
             sim.enemies[i].thrown = false;
             continue;
         }
         let (at, radius, velocity) = (body.position, body.radius, body.velocity);
-        let victim = (0..sim.enemies.len()).find(|&j| {
-            let e = &sim.enemies[j];
-            j != i && e.alive() && !e.held && e.position.distance(at) < e.radius + radius
-        });
-        let Some(j) = victim else {
+        let damage = c.thrown_damage + speed * c.thrown_damage_per_speed;
+        let hitbox = Hitbox {
+            owner: Attacker::Enemy(i),
+            at,
+            radius,
+            reach: 0.0,
+            ground_only: false,
+            hits_player: false,
+            kind: HitKind::Impact,
+            damage,
+            aim: Aim::Radial {
+                fallback: velocity.normalize_or(Vec2::X),
+            },
+            push: Push::Along {
+                along: speed * c.thrown_knockback_share,
+                up: c.thrown_knockback_lift,
+            },
+        };
+        let (share, lift, rebound_damage) = (
+            c.thrown_rebound_share,
+            c.thrown_rebound_lift,
+            damage * c.thrown_rebound_damage,
+        );
+        let landed = strike(sim, &hitbox, events);
+        let Some(&j) = landed.enemies.first() else {
             continue;
         };
-        let direction = (sim.enemies[j].position - at).normalize_or(velocity.normalize_or(Vec2::X));
-        let damage = sim.combat.thrown_damage + speed * sim.combat.thrown_damage_per_speed;
-        let c = &sim.combat;
-        let knockback =
-            direction * speed * c.thrown_knockback_share + Vec2::Y * c.thrown_knockback_lift;
-        // The thrown body bounces off and takes a share of the damage.
-        let rebound = -direction * speed * c.thrown_rebound_share + Vec2::Y * c.thrown_rebound_lift;
-        let rebound_damage = damage * c.thrown_rebound_damage;
-        strike(sim, j, direction, damage, knockback, events);
+        // The thrown body bounces off the first thing it hit and takes a
+        // share of the damage.
+        let direction = hitbox.direction(sim.enemies[j].position);
+        let rebound = -direction * speed * share + Vec2::Y * lift;
         let body = &mut sim.enemies[i];
         body.thrown = false;
         body.velocity = rebound;
-        strike(sim, i, -direction, rebound_damage, rebound, events);
-    }
-}
-
-/// Damage to enemy `j` from something other than the player.
-fn strike(
-    sim: &mut Sim,
-    j: usize,
-    direction: Vec2,
-    damage: f32,
-    knockback: Vec2,
-    events: &mut Vec<Event>,
-) {
-    strike_as(
-        sim,
-        j,
-        HitKind::Impact,
-        direction,
-        damage,
-        knockback,
-        events,
-    );
-}
-
-fn strike_as(
-    sim: &mut Sim,
-    j: usize,
-    kind: HitKind,
-    direction: Vec2,
-    damage: f32,
-    knockback: Vec2,
-    events: &mut Vec<Event>,
-) {
-    let enemy = &mut sim.enemies[j];
-    enemy.hit_cooldown = sim.combat.hit_cooldown;
-    let at = enemy.position;
-    let knockback = if enemy.held { Vec2::ZERO } else { knockback };
-    match enemy.take_hit(kind, direction, damage, knockback, &sim.enemy_params) {
-        HitOutcome::Blocked => events.push(Event::Blocked { enemy: j, at }),
-        HitOutcome::Hurt { damage, killed } => {
-            events.push(Event::Struck {
-                enemy: j,
-                damage,
-                at,
-            });
-            if killed {
-                events.push(Event::Killed { enemy: j, at });
-                sim.pickups.push(at);
-                if sim.held == Some(j) {
-                    sim.held = None;
-                    sim.enemies[j].held = false;
-                }
-            }
-            sim.freeze(sim.combat.hitstop * sim.combat.struck_hitstop_share);
-        }
+        let by = Attacker::Enemy(j);
+        receive(
+            sim,
+            i,
+            by,
+            HitKind::Impact,
+            -direction,
+            rebound_damage,
+            rebound,
+            events,
+        );
     }
 }

@@ -1,7 +1,7 @@
 //! Behavioural tests for hitting things and getting hurt.
 
 use glam::Vec2;
-use tarborn_sim::{DT, Enemy, Event, HitKind, Intent, Level, Sim, Solid, TarModes};
+use tarborn_sim::{Attacker, DT, Enemy, Event, HitKind, Intent, Level, Sim, Solid, TarModes};
 
 fn v(x: f32, y: f32) -> Vec2 {
     Vec2::new(x, y)
@@ -19,7 +19,11 @@ fn hits(events: &[Event]) -> Vec<HitKind> {
     events
         .iter()
         .filter_map(|e| match e {
-            Event::Hit { kind, .. } => Some(*kind),
+            Event::Hit {
+                by: Attacker::Player,
+                kind,
+                ..
+            } => Some(*kind),
             _ => None,
         })
         .collect()

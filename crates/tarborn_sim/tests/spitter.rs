@@ -2,7 +2,7 @@
 
 use glam::Vec2;
 use tarborn_sim::{
-    AttackPhase, DT, Enemy, Event, HitKind, Intent, Level, Sim, Solid, State, TarModes,
+    AttackPhase, Attacker, DT, Enemy, Event, HitKind, Intent, Level, Sim, Solid, State, TarModes,
 };
 
 fn v(x: f32, y: f32) -> Vec2 {
@@ -159,7 +159,12 @@ fn shrink_dodge_then_burst_into_the_opening() {
     });
     events.extend(run(&mut sim, Intent::default(), 0.4));
     let hit = events.iter().find_map(|e| match e {
-        Event::Hit { kind, damage, .. } => Some((*kind, *damage)),
+        Event::Hit {
+            by: Attacker::Player,
+            kind,
+            damage,
+            ..
+        } => Some((*kind, *damage)),
         _ => None,
     });
     let (kind, damage) = hit.unwrap_or_else(|| panic!("the burst missed: {events:?}"));

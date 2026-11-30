@@ -12,6 +12,7 @@ pub mod contact;
 pub mod controller;
 pub mod enemy;
 pub mod fixtures;
+pub mod hitbox;
 pub mod level;
 pub mod params;
 pub mod portal;
@@ -24,6 +25,7 @@ pub use contact::ContactParams;
 pub use controller::{Controller, Event, FeelParams, HitKind, Intent};
 pub use enemy::{AttackPhase, Enemy, EnemyKind, EnemyParams, State};
 pub use fixtures::{ARENA_SPAWN, ARENA_VIEW};
+pub use hitbox::{Aim, Attacker, Hitbox, Push};
 pub use level::{Level, Solid};
 pub use params::{ArenaParams, SimParams, WorldParams};
 pub use portal::{Portal, PortalParams, PortalPhase};
@@ -54,7 +56,7 @@ impl Combo {
             match event {
                 // Anything hurting an enemy keeps the chain going, including
                 // enemies hurting each other.
-                Event::Hit { .. } | Event::Struck { .. } => {
+                Event::Hit { .. } => {
                     self.count += 1;
                     self.best = self.best.max(self.count);
                     self.left = window;

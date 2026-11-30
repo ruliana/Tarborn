@@ -12,7 +12,7 @@
 
 use bevy::math::Vec2;
 use serde::Deserialize;
-use tarborn_sim::{Event, HitKind};
+use tarborn_sim::{Attacker, Event, HitKind};
 
 /// All camera tuning. Missing fields in `camera.ron` keep these defaults.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -371,7 +371,12 @@ impl CameraRig {
             }
         };
         match *event {
-            Event::Hit { kind, at, .. } => {
+            Event::Hit {
+                by: Attacker::Player,
+                kind,
+                at,
+                ..
+            } => {
                 let amount = match kind {
                     HitKind::Lunge => t.hit_lunge,
                     HitKind::Slam => t.hit_slam,
@@ -389,7 +394,7 @@ impl CameraRig {
                 self.kick(Vec2::NEG_Y, push, &params.shake);
             }
             Event::Blocked { at, .. } => self.add_trauma(t.blocked * fade(at)),
-            Event::Struck { at, .. } => self.add_trauma(t.struck * fade(at)),
+            Event::Hit { at, .. } => self.add_trauma(t.struck * fade(at)),
             Event::Quake { at, .. } => self.add_trauma(t.quake * fade(at)),
             Event::PlayerHurt { .. } => {
                 self.add_trauma(t.player_hurt);
@@ -795,6 +800,7 @@ mod tests {
         let mut rig = CameraRig::at(Vec2::ZERO);
         let hit = Event::Hit {
             enemy: 0,
+            by: Attacker::Player,
             kind: HitKind::Slam,
             damage: 40.0,
             at: Vec2::new(1.0, 0.0),

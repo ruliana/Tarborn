@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 use tarborn_sfx::{Library, SAMPLE_RATE, Sfx};
-use tarborn_sim::{AttackPhase, DT, Enemy, Event, HitKind, Sim, State};
+use tarborn_sim::{AttackPhase, Attacker, DT, Enemy, Event, HitKind, Sim, State};
 
 use crate::toggles::{AddToggle, Toggles};
 
@@ -163,7 +163,11 @@ impl CueTracker {
                     );
                 }
                 Event::Hit {
-                    kind, damage, at, ..
+                    by: Attacker::Player,
+                    kind,
+                    damage,
+                    at,
+                    ..
                 } => {
                     let k = damage / p.impact_damage_full;
                     match kind {
@@ -175,7 +179,7 @@ impl CueTracker {
                         HitKind::Pogo => play("pogo", k, None, None),
                     }
                 }
-                Event::Struck { damage, at, .. } => play(
+                Event::Hit { damage, at, .. } => play(
                     "impact",
                     damage / p.impact_damage_full * p.struck_intensity,
                     Some(at),

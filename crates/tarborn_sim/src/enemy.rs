@@ -255,10 +255,8 @@ pub struct BruteParams {
     pub reach: f32,
     /// Everything on the ground this close to its slam gets hit.
     pub slam_radius: f32,
-    /// The slam's knockback (away, up), and the downward share of the hit's
-    /// direction.
+    /// The slam's knockback (away, up).
     pub quake_knockback: Vec2,
-    pub quake_down: f32,
     /// It stops walking when the target is this close sideways.
     pub stop_distance: f32,
     /// It eats a grub within this much beyond touching, and heals this much.

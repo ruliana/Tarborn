@@ -2,7 +2,7 @@
 
 use glam::Vec2;
 use tarborn_sim::{
-    AttackPhase, DT, Enemy, Event, HitKind, Intent, Level, Sim, Solid, State, TarModes,
+    AttackPhase, Attacker, DT, Enemy, Event, HitKind, Intent, Level, Sim, Solid, State, TarModes,
 };
 
 fn v(x: f32, y: f32) -> Vec2 {
@@ -50,7 +50,12 @@ fn hits(events: &[Event]) -> Vec<(HitKind, f32)> {
     events
         .iter()
         .filter_map(|e| match e {
-            Event::Hit { kind, damage, .. } => Some((*kind, *damage)),
+            Event::Hit {
+                by: Attacker::Player,
+                kind,
+                damage,
+                ..
+            } => Some((*kind, *damage)),
             _ => None,
         })
         .collect()

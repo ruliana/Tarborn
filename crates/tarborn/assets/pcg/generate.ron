@@ -12,6 +12,14 @@
     // is relabelled to what the bots measured. If its easiest way uses a
     // sticky beat, it is kept as an intended shortcut.
     exploit_bands: 1,
+    // Fight or avoid. The pacifist bot plays every route without using an
+    // enemy; going through enemies "wins" a route when the pacifist can't
+    // get through, or is at least this many ticks (120 = 1 s) slower.
+    combat_min_saves: 120.0,
+    // A branch must offer one exit where fighting wins and one where it
+    // doesn't, or it is rejected. Off until fighting can win: with enemies
+    // taking several hits, the bots measure avoiding as quicker everywhere.
+    branch_combat: false,
     // A chunkgen run: derivations proposed, the proposer's seed, and
     // worker threads (0 = one per core).
     candidates: 240,

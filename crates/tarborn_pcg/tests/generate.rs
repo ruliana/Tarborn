@@ -22,7 +22,11 @@ fn generator(grammar: Grammar) -> Generator {
             Planner::new(PlannerParams::default(), beats.clone()),
             Metrics::new(MetricParams::default(), beats),
         ),
-        params: GenerateParams::default(),
+        // Bands alone, without the fight-or-avoid rule.
+        params: GenerateParams {
+            branch_combat: false,
+            ..GenerateParams::default()
+        },
         chunk_params: ChunkParams::default(),
     }
 }

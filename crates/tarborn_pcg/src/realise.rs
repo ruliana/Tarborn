@@ -48,6 +48,12 @@ pub struct RealiseParams {
     pub pit_depth: f32,
     pub spike_height: f32,
     pub ceiling_share: Vec<f32>,
+    pub pogo_gap_share: Vec<f32>,
+    pub tunnel_length: Vec<f32>,
+    pub tunnel_gap: Vec<f32>,
+    pub tunnel_inset: f32,
+    pub pillar_margin: f32,
+    pub pillar_bare: f32,
     pub ceiling_clearance: Vec<f32>,
     pub ceiling_thickness: f32,
     pub ceiling_overhang: f32,
@@ -647,8 +653,10 @@ impl Realiser {
         // The floor between the sides.
         let mut section = plan.section;
         let mut landing = None;
+        // The enemy standing on a Pogo pit's pillar.
+        let mut pillar_enemy = None;
         match section {
-            Section::Gap | Section::Ceiling => {
+            Section::Gap | Section::Ceiling | Section::Pogo => {
                 if let Some(l) = self.pit(
                     raster,
                     hazards,
@@ -660,6 +668,18 @@ impl Realiser {
                     &mut rng,
                 ) {
                     landing = Some(l);
+                    if section == Section::Pogo
+                        && let Some(&kind) = plan.enemies.first()
+                    {
+                        let at = self.pillar(raster, hazards, o, l, kind);
+                        chunk.enemies.push(EnemySlot {
+                            kind,
+                            at: o + at,
+                            facing: if rng.unit() < 0.5 { -1.0 } else { 1.0 },
+                            state: tarborn_sim::State::Unaware,
+                        });
+                        pillar_enemy = Some(kind);
+                    }
                 } else {
                     fallbacks.push(format!(
                         "cell {i}: {section:?} didn't fit, traverse instead"
@@ -669,18 +689,41 @@ impl Realiser {
             }
             _ => {}
         }
+        // Where enemies stand: the floor apart from openings, or a tunnel.
+        let mut stand = (floor_l + p.landing, floor_r - p.landing);
+        if section == Section::Tunnel {
+            let tallest = plan
+                .enemies
+                .iter()
+                .map(|&k| enemy_radius(k))
+                .fold(0.0, f32::max);
+            match self.tunnel(
+                raster,
+                &mut placed,
+                o,
+                (floor_l, floor_r),
+                tallest,
+                plan.band,
+                &mut rng,
+            ) {
+                Some(span) => stand = span,
+                None => {
+                    fallbacks.push(format!("cell {i}: tunnel didn't fit, traverse instead"));
+                    section = Section::Traverse;
+                }
+            }
+        }
         if section == Section::Traverse {
             self.bumps(raster, &mut placed, o, floor_l, floor_r, &mut rng);
         }
 
         // Enemies on the floor, apart from openings and each other.
         let mut taken: Vec<f32> = Vec::new();
-        for &kind in &plan.enemies {
+        let floor_enemies = &plan.enemies[pillar_enemy.is_some() as usize..];
+        for &kind in floor_enemies {
             let radius = enemy_radius(kind);
             for _ in 0..p.tries {
-                let x = floor_l
-                    + p.landing
-                    + rng.unit() * (floor_r - floor_l - 2.0 * p.landing).max(0.0);
+                let x = stand.0 + rng.unit() * (stand.1 - stand.0).max(0.0);
                 let foot = v(x, p.floor_low + radius + 0.05);
                 let spot = Rect::new(foot - v(radius, radius), foot + v(radius, radius));
                 let on_floor = raster.solid_at(o + v(x, p.floor_low - 0.25));
@@ -783,10 +826,18 @@ impl Realiser {
         let band = plan.band;
         let room = right - left - 2.0 * p.landing.max(p.run_up);
         let ceiling = plan.section == Section::Ceiling;
-        let width = if ceiling {
-            RealiseParams::band(&p.ceiling_share, band) * room
-        } else {
-            (RealiseParams::band(&p.gap_share, band) * self.reach.reach("run_jump", 0.0)).min(room)
+        let jump = self.reach.reach("run_jump", 0.0);
+        let width = match plan.section {
+            Section::Ceiling => RealiseParams::band(&p.ceiling_share, band) * room,
+            // Wider than any move crosses, or it isn't a Pogo pit at all.
+            Section::Pogo => {
+                let width = RealiseParams::band(&p.pogo_gap_share, band) * self.reach.furthest(0.0);
+                if width > room {
+                    return None;
+                }
+                width
+            }
+            _ => (RealiseParams::band(&p.gap_share, band) * jump).min(room),
         };
         let width = (width / p.grid).round() * p.grid;
         if width < p.min_gap {
@@ -819,6 +870,84 @@ impl Realiser {
             return Some((a, b));
         }
         None
+    }
+
+    /// A low tunnel through a wall up to the ceiling, over a stretch of the
+    /// floor span `(left, right)`, for enemies to hold: fight through, or crawl the ceiling over them. Its
+    /// clearance over the tallest enemy (of radius `tallest`) is too little
+    /// to jump over one. Returns the span inside, where its enemies stand.
+    #[allow(clippy::too_many_arguments)]
+    fn tunnel(
+        &self,
+        raster: &mut Raster,
+        placed: &mut Placed,
+        o: Vec2,
+        (left, right): (f32, f32),
+        tallest: f32,
+        band: usize,
+        rng: &mut Rng,
+    ) -> Option<(f32, f32)> {
+        let p = &self.params;
+        let v = Vec2::new;
+        let room = right - left - 2.0 * p.landing;
+        let length =
+            (RealiseParams::band(&p.tunnel_length, band).min(room) / p.grid).floor() * p.grid;
+        if length < p.min_gap {
+            return None;
+        }
+        let clearance = 2.0 * tallest + RealiseParams::band(&p.tunnel_gap, band);
+        let clearance = (clearance / p.grid).ceil() * p.grid;
+        for _ in 0..p.tries.max(1) {
+            let slack = (room - length).max(0.0);
+            let a = left + p.landing + (rng.unit() * slack / p.grid).round() * p.grid;
+            let b = a + length;
+            // The wall above it reaches the cell's ceiling: no way over.
+            let y0 = p.floor_low + clearance;
+            let wall = Rect::new(v(a, y0), v(b, p.module.y - p.wall));
+            let inside = Rect::new(v(a, p.floor_low), v(b, y0));
+            if !placed.clear(&wall) || !placed.clear(&inside) {
+                continue;
+            }
+            raster.fill(wall.shift(o), true);
+            placed.keep_out.push(wall);
+            let inset = p.tunnel_inset;
+            return Some((a + inset, b - inset));
+        }
+        None
+    }
+
+    /// A pillar in the middle of the pit `span` (across x, in the cell),
+    /// rising to floor height,
+    /// just wide enough for an enemy of `kind` to stand on, with spikes down
+    /// both sides so nothing stands or clings to it but the enemy. Returns
+    /// where that enemy stands, relative to the cell.
+    fn pillar(
+        &self,
+        raster: &mut Raster,
+        hazards: &mut Vec<Rect>,
+        o: Vec2,
+        span: (f32, f32),
+        kind: EnemyKind,
+    ) -> Vec2 {
+        let p = &self.params;
+        let v = Vec2::new;
+        let radius = enemy_radius(kind);
+        let middle = ((span.0 + span.1) * 0.5 / p.grid).round() * p.grid;
+        let half = ((radius + p.pillar_margin) / p.grid).ceil() * p.grid;
+        let bottom = p.floor_low - p.pit_depth;
+        let top = p.floor_low;
+        raster.fill(
+            Rect::new(v(middle - half, bottom), v(middle + half, top)).shift(o),
+            true,
+        );
+        let spikes = top - p.pillar_bare;
+        for (a, b) in [
+            (middle - half - p.spike_height, middle - half),
+            (middle + half, middle + half + p.spike_height),
+        ] {
+            hazards.push(Rect::new(v(a, bottom), v(b, spikes)).shift(o));
+        }
+        v(middle, top + radius + 0.05)
     }
 
     /// Low bumps on a plain floor.

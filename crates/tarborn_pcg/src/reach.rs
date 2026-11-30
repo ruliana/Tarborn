@@ -130,6 +130,15 @@ impl ReachModel {
         self.get(name).map_or(0.0, |m| m.reach(&self.params, dy))
     }
 
+    /// The furthest any measured move carries the blob while staying at
+    /// least `dy` above its start: what no move alone can cross is wider.
+    pub fn furthest(&self, dy: f32) -> f32 {
+        self.moves
+            .iter()
+            .map(|m| m.reach(&self.params, dy))
+            .fold(0.0, f32::max)
+    }
+
     /// The highest `name` lifts the blob's centre.
     pub fn peak(&self, name: &str) -> f32 {
         self.get(name).map_or(0.0, |m| m.peak)

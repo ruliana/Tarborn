@@ -12,7 +12,7 @@ use std::path::Path;
 
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
-use tarborn_sim::Sim;
+use tarborn_sim::{Attacker, Event, Sim};
 
 use crate::beats::{Beat, BeatDetector, BeatKind, BeatParams};
 use crate::tape::{Buttons, Tape, play_until};
@@ -194,15 +194,60 @@ pub fn vary_enemies(sim: &mut Sim, seed: u64, jitter: f32) {
     }
 }
 
+/// Whether the player used an enemy on this tick: lunged at one (lunges
+/// only ever target enemies), hit one, grabbed one, or stood on one. The
+/// pacifist bot may do none of these, so a route it can't finish is one
+/// where enemies are part of the way through.
+pub fn used_enemy(sim: &Sim, events: &[Event]) -> bool {
+    sim.on_enemy() || events.iter().any(enemy_use)
+}
+
+/// An event that is the player using an enemy: see [`used_enemy`].
+pub fn enemy_use(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Lunged { .. }
+            | Event::Grabbed { .. }
+            | Event::Hit {
+                by: Attacker::Player,
+                ..
+            }
+    )
+}
+
+/// What became of one macro-action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Extended {
+    /// Still on the way.
+    Going,
+    /// Within reach of the goal; the tape ends at that tick.
+    Reached,
+    /// A dead end: the blob died, or a pacifist used an enemy.
+    Lost,
+}
+
 /// Plans routes from a starting simulation to goals.
+#[derive(Clone)]
 pub struct Planner {
     pub params: PlannerParams,
     pub beats: BeatParams,
+    /// Never use an enemy (see [`used_enemy`]): the pacifist bot.
+    pub pacifist: bool,
 }
 
 impl Planner {
     pub fn new(params: PlannerParams, beats: BeatParams) -> Self {
-        Self { params, beats }
+        Self {
+            params,
+            beats,
+            pacifist: false,
+        }
+    }
+
+    /// The same planner as a pacifist, or not.
+    pub fn with_pacifist(mut self, pacifist: bool) -> Self {
+        self.pacifist = pacifist;
+        self
     }
 
     /// `sim` after `settle_ticks` with nothing held, so plans start from a
@@ -292,12 +337,12 @@ impl Planner {
                     for &duration in &p.durations {
                         let mut node = parent.clone();
                         node.visits = 0;
-                        let reached = self.extend(&mut node, *m, duration, goal);
-                        if node.sim.dead {
+                        let outcome = self.extend(&mut node, *m, duration, goal);
+                        if outcome == Extended::Lost {
                             continue;
                         }
                         plan.closest = plan.closest.min(goal.distance(&node.sim));
-                        if reached {
+                        if outcome == Extended::Reached {
                             add_distinct(
                                 &mut found,
                                 Solution {
@@ -329,9 +374,8 @@ impl Planner {
         plan
     }
 
-    /// Runs one macro-action on `node`, a tick at a time. True if the blob
-    /// came within reach of the goal; the tape then ends at that tick.
-    fn extend(&self, node: &mut Node, m: Macro, duration: u64, goal: Goal) -> bool {
+    /// Runs one macro-action on `node`, a tick at a time.
+    fn extend(&self, node: &mut Node, m: Macro, duration: u64, goal: Goal) -> Extended {
         let p = &self.params;
         let base = Buttons {
             jump: false,
@@ -361,14 +405,14 @@ impl Planner {
             node.detector.observe(node.tick, &node.sim, intent, &events);
             node.last = buttons;
             node.tick += 1;
-            if node.sim.dead {
-                return false;
+            if node.sim.dead || (self.pacifist && used_enemy(&node.sim, &events)) {
+                return Extended::Lost;
             }
             if goal.reached(&node.sim) {
-                return true;
+                return Extended::Reached;
             }
         }
-        false
+        Extended::Going
     }
 
     /// Replays a solution on every enemy variation, for its pass rate.

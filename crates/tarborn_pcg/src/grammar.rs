@@ -122,15 +122,32 @@ pub enum Section {
     Ceiling,
     /// Floor with enemies on it.
     Encounter,
+    /// A spiked pit too wide to jump, with an enemy standing on a spiked
+    /// pillar in the middle: lunge at it in mid-air and pogo off it to make
+    /// the far side. Enemies as part of the route.
+    Pogo,
+    /// A low tunnel held by enemies, through a wall that fills the cell
+    /// above it: fight through quickly, or crawl its ceiling over them
+    /// slowly. Only in a cell whose openings are all low side ones, since
+    /// the wall cuts the cell in two below its ceiling.
+    Tunnel,
 }
 
 impl Section {
-    pub const ALL: [Section; 4] = [
+    pub const ALL: [Section; 6] = [
         Section::Traverse,
         Section::Gap,
         Section::Ceiling,
         Section::Encounter,
+        Section::Pogo,
+        Section::Tunnel,
     ];
+
+    /// Whether the section digs a pit into the floor (so it can't share the
+    /// cell with a floor hole).
+    pub fn pit(self) -> bool {
+        matches!(self, Section::Gap | Section::Ceiling | Section::Pogo)
+    }
 
     /// The beats the section asks for.
     pub fn beats(self) -> &'static [BeatKind] {
@@ -139,6 +156,8 @@ impl Section {
             Section::Gap => &[BeatKind::Roll, BeatKind::Jump],
             Section::Ceiling => &[BeatKind::Jump, BeatKind::StickCeiling],
             Section::Encounter => &[BeatKind::Fight],
+            Section::Pogo => &[BeatKind::Jump, BeatKind::Lunge, BeatKind::Pogo],
+            Section::Tunnel => &[BeatKind::Fight],
         }
     }
 }
@@ -212,6 +231,12 @@ pub struct Grammar {
     /// distinct bands when there are enough.
     pub band_weights: Vec<f32>,
     pub enemies: Vec<EnemyRule>,
+    /// The enemy a Pogo section stands on its pillar: one that holds its
+    /// ground there and survives being bounced on.
+    pub pogo_enemies: Vec<Weighted<EnemyKind>>,
+    /// The enemies a Tunnel is held by: ones that stand their ground and
+    /// block it, rather than flee or dodge out of the way.
+    pub tunnel_enemies: Vec<Weighted<EnemyKind>>,
     /// Enemies in an encounter, per band.
     pub encounter_size: Vec<usize>,
     /// Chance that a cell that isn't an encounter still gets one enemy.
@@ -384,6 +409,23 @@ impl Derivation {
                     return Err(format!("cell {i}: access for a portal it lacks"));
                 }
             }
+            if cell.section == Section::Pogo
+                && !cell
+                    .enemies
+                    .first()
+                    .is_some_and(|k| allowed(&grammar.pogo_enemies, |p| p == k))
+            {
+                return Err(format!("cell {i}: Pogo needs a pogo enemy first"));
+            }
+            if cell.section == Section::Tunnel
+                && (cell.enemies.is_empty()
+                    || !cell
+                        .enemies
+                        .iter()
+                        .all(|k| allowed(&grammar.tunnel_enemies, |t| t == k)))
+            {
+                return Err(format!("cell {i}: a Tunnel is held by tunnel enemies"));
+            }
             for &kind in &cell.enemies {
                 if !grammar
                     .enemies
@@ -445,7 +487,8 @@ fn allowed<T>(rules: &[Weighted<T>], pick: impl Fn(&T) -> bool) -> bool {
 
 /// Combinations one cell can't build: a high and low opening on one side
 /// share the edge only if the ledge floats, which only steps and burst
-/// build; and a floor hole leaves no room for a pit.
+/// build; a floor hole leaves no room for a pit; and a tunnel's wall leaves
+/// room only for low side openings.
 fn conflicts_ok(cell: &CellPlan) -> bool {
     for side in [Side::Left, Side::Right] {
         if cell.portals.contains(&Opening::Low(side))
@@ -457,8 +500,9 @@ fn conflicts_ok(cell: &CellPlan) -> bool {
             return false;
         }
     }
-    !(cell.portals.contains(&Opening::Bottom)
-        && matches!(cell.section, Section::Gap | Section::Ceiling))
+    let only_low = cell.portals.iter().all(|p| matches!(p, Opening::Low(_)));
+    !(cell.portals.contains(&Opening::Bottom) && cell.section.pit())
+        && (only_low || cell.section != Section::Tunnel)
 }
 
 impl fmt::Display for Derivation {
@@ -695,10 +739,12 @@ fn propose_once(grammar: &Grammar, sockets: Option<usize>, seed: u64) -> Option<
         cell.portals.sort();
         cell.portals.dedup();
         let has_bottom = cell.portals.contains(&Opening::Bottom);
+        let only_low = cell.portals.iter().all(|p| matches!(p, Opening::Low(_)));
         let sections: Vec<Weighted<Section>> = grammar
             .sections
             .iter()
-            .filter(|w| !(has_bottom && matches!(w.pick, Section::Gap | Section::Ceiling)))
+            .filter(|w| !(has_bottom && w.pick.pit()))
+            .filter(|w| only_low || w.pick != Section::Tunnel)
             .cloned()
             .collect();
         cell.section = pick(rng, &sections, |w| w.weight)?.pick;
@@ -728,8 +774,21 @@ fn propose_once(grammar: &Grammar, sockets: Option<usize>, seed: u64) -> Option<
             .iter()
             .filter(|e| e.min_band <= cell.band)
             .collect();
+        // A Pogo section's first enemy is the one on its pillar.
+        if cell.section == Section::Pogo {
+            cell.enemies
+                .push(pick(rng, &grammar.pogo_enemies, |w| w.weight)?.pick);
+        }
+        let size = grammar.encounter_size.get(cell.band).copied().unwrap_or(1);
+        if cell.section == Section::Tunnel {
+            for _ in 0..size.max(1) {
+                cell.enemies
+                    .push(pick(rng, &grammar.tunnel_enemies, |w| w.weight)?.pick);
+            }
+        }
         let count = match cell.section {
-            Section::Encounter => grammar.encounter_size.get(cell.band).copied().unwrap_or(1),
+            Section::Encounter => size,
+            Section::Tunnel => 0,
             _ if rng.unit() < grammar.stray_enemy => 1,
             _ => 0,
         };

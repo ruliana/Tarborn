@@ -114,22 +114,14 @@ pub fn collapse(grid: &Grid, weights: &Weights, rng: &mut Rng) -> Vec<Option<u8>
     }
 
     let mut out: Vec<Option<u8>> = vec![None; n];
-    loop {
-        // Lowest entropy first, ties broken at random.
-        let mut best = None;
-        let mut best_score = f32::INFINITY;
-        for i in 0..n {
-            if !grid.inside[i] || out[i].is_some() {
-                continue;
-            }
-            let score = possible[i].count_ones() as f32 + rng.next_f32() * 0.5;
-            if score < best_score {
-                best_score = score;
-                best = Some(i);
-            }
+    let mut open = Open::new(n);
+    for (i, &set) in possible.iter().enumerate() {
+        if grid.inside[i] {
+            open.insert(i, set);
         }
-        let Some(cell) = best else { break };
-
+    }
+    // Lowest entropy first, ties broken at random.
+    while let Some(cell) = open.pick(rng) {
         let tiles: Vec<u8> = (0..16u8)
             .filter(|t| possible[cell] & (1 << t) != 0)
             .collect();
@@ -145,6 +137,7 @@ pub fn collapse(grid: &Grid, weights: &Weights, rng: &mut Rng) -> Vec<Option<u8>
         }
         out[cell] = Some(chosen);
         possible[cell] = 1 << chosen;
+        open.remove(cell);
 
         // Propagate: a neighbour keeps only tiles that agree on the shared edge.
         let mut stack = vec![cell];
@@ -181,6 +174,8 @@ pub fn collapse(grid: &Grid, weights: &Weights, rng: &mut Rng) -> Vec<Option<u8>
                     next = agree(fits[k]);
                 }
                 if next != possible[k] && next != 0 {
+                    open.remove(k);
+                    open.insert(k, next);
                     possible[k] = next;
                     stack.push(k);
                 }
@@ -188,6 +183,49 @@ pub fn collapse(grid: &Grid, weights: &Weights, rng: &mut Rng) -> Vec<Option<u8>
         }
     }
     out
+}
+
+/// The cells still to collapse, bucketed by how many tiles they could still
+/// be, so the next cell is found without scanning the grid: collapsing stays
+/// linear in the number of cells, which matters once a stage is many
+/// screens of solid.
+struct Open {
+    /// `buckets[c]` holds the open cells with `c` possible tiles.
+    buckets: Vec<Vec<usize>>,
+    /// Where each open cell sits in its bucket, as (bucket, index).
+    slot: Vec<Option<(usize, usize)>>,
+}
+
+impl Open {
+    fn new(n: usize) -> Self {
+        Self {
+            buckets: vec![Vec::new(); 17],
+            slot: vec![None; n],
+        }
+    }
+
+    fn insert(&mut self, cell: usize, possible: u16) {
+        let b = possible.count_ones() as usize;
+        self.slot[cell] = Some((b, self.buckets[b].len()));
+        self.buckets[b].push(cell);
+    }
+
+    fn remove(&mut self, cell: usize) {
+        let Some((b, i)) = self.slot[cell].take() else {
+            return;
+        };
+        self.buckets[b].swap_remove(i);
+        if let Some(&moved) = self.buckets[b].get(i) {
+            self.slot[moved] = Some((b, i));
+        }
+    }
+
+    /// A random cell among those with the fewest possible tiles.
+    fn pick(&self, rng: &mut Rng) -> Option<usize> {
+        let bucket = self.buckets.iter().find(|b| !b.is_empty())?;
+        let i = ((rng.next_f32() * bucket.len() as f32) as usize).min(bucket.len() - 1);
+        Some(bucket[i])
+    }
 }
 
 #[cfg(test)]
@@ -233,6 +271,18 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A whole stage's worth of solid (hundreds of thousands of cells)
+    /// collapses in a moment: picking the next cell must not scan the grid.
+    #[test]
+    fn a_stage_sized_grid_collapses_quickly() {
+        let grid = block(600, 300);
+        let clock = std::time::Instant::now();
+        let tiles = collapse(&grid, &Weights::default(), &mut Rng::new(1));
+        let took = clock.elapsed().as_secs_f32();
+        assert!(tiles.iter().all(Option::is_some));
+        assert!(took < 2.0, "collapsing 180000 cells took {took} s");
     }
 
     #[test]

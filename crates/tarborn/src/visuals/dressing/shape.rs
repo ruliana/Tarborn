@@ -112,19 +112,38 @@ impl Shape {
                 })
             })
             .collect();
+        // Outside the bounds is solid; inside, each solid marks only the cells
+        // under its own box, so reading a stage costs its area plus the
+        // solids' areas, not cells times solids.
+        let centre = |x: usize, y: usize| origin + (Vec2::new(x as f32, y as f32) + 0.5) * cell;
         let mut solid = vec![false; width * height];
         for y in 0..height {
             for x in 0..width {
-                let p = origin + (Vec2::new(x as f32, y as f32) + 0.5) * cell;
-                let outside = p.x < lo.x || p.y < lo.y || p.x > hi.x || p.y > hi.y;
-                solid[y * width + x] = outside
-                    || solids.iter().zip(&boxes).any(|(poly, (a, b))| {
-                        p.x >= a.x
-                            && p.y >= a.y
-                            && p.x <= b.x
-                            && p.y <= b.y
-                            && inside_convex(poly, p)
-                    });
+                let p = centre(x, y);
+                solid[y * width + x] = p.x < lo.x || p.y < lo.y || p.x > hi.x || p.y > hi.y;
+            }
+        }
+        // The cells whose centres can fall in [a, b] along one axis, one
+        // cell of slack each way; the exact test below decides.
+        let span = |a: f32, b: f32, o: f32, n: usize| {
+            let first = (((a - o) / cell).floor() as isize - 1).max(0) as usize;
+            let last = ((((b - o) / cell).ceil() as isize + 1).max(0) as usize).min(n);
+            first..last
+        };
+        for (poly, (a, b)) in solids.iter().zip(&boxes) {
+            for y in span(a.y, b.y, origin.y, height) {
+                for x in span(a.x, b.x, origin.x, width) {
+                    let i = y * width + x;
+                    if solid[i] {
+                        continue;
+                    }
+                    let p = centre(x, y);
+                    solid[i] = p.x >= a.x
+                        && p.y >= a.y
+                        && p.x <= b.x
+                        && p.y <= b.y
+                        && inside_convex(poly, p);
+                }
             }
         }
 
@@ -546,6 +565,39 @@ mod tests {
             rect(v(0.0, 280.0), v(400.0, 300.0)),
             rect(v(150.0, 120.0), v(250.0, 140.0)),
         ]
+    }
+
+    /// Marking each solid's own cells finds exactly the cells that testing
+    /// every cell against every solid would, odd sizes and slants included.
+    #[test]
+    fn the_solid_mask_matches_testing_every_cell() {
+        let v = Vec2::new;
+        let mut solids = room();
+        solids.push(vec![v(60.0, 40.0), v(130.3, 40.0), v(97.1, 101.7)]);
+        solids.push(rect(v(301.0, 33.3), v(302.9, 211.1)));
+        solids.push(rect(v(250.5, 250.5), v(251.5, 251.5)));
+        for cell in [2.0, 3.3, 7.0] {
+            let params = ShapeParams { cell, ..params() };
+            let shape = Shape::read(&solids, &params);
+            let (lo, hi) = solids
+                .iter()
+                .flatten()
+                .fold((Vec2::MAX, Vec2::MIN), |(lo, hi), p| {
+                    (lo.min(*p), hi.max(*p))
+                });
+            for y in 0..shape.height {
+                for x in 0..shape.width {
+                    let p = shape.origin + (Vec2::new(x as f32, y as f32) + 0.5) * cell;
+                    let outside = p.x < lo.x || p.y < lo.y || p.x > hi.x || p.y > hi.y;
+                    let expected = outside || solids.iter().any(|s| inside_convex(s, p));
+                    assert_eq!(
+                        shape.solid[y * shape.width + x],
+                        expected,
+                        "cell {cell} at {p}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

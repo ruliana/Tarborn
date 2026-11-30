@@ -3,3 +3,4 @@
 .DS_Store
 sfx_out/
 crates/tarborn/logs/
+web/node_modules/

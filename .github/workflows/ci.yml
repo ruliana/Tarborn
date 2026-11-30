@@ -22,3 +22,37 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+
+  # Builds the browser version and plays it headless (web/smoke.mjs): the
+  # PR only merges if the web game gets from Start to a playing stage. The
+  # size pass (wasm-opt) is skipped; it doesn't change what runs.
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: web
+      - name: Install wasm-bindgen (the version in Cargo.lock)
+        run: |
+          version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          echo "WASM_BINDGEN_VERSION=$version" >> "$GITHUB_ENV"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ env.WASM_BINDGEN_VERSION }}
+      - run: web/build.sh dist
+      # The runner's own Chrome: Playwright's browser downloads lag behind
+      # new runner images, so only its library is installed.
+      - name: Install the headless browser driver
+        run: npm install --no-save --prefix web playwright@1.57.0
+      - name: Play the web build
+        run: SMOKE_CHROME="$(command -v google-chrome || command -v chromium)" node web/smoke.mjs dist
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-smoke-failure
+          path: smoke-failure.png
+          if-no-files-found: ignore

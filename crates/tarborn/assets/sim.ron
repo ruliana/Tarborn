@@ -35,6 +35,9 @@
         hitstop: 0.05,
         kill_hitstop: 0.09,
         hit_cooldown: 0.25,
+        // Tar never dies: a hit stuns it this long (no controls). It can't be
+        // hurt while stunned or for hurt_invulnerability after waking.
+        stun_time: 1.0,
         hurt_invulnerability: 1.0,
         hurt_knockback: (6.0, 10.0),
         pickup_radius: 0.4,

@@ -334,7 +334,11 @@ fn spikes_hurt_once_then_grant_invulnerability() {
         .filter(|e| matches!(e, Event::PlayerHurt { .. }))
         .count();
     assert_eq!(hurts, 1);
-    assert_eq!(sim.health, sim.max_health - 1);
+    assert_eq!(
+        sim.health, sim.max_health,
+        "a hit stuns, it never costs health"
+    );
+    assert!(sim.stunned());
     assert!(sim.player_invulnerable());
 }
 
@@ -352,13 +356,34 @@ fn lunging_through_spikes_is_safe() {
 }
 
 #[test]
-fn running_out_of_health_kills_the_player() {
+fn tar_never_dies_it_is_stunned_then_protected_after_waking() {
     let mut sim = Sim::new(flat_floor(), v(0.0, 0.6));
     sim.hazards.push(Solid::rect(v(-100.0, 0.0), v(100.0, 0.3)));
-    let events = run(&mut sim, Intent::default(), 10.0);
-    assert!(events.contains(&Event::PlayerDied));
-    assert!(sim.dead);
-    assert_eq!(sim.health, 0);
+    let stun = sim.combat.stun_time;
+    let grace = sim.combat.hurt_invulnerability;
+    let mut stunned_for = 0.0;
+    let mut hurts = Vec::new();
+    for tick in 0..ticks(10.0) {
+        let events = sim.step(Intent {
+            roll: 1.0,
+            ..Default::default()
+        });
+        if sim.stunned() {
+            stunned_for += DT;
+        }
+        for e in events {
+            if matches!(e, Event::PlayerHurt { .. }) {
+                hurts.push(tick as f32 * DT);
+            }
+        }
+    }
+    assert!(!sim.dead && sim.health == sim.max_health);
+    assert!((stunned_for - hurts.len() as f32 * stun).abs() < 0.1);
+    // Never hurt again until the stun and the grace after waking have passed.
+    for pair in hurts.windows(2) {
+        assert!(pair[1] - pair[0] >= stun + grace - 0.05, "{hurts:?}");
+    }
+    assert!(hurts.len() >= 3);
 }
 
 #[test]

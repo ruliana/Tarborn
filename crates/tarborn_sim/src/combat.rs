@@ -37,6 +37,10 @@ pub struct CombatParams {
     pub hitstop: f32,
     pub kill_hitstop: f32,
     pub hit_cooldown: f32,
+    /// Tar never dies: a hit stuns it for this long, controls dead.
+    pub stun_time: f32,
+    /// Invulnerable for the whole stun and this long after waking, so
+    /// enemies can't stun-lock it.
     pub hurt_invulnerability: f32,
     pub hurt_knockback: Vec2,
     pub pickup_radius: f32,
@@ -577,17 +581,13 @@ pub(crate) fn hurt_player(sim: &mut Sim, away: f32, events: &mut Vec<Event>) {
     if sim.player_invulnerable() || sim.dead {
         return;
     }
-    sim.health = sim.health.saturating_sub(1);
-    sim.hurt_left = sim.combat.hurt_invulnerability;
+    sim.stun_left = sim.combat.stun_time;
+    sim.hurt_left = sim.combat.stun_time + sim.combat.hurt_invulnerability;
     let k = sim.combat.hurt_knockback;
     sim.controller.cancel_moves(&mut sim.blob);
     sim.blob.unstick();
     sim.blob.set_velocity(Vec2::new(k.x * away, k.y));
     events.push(Event::PlayerHurt { health: sim.health });
-    if sim.health == 0 {
-        sim.dead = true;
-        events.push(Event::PlayerDied);
-    }
 }
 
 fn pickups(sim: &mut Sim, events: &mut Vec<Event>) {

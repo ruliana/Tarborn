@@ -113,6 +113,8 @@ pub struct Sim {
     pub health: u32,
     pub max_health: u32,
     pub dead: bool,
+    /// Seconds left stunned: Tar can't act, and can't be hurt.
+    pub stun_left: f32,
     pub tick: u64,
     /// The musical beat, counted in ticks. It keeps counting through
     /// hitstop, so the music never stutters on a hit.
@@ -167,6 +169,7 @@ impl Sim {
             arena_params: params.arena.clone(),
             contact_offsets: Vec::new(),
             dead: false,
+            stun_left: 0.0,
             tick: 0,
             clock: BeatClock::default(),
             beat_snap: BeatSnap::default(),
@@ -193,6 +196,11 @@ impl Sim {
         }
     }
 
+    /// True while Tar is stunned.
+    pub fn stunned(&self) -> bool {
+        self.stun_left > 0.0
+    }
+
     /// True while frozen by a hit.
     pub fn in_hitstop(&self) -> bool {
         self.hitstop_left > 0.0
@@ -214,6 +222,13 @@ impl Sim {
             self.pending_jump |= intent.jump_pressed;
             self.pending_lunge |= intent.lunge_pressed;
             return Vec::new();
+        }
+        if self.stun_left > 0.0 {
+            // Stunned: limp, with no input, until it wears off.
+            self.stun_left = (self.stun_left - DT).max(0.0);
+            self.pending_jump = false;
+            self.pending_lunge = false;
+            intent = Intent::default();
         }
         intent.jump_pressed |= std::mem::take(&mut self.pending_jump);
         // Holding jump keeps the body springy, unless gripping (then it shrinks).

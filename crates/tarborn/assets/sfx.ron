@@ -47,17 +47,6 @@
         // one while already touching the floor also sticks.
         stick_wall_normal_y: 0.3,
 
-        // Damage that plays an impact at full intensity.
-        impact_damage_full: 3.0,
-        // Hits from shockwaves and from enemies hurting each other play
-        // quieter than the player's direct hits.
-        shockwave_intensity: 0.4,
-        struck_intensity: 0.6,
-
-        slam_full_speed: 25.0,
-        bounce_full_speed: 12.0,
-        throw_full_speed: 20.0,
-
         // Enemy sounds fade with distance (m) from the blob: full volume
         // inside `near`, `far_volume` at `far` and beyond.
         hearing_near: 6.0,
@@ -70,6 +59,48 @@
 
         // How often (seconds) to check this file for changes.
         reload_interval: 0.5,
+
+        // The sound each moment of play makes (names in src/moment.rs).
+        // intensity (0..1) = base + per_power * charge + per_speed * m/s
+        // + per_damage * damage; a bounce reads the blob's speed. heard_at:
+        // it sounds where it happens, quieter far from the blob. landing: it
+        // is the blob touching down, so no landing sound plays too.
+        moments: {
+            "jump": (sound: "jump", intensity: (base: 1.0), heard_at: false, landing: false),
+            "launch": (sound: "launch", intensity: (per_power: 1.0), heard_at: false, landing: false),
+            "lunge": (sound: "lunge", intensity: (base: 1.0), heard_at: false, landing: false),
+            "slam_start": (sound: "slam_start", intensity: (base: 1.0), heard_at: false, landing: false),
+            "shrink": (sound: "shrink", intensity: (base: 1.0), heard_at: false, landing: false),
+            // Full at 25 m/s.
+            "slam": (sound: "slam", intensity: (per_speed: 0.04), heard_at: false, landing: true),
+            // Full at 12 m/s.
+            "bounce": (sound: "bounce", intensity: (per_speed: 0.0833333), heard_at: false, landing: true),
+            // The player's hits: full at 3 damage. Shockwaves play at 0.4 of
+            // that where they land, and enemies hurting each other at 0.6.
+            "hit_lunge": (sound: "impact", intensity: (per_damage: 0.3333333), heard_at: false, landing: false),
+            "hit_impact": (sound: "impact", intensity: (per_damage: 0.3333333), heard_at: false, landing: false),
+            "hit_slam": (sound: "impact_heavy", intensity: (per_damage: 0.3333333), heard_at: false, landing: false),
+            "hit_pogo": (sound: "pogo", intensity: (per_damage: 0.3333333), heard_at: false, landing: false),
+            "hit_shockwave": (sound: "impact", intensity: (per_damage: 0.1333333), heard_at: true, landing: false),
+            "struck": (sound: "impact", intensity: (per_damage: 0.2), heard_at: true, landing: false),
+            "kill": (sound: "kill", intensity: (base: 1.0), heard_at: true, landing: false),
+            "block": (sound: "block", intensity: (base: 1.0), heard_at: true, landing: false),
+            "grab": (sound: "grab", intensity: (base: 1.0), heard_at: false, landing: false),
+            // Full at 20 m/s.
+            "throw": (sound: "throw", intensity: (per_speed: 0.05), heard_at: false, landing: false),
+            "drop": (sound: "drop", intensity: (base: 1.0), heard_at: false, landing: false),
+            "dodge": (sound: "dodge", intensity: (base: 1.0), heard_at: false, landing: false),
+            "evade": (sound: "evade", intensity: (base: 1.0), heard_at: true, landing: false),
+            "quake": (sound: "quake", intensity: (base: 1.0), heard_at: true, landing: false),
+            "eaten": (sound: "eaten", intensity: (base: 1.0), heard_at: true, landing: false),
+            "wave": (sound: "wave", intensity: (base: 1.0), heard_at: false, landing: false),
+            "cleared": (sound: "cleared", intensity: (base: 1.0), heard_at: false, landing: false),
+            "hurt": (sound: "hurt", intensity: (base: 1.0), heard_at: false, landing: false),
+            "death": (sound: "death", intensity: (base: 1.0), heard_at: false, landing: false),
+            "heal": (sound: "heal", intensity: (base: 1.0), heard_at: false, landing: false),
+            "portal_charge": (sound: "portal_charge", intensity: (base: 1.0), heard_at: true, landing: false),
+            "portal_spit": (sound: "portal_spit", intensity: (base: 1.0), heard_at: true, landing: false),
+        },
     ),
 
     sounds: {

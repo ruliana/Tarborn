@@ -61,6 +61,29 @@ pub struct MusicFile {
     pub screens: pieces::ScreenParams,
     /// What gets logged per run, to tune the music against fun.
     pub telemetry: telemetry::TelemetryParams,
+    /// Which moments of play the player's drummer hears, by the game's
+    /// moment names, and the move each one is in the kits.
+    pub player_moves: std::collections::BTreeMap<String, PlayerMove>,
+}
+
+/// A moment of play the player's drummer answers.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PlayerMove {
+    /// The move's name in the style kits.
+    pub hit: String,
+    /// What makes it louder.
+    pub strength: MoveStrength,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+pub enum MoveStrength {
+    /// Always full.
+    Full,
+    /// The charge behind it (0..1).
+    Power,
+    /// Its speed, against the kit's `full_speed`.
+    Speed,
 }
 
 /// Enemy windups stretch (never shrink) so strikes land on the grid. The

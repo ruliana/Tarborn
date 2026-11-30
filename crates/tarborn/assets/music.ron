@@ -228,4 +228,25 @@
         // Beats around a hit within which band notes compete with it.
         mask_window: 0.125,
     ),
+
+    // The player is the drummer: these moments of play (names in the game's
+    // src/moment.rs) are drum hits, by the move names the style kits use.
+    // strength: Full, Power (the charge behind it) or Speed (against the
+    // kit's full_speed).
+    player_moves: {
+        "jump": (hit: "jump", strength: Full),
+        "launch": (hit: "launch", strength: Power),
+        "lunge": (hit: "lunge", strength: Full),
+        "slam": (hit: "slam", strength: Speed),
+        "bounce": (hit: "bounce", strength: Full),
+        "hit_lunge": (hit: "hit", strength: Full),
+        "hit_slam": (hit: "hit", strength: Full),
+        "hit_shockwave": (hit: "hit", strength: Full),
+        "hit_impact": (hit: "hit", strength: Full),
+        "hit_pogo": (hit: "pogo", strength: Full),
+        "kill": (hit: "kill", strength: Full),
+        "grab": (hit: "grab", strength: Full),
+        "throw": (hit: "throw", strength: Speed),
+        "dodge": (hit: "dodge", strength: Full),
+    },
 )

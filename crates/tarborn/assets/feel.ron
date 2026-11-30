@@ -16,10 +16,11 @@
     // rolls, so speed builds and carries (Gish). The 0 menu toggles it.
     momentum: 0.0,
     // Speed at full stick push, and how fast speed follows the stick (m/s per
-    // second) on the ground and in the air, at momentum 0.
+    // second), on the ground and in the air alike, at momentum 0. Both fade
+    // with the dial. Bouncy tar (Jump held) coasts: only pushing the other way
+    // slows it.
     run_speed: 11.0,
-    ground_control: 160.0,
-    air_control: 70.0,
+    control: 120.0,
     // Share of the rolling push kept at momentum 0, so the body still turns
     // as it runs.
     responsive_roll_share: 0.35,

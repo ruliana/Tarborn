@@ -133,7 +133,13 @@ fn rolling_into_a_dummy_from_any_run_up_does_not_hurt_it() {
                 closest < 1.3,
                 "{modes:?} gap={gap}: never reached the dummy"
             );
-            assert!(hits(&events).is_empty(), "{modes:?} gap={gap}: {events:?}");
+            // Running hurts nothing. A bouncy blob that hops onto the dummy
+            // and lands on top of it has pogoed, which is a move, not a run.
+            let hurt: Vec<_> = hits(&events)
+                .into_iter()
+                .filter(|k| *k != HitKind::Pogo)
+                .collect();
+            assert!(hurt.is_empty(), "{modes:?} gap={gap}: {events:?}");
         }
     }
 }

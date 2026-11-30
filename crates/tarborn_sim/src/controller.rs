@@ -103,10 +103,9 @@ pub struct FeelParams {
     pub momentum: f32,
     /// Speed the stick asks for at full push, in metres per second.
     pub run_speed: f32,
-    /// How fast speed follows the stick on the ground and in the air, in m/s
-    /// per second, at momentum 0. Scales down to nothing at momentum 1.
-    pub ground_control: f32,
-    pub air_control: f32,
+    /// How fast speed follows the stick, in m/s per second, on the ground and
+    /// in the air alike, at momentum 0. Scales down to nothing at momentum 1.
+    pub control: f32,
     /// Share of the rolling push (`roll_accel`, `air_accel`) kept at momentum
     /// 0, so the body still turns as it runs. Full at momentum 1.
     pub responsive_roll_share: f32,
@@ -727,52 +726,47 @@ impl Controller {
         height * (1.0 + level)
     }
 
-    /// MOMENTUM DIAL: pulls the blob's horizontal speed toward what the
-    /// stick asks for, as much as the dial allows (none at momentum 1).
+    /// MOMENTUM DIAL. One rule for the whole body, on the ground and in the
+    /// air alike: horizontal speed follows the stick, as much as the dial
+    /// allows (not at all at momentum 1, where the blob only rolls).
     ///
-    /// On the ground speed follows the stick both ways: a push runs at
-    /// `run_speed` and letting go stops. In the air it also follows the
-    /// stick, except that it never slows what a launch, bounce or hit gave:
-    /// speed above the stick's is kept when pushing the same way, and for
-    /// `steer_pause` after a launch (or while bouncy) nothing slows the blob.
-    /// A bouncy blob on the ground keeps any speed beyond `run_speed`.
-    /// Gripping leaves the blob to the surface it holds.
+    /// - The stick asks for `run_speed` at full push, and speed is pulled
+    ///   toward that at `control` metres per second per second, up or down:
+    ///   a push speeds Tar up, letting go slows it, pushing the other way
+    ///   turns it around. The pull is `1 - momentum` of `control`.
+    /// - Bouncy tar (Jump held) is frictionless, so it coasts: only a push
+    ///   the other way slows it, which keeps pinball rides and slides.
+    /// - For `steer_pause` after a launch or a hit, the stick can add speed
+    ///   but not take it, so what an impulse gave isn't cancelled at once.
+    /// - Holding Grip, lunging and slamming leave the blob to the surface it
+    ///   holds or the move it is making.
     fn steer(&mut self, blob: &mut Blob, intent: Intent, dt: f32) {
         self.steer_pause_left = (self.steer_pause_left - dt).max(0.0);
         let p = &self.params;
-        let authority = 1.0 - p.momentum.clamp(0.0, 1.0);
+        let dial = p.momentum.clamp(0.0, 1.0);
+        let authority = 1.0 - dial;
+        // The rolling push keeps the body turning as it runs, whatever the
+        // dial says; steering alone sets how fast it goes.
         blob.drive_scale = if intent.modes.sticky {
             1.0
         } else {
-            p.responsive_roll_share + (1.0 - p.responsive_roll_share) * (1.0 - authority)
+            p.responsive_roll_share + (1.0 - p.responsive_roll_share) * dial
         };
         if authority <= 0.0 || self.is_lunging() || self.slamming || intent.modes.sticky {
             return;
         }
-        // On the ground means on a floor: a wall is not something to run on.
-        let grounded = blob.support_normal(intent.modes).is_some();
         let input = if intent.roll.abs() > p.stick_deadzone {
             intent.roll.clamp(-1.0, 1.0)
         } else {
             0.0
         };
-        let target = input * p.run_speed;
         let vx = blob.velocity().x;
-        let rate = authority
-            * if grounded {
-                p.ground_control
-            } else {
-                p.air_control
-            };
-        let change = (target - vx).clamp(-rate * dt, rate * dt);
+        let rate = authority * p.control;
+        let change = (input * p.run_speed - vx).clamp(-rate * dt, rate * dt);
         let slows = (vx + change).abs() < vx.abs();
-        let keeps_launch = !grounded && (self.steer_pause_left > 0.0 || intent.modes.bouncy);
-        let keeps_speed = !grounded && input * vx > 0.0 && vx.abs() > target.abs();
-        // A bouncy blob slides nearly frictionless: what is beyond running
-        // speed (a pinball ride) stays, though it is slowed down to it by
-        // letting Jump go.
-        let keeps_slide = grounded && intent.modes.bouncy && vx.abs() > p.run_speed;
-        if slows && (keeps_launch || keeps_speed || keeps_slide) {
+        let opposed = input * vx < 0.0;
+        let coasts = intent.modes.bouncy && !opposed;
+        if slows && (self.steer_pause_left > 0.0 || coasts) {
             return;
         }
         // Steering never pushes into a wall it is already touching: the

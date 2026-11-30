@@ -1,0 +1,90 @@
+(
+    id: "ind-0013",
+    meta: (
+        seed: 9778231605760336522,
+        derivation: "industrial 1x1: in0=c0.Low(Left) out1=c0.Low(Right)[b1] | c0 Tunnel[b1] [Guard, Brute]",
+        generator: "tarborn_pcg realise v1",
+        set: Some("industrial"),
+        source: Some((
+            grammar: "industrial",
+            shape: "1x1",
+            cells: [(at: (0, 0), portals: [Low(Left), Low(Right)], section: Tunnel, band: 1, access: [], enemies: [Guard, Brute], seed: 8801515349743116876)],
+            sockets: [(0, Low(Left)), (0, Low(Right))],
+            bands: [0, 1],
+            links: [],
+            seed: 9778231605760336522,
+        )),
+    ),
+    bounds: ((0.0, 0.0), (22.0, 12.0)),
+    solids: [
+        Rect((0.0, 11.0), (22.0, 12.0)),
+        Rect((0.0, 5.0), (1.0, 11.25)),
+        Rect((6.5, 5.0), (16.5, 11.25)),
+        Rect((21.0, 5.0), (22.0, 11.25)),
+        Rect((0.0, 0.0), (22.0, 2.0)),
+    ],
+    hazards: [],
+    pickups: [],
+    overheal: [],
+    enemies: [
+        (
+            kind: Guard,
+            at: (8.587744, 2.6499999),
+            facing: 1.0,
+            state: Unaware,
+        ),
+        (
+            kind: Brute,
+            at: (13.866327, 2.95),
+            facing: 1.0,
+            state: Unaware,
+        ),
+    ],
+    sockets: [
+        (
+            side: Left,
+            at: 3.5,
+            width: 3.0,
+            kind: Walk,
+        ),
+        (
+            side: Right,
+            at: 3.5,
+            width: 3.0,
+            kind: Walk,
+        ),
+    ],
+    reward_slots: [
+        (
+            at: (3.0, 3.2),
+            socket: 0,
+        ),
+        (
+            at: (19.0, 3.2),
+            socket: 1,
+        ),
+    ],
+    routes: [
+        (
+            from: 0,
+            to: 1,
+            scores: Some((diversity: 1.548795, complexity: 8.0, difficulty: 0.77212954, novelty: 0.58, length: 266.0)),
+            band: Some(1),
+            shortcut: false,
+            sticky: false,
+            pacifist: Some(Blocked),
+        ),
+        (
+            from: 1,
+            to: 0,
+            scores: Some((diversity: 0.9182958, complexity: 3.0, difficulty: 0.5999894, novelty: 0.16666667, length: 305.0)),
+            band: Some(0),
+            shortcut: false,
+            sticky: false,
+            pacifist: Some(Blocked),
+        ),
+    ],
+    spawn: None,
+    view: None,
+    waves: [],
+)

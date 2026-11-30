@@ -1,7 +1,7 @@
 // The tar blob: the sim's outline polygon, rounded outwards, shaded as a
 // glossy bead. A colored rim shows the blob's state, and a thick ink line
-// around the silhouette (with an optional pale line inside it) gives it a
-// cartoon look.
+// around the silhouette (a pale line inside it, a thin halo outside it)
+// gives it a cartoon look.
 import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
 
 struct Tar {
@@ -26,6 +26,8 @@ struct Tar {
     // x = pale inner line width in pixels (0 = none), y = share of the ink
     // drawn outside the silhouette (the rest eats into the body).
     gap_width: vec4<f32>,
+    // rgb = halo color, a = halo width in pixels just outside the ink.
+    halo: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> tar: Tar;
@@ -69,7 +71,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let ink = tar.outline.a;
     let outside = ink * clamp(tar.gap_width.y, 0.0, 1.0);
     let edge = sd(p);
-    let alpha = 1.0 - smoothstep(outside - tar.aa, outside + tar.aa, edge);
+    let halo = tar.halo.a;
+    let alpha = 1.0 - smoothstep(outside + halo - tar.aa, outside + halo + tar.aa, edge);
     if alpha <= 0.0 {
         discard;
     }
@@ -98,6 +101,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             color = mix(color, tar.gap.rgb, inner * tar.gap.a);
         }
         color = mix(color, tar.outline.rgb, smoothstep(-tar.aa, tar.aa, d));
+        if halo > 0.0 {
+            color = mix(color, tar.halo.rgb, smoothstep(ink - tar.aa, ink + tar.aa, d));
+        }
     }
     return vec4<f32>(color, alpha);
 }

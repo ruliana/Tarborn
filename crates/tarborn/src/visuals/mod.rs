@@ -345,7 +345,7 @@ fn build_level(
         .iter()
         .map(|s| s.vertices.clone())
         .collect();
-    let lines = Lines::new(&tuning, &ink_choice);
+    let lines = Lines::dressing(&tuning, &ink_choice);
     if built.solids == solids
         && built.tuning.as_ref() == Some(&*tuning)
         && built.lines == Some(lines)
@@ -386,10 +386,18 @@ fn level_fill(sim: &Sim, tuning: &VisualTuning, lines: &Lines) -> Fill {
                 Vec2::new(x + w * 0.5, hi.y.max(top)),
             ]
         };
-        // Ink behind every tooth first, so neighbours share one zigzag line.
-        let (out, inside) = lines.split(lines.weight(Tier::Terrain, w * 0.5));
+        // Halo, then ink, behind every tooth first, so neighbours share one
+        // zigzag line.
+        let line = lines.weight(Tier::Outline, w * 0.5);
+        let (out, inside) = lines.split(line);
+        let halo = lines.halo(line);
+        if halo > 0.0 {
+            for k in 0..teeth {
+                fill.polygon(&face::grow(&tooth(k), out + halo), lines.halo_color());
+            }
+        }
         for k in 0..teeth {
-            fill.polygon(&face::grow(&tooth(k), out), lines.color(hazard));
+            fill.polygon(&face::grow(&tooth(k), out), lines.color());
         }
         for k in 0..teeth {
             fill.polygon(&face::grow(&tooth(k), -inside), hazard);
@@ -526,7 +534,7 @@ fn build_actors(
     let dark_color = srgb(f.dark.color);
     // Anything drawn above the dark that isn't meant to glow is darkened with it.
     let shade = |c: Color| c.mix(&dark_color, dark);
-    let lines = Lines::new(&tuning, &ink_choice);
+    let lines = Lines::characters(&tuning, &ink_choice);
     let mut fill = Fill::default();
     let mut eyes = Fill::default();
 
@@ -601,10 +609,7 @@ fn build_actors(
         let body: Vec<Vec2> = body.into_iter().map(|p| pose.apply(p)).collect();
         let middle = body.iter().copied().sum::<Vec2>() / body.len().max(1) as f32;
         let color = enemy_fill(enemy, t);
-        let line_color = lines.color(crate::kind_color(enemy.kind));
-        let (out, inside) = lines.split(lines.weight(Tier::Actor, r));
-        fill.star(middle, &face::grow(&body, out), line_color);
-        fill.star(middle, &face::grow(&body, -inside), color);
+        ink::star(&mut fill, &lines, middle, &body, r, color);
         stains.draw_enemy(&mut fill, i, at, r, enemy.facing, &pose, &tuning.stains);
         if enemy.kind == EnemyKind::Guard {
             let b = &tuning.baton;
@@ -613,15 +618,14 @@ fn build_actors(
             let now_pose = faces.batons[i].map_or(want, |p| p.lerp(want, k));
             faces.batons[i] = Some(now_pose);
             let (grip, dir) = now_pose.place(r, enemy.facing);
-            baton::draw(
-                &mut fill,
-                b,
-                pose.apply(at + grip),
-                dir,
-                r,
-                lines.weight(Tier::Actor, b.width * 0.5),
-                line_color,
-            );
+            // A baton in hand never reaches below the guard's feet, so it
+            // can't sink into the floor it stands on.
+            let dir = if carried {
+                dir
+            } else {
+                baton::above(grip, dir, b.length * r, -r)
+            };
+            baton::draw(&mut fill, b, pose.apply(at + grip), dir, r, &lines);
         }
 
         // Where it looks.
@@ -678,9 +682,7 @@ fn build_actors(
             center = base + Vec2::new(set.offset.0 * enemy.facing * r + sway, set.stalk * r);
             let bulb = set.size.0.max(set.size.1) * r * mood.scale * 0.65;
             eyes.segment(base, center, bulb * 0.5, shade(color));
-            let (out, inside) = lines.split(lines.weight(Tier::Actor, bulb));
-            eyes.circle(center, bulb + out, 14, shade(line_color));
-            eyes.circle(center, bulb - inside, 14, shade(color));
+            ink::circle(&mut eyes, &lines, center, bulb, 14, shade(color));
         }
         let size = Vec2::new(set.size.0, set.size.1) * r * mood.scale;
         let iris = if attacking {
@@ -769,11 +771,9 @@ fn build_actors(
 
     let danger = srgb(t.danger);
     let shot_r = SPIT_RADIUS * PIXELS_PER_METER * t.spit_radius_scale;
-    let (shot_out, shot_in) = lines.split(lines.weight(Tier::Actor, shot_r));
     for shot in &sim.projectiles {
         let at = shot.position * PIXELS_PER_METER;
-        fill.circle(at, shot_r + shot_out, 14, lines.color(danger));
-        fill.circle(at, shot_r - shot_in, 14, danger);
+        ink::circle(&mut fill, &lines, at, shot_r, 14, danger);
     }
 
     // Tar drops: inked like the blob, with the same pale line inside.
@@ -898,24 +898,11 @@ fn tar_drop(
     lines: &Lines,
 ) {
     let tar = srgb(tuning.tar.body);
-    let (out, inside) = lines.split(lines.weight(Tier::Actor, r));
     let gap = &tuning.tar.ink_gap;
-    fill.circle(at, r + out, 16, lines.color(tar));
-    if inside > 0.0 && gap.width > 0.0 {
-        let pale = tar.mix(&srgb(gap.color), gap.strength.clamp(0.0, 1.0));
-        fill.circle(at, r - inside, 16, pale);
-    }
-    fill.circle(
-        at,
-        r - inside
-            - if inside > 0.0 {
-                gap.width.max(0.0)
-            } else {
-                0.0
-            },
-        16,
-        tar,
-    );
+    let pale = tar.mix(&srgb(gap.color), gap.strength.clamp(0.0, 1.0));
+    let body = ink::circle(fill, lines, at, r, 16, pale);
+    let gap_width = if body < r { gap.width.max(0.0) } else { 0.0 };
+    fill.circle(at, body - gap_width, 16, tar);
     let shine = srgb(tuning.tar.highlight);
     for (x, y, size) in shines {
         fill.circle(at + Vec2::new(*x, *y) * r, r * size, 8, shine);
@@ -1132,6 +1119,8 @@ pub struct TarUniform {
     /// x = pale inner line width in pixels, y = share of the ink outside
     /// the silhouette.
     gap_width: Vec4,
+    /// rgb = halo color, a = halo width in pixels outside the ink.
+    halo: Vec4,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug, Default)]
@@ -1193,14 +1182,17 @@ fn update_tar(
     u.light = Vec4::new(t.light.0, t.light.1, t.light.2, t.spec_power);
     u.strength = Vec4::new(t.spec_strength, t.rim_strength, t.rim_power, t.tint_body);
     // The ink: the actor tier around the blob, capped by its size.
-    let lines = Lines::new(&tuning, &ink_choice);
+    let lines = Lines::characters(&tuning, &ink_choice);
     let (lo, hi) = outline.iter().fold((Vec2::MAX, Vec2::MIN), |(lo, hi), v| {
         (lo.min(*v), hi.max(*v))
     });
     let radius = (hi - lo).min_element() * 0.5 + t.round;
-    let ink = lines.weight(Tier::Actor, radius);
+    let ink = lines.weight(Tier::Outline, radius);
     let (outside, _) = lines.split(ink);
-    let ink_color = lines.color(srgb(t.body)).to_linear();
+    let ink_color = lines.color().to_linear();
+    let halo = lines.halo(ink);
+    let halo_color = lines.halo_color().to_linear();
+    u.halo = Vec4::new(halo_color.red, halo_color.green, halo_color.blue, halo);
     u.outline = Vec4::new(ink_color.red, ink_color.green, ink_color.blue, ink);
     // The pale line only makes sense alongside the ink.
     let gap = if ink > 0.0 {
@@ -1221,7 +1213,7 @@ fn update_tar(
     };
 
     // Cover the outline plus the rounding, the ink and a margin for soft edges.
-    let pad = t.round + outside + t.aa + 2.0;
+    let pad = t.round + outside + halo + t.aa + 2.0;
     let (lo, hi) = (lo - pad, hi + pad);
     transform.translation = ((lo + hi) * 0.5).extend(TAR_Z);
     transform.scale = (hi - lo).extend(1.0);

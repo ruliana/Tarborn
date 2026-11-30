@@ -103,40 +103,49 @@ fn mushroom(fill: &mut Fill, base: Vec2, up: Vec2, size: f32, stem: Rgb, cap: Rg
 
 // ------------------------------------------------------------------ ink
 
-/// The ground's ink line: the open-air contour of every solid, terrain
-/// weight, in the body's hue. Drawn over the strips and corners.
-pub fn terrain_ink(shape: &Shape, set: &DressingSet, lines: &Lines, fill: &mut Fill) {
-    let w = lines.weight(Tier::Terrain, f32::MAX);
+/// The ground's outline: the open-air contour of every solid, with its halo
+/// on the open side. Drawn over the strips and corners.
+pub fn terrain_ink(shape: &Shape, lines: &Lines, fill: &mut Fill) {
+    let w = lines.weight(Tier::Outline, f32::MAX);
     if w <= 0.0 {
         return;
     }
     let (out, inside) = lines.split(w);
-    // Centre of the line, measured outward from the edge.
-    let shift = (out - inside) * 0.5;
-    let color = lines.color(srgb(set.body.fill));
+    let halo = lines.halo(w);
     for contour in &shape.contours {
-        let n = contour.len();
-        if n < 3 {
-            continue;
+        // The halo from the ink's inner edge out past it, then the ink: a
+        // centre shift (outward from the edge) and a width each.
+        if halo > 0.0 {
+            let pts = offset_loop(shape, contour, (out + halo - inside) * 0.5);
+            fill.polyline(&pts, w + halo, lines.halo_color());
         }
-        let mut pts: Vec<Vec2> = (0..n)
-            .map(|i| {
-                let p = contour[i];
-                let t = (contour[(i + 1) % n] - contour[(i + n - 1) % n]).normalize_or_zero();
-                let mut normal = t.perp();
-                // Point the normal into the open.
-                if shape.is_solid(p + normal * shape.cell)
-                    && !shape.is_solid(p - normal * shape.cell)
-                {
-                    normal = -normal;
-                }
-                p + normal * shift
-            })
-            .collect();
-        pts.push(pts[0]);
-        pts.push(pts[1]);
-        fill.polyline(&pts, w, color);
+        let pts = offset_loop(shape, contour, (out - inside) * 0.5);
+        fill.polyline(&pts, w, lines.color());
     }
+}
+
+/// A closed contour moved `shift` px into the open (negative: into the
+/// solid), repeated at the end so a polyline closes it.
+fn offset_loop(shape: &Shape, contour: &[Vec2], shift: f32) -> Vec<Vec2> {
+    let n = contour.len();
+    if n < 3 {
+        return Vec::new();
+    }
+    let mut pts: Vec<Vec2> = (0..n)
+        .map(|i| {
+            let p = contour[i];
+            let t = (contour[(i + 1) % n] - contour[(i + n - 1) % n]).normalize_or_zero();
+            let mut normal = t.perp();
+            // Point the normal into the open.
+            if shape.is_solid(p + normal * shape.cell) && !shape.is_solid(p - normal * shape.cell) {
+                normal = -normal;
+            }
+            p + normal * shift
+        })
+        .collect();
+    pts.push(pts[0]);
+    pts.push(pts[1]);
+    pts
 }
 
 // ------------------------------------------------------------------ interior
@@ -220,10 +229,10 @@ pub fn interior(shape: &Shape, set: &DressingSet, seam: f32, rng: &mut Rng, fill
 // ------------------------------------------------------------------ strips
 
 pub fn strips(shape: &Shape, set: &DressingSet, lines: &Lines, rng: &mut Rng, fill: &mut Fill) {
-    // Seams between plates: the trim's hue in ink, detail weight.
+    // Seams between plates: ink, detail weight.
     let seam = (
         lines.weight(Tier::Detail, set.body.trim_depth * 0.5),
-        lines.color(srgb(set.body.trim)),
+        lines.color(),
     );
     for run in &shape.runs {
         let pieces = match run.class {
@@ -521,7 +530,7 @@ pub fn corners(
                             })
                             .collect()
                     };
-                    let edge = lines.color(srgb(*color));
+                    let edge = lines.color();
                     clipped(fill, solids, &square(size * 0.5 + edge_width), edge);
                     clipped(fill, solids, &square(size * 0.5), srgb(*color));
                     dot(fill, at + inward * *bolt_depth, bolt.radius.0, 0.0, bolt);
@@ -542,7 +551,7 @@ pub fn corners(
                         }));
                         pts
                     };
-                    let edge = lines.color(srgb(*color));
+                    let edge = lines.color();
                     clipped(fill, solids, &sector(radius + edge_width), edge);
                     clipped(fill, solids, &sector(*radius), srgb(*color));
                     for k in 0..*bolts {

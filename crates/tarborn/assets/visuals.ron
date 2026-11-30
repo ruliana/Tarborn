@@ -2,25 +2,38 @@
 // Edit while the game runs (cargo run): the file is re-read about twice a second.
 // Colors are sRGB, 0..1. Distances are world pixels (48 px = 1 m).
 (
-    // The one line style every outline shares (filled looks). A line takes
-    // the hue of what it outlines, darkened to line_lightness, and its weight
-    // from its tier: actors (Tar, enemies, what they hold and throw, drops)
-    // thickest, the ground's contour and hazards a step thinner, lines inside
-    // a shape (eye rims, seams, dressing piece edges) thin. Effects (portals,
-    // rings, stains) and the distance (hanging parts, skyline) get no ink.
-    // The toggle menu (0) "Ink lines" cycles `scales` over every weight.
+    // Ink lines (filled looks): one style for characters (Tar, enemies,
+    // what they hold and throw, drops) and one for the dressing (the
+    // ground's outline, spikes, seams and dressing pieces), same numbers for
+    // now. Outlines go around silhouettes, `outline` px of `color`, with a
+    // `halo` px line of `halo_color` just outside for contrast. Detail lines
+    // sit inside a shape (eye rims, seams, piece edges): same ink, `detail`
+    // px, no halo. `outside` is the share of an outline outside the
+    // silhouette (the rest eats into the shape, so sizes barely change); a
+    // line is at most `max_share` of its shape's smallest radius. Effects and
+    // the distance (portals, rings, stains, hanging parts, skyline) get no
+    // ink. The toggle menu (0) "Ink lines" cycles `scales` over every weight.
     ink: (
-        line_lightness: 0.3,
+        characters: (
+            color: (0.0, 0.0, 0.0),
+            outline: 4.0,
+            detail: 2.0,
+            halo: 1.0,
+            halo_color: (1.0, 1.0, 1.0),
+            outside: 0.3,
+            max_share: 0.4,
+        ),
+        dressing: (
+            color: (0.0, 0.0, 0.0),
+            outline: 4.0,
+            detail: 2.0,
+            halo: 1.0,
+            halo_color: (1.0, 1.0, 1.0),
+            outside: 0.3,
+            max_share: 0.4,
+        ),
         // Marks and telegraph lines over the scene, not outlines.
         mark_lightness: 0.42,
-        actor: 5.0,
-        terrain: 4.0,
-        detail: 2.0,
-        // Share of a line outside the silhouette; the rest eats into the
-        // shape, so sizes barely change.
-        outside: 0.3,
-        // A line is at most this share of its shape's smallest radius.
-        max_share: 0.4,
         scales: [0.0, 0.5, 1.0, 1.5],
         start: 2,
     ),

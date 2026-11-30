@@ -343,16 +343,18 @@ fn spikes_hurt_once_then_grant_invulnerability() {
 }
 
 #[test]
-fn lunging_through_spikes_is_safe() {
+fn lunging_into_spikes_stuns() {
+    // An attack's invulnerability guards against enemies, not the level.
     let mut sim = Sim::new(flat_floor(), v(-3.0, 0.6));
     run(&mut sim, Intent::default(), 1.0);
     sim.hazards.push(Solid::rect(v(-1.0, 0.0), v(-0.5, 0.3)));
     let mut events = sim.step(lunge(v(1.0, 0.0)));
     events.extend(run(&mut sim, Intent::default(), 0.15));
     assert!(
-        !events.iter().any(|e| matches!(e, Event::PlayerHurt { .. })),
+        events.iter().any(|e| matches!(e, Event::PlayerHurt { .. })),
         "{events:?}"
     );
+    assert!(sim.stunned());
 }
 
 #[test]

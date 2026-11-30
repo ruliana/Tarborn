@@ -745,8 +745,13 @@ impl<'a> Assembler<'a> {
                     Side::Left | Side::Right => socket.inward(),
                     Side::Top | Side::Bottom => Vec2::X,
                 };
+                // In the middle of a raster column, so the floor it finds
+                // is the floor under it, never the one beside a seam.
+                let grid = self.realise.grid;
                 let top = slot.at + shift + along * p.inset;
-                let Some(at) = (0..=(p.max_drop / step) as usize)
+                let column = ((top.x - raster.origin.x) / grid).floor();
+                let top = Vec2::new(raster.origin.x + (column + 0.5) * grid, top.y);
+                let Some(open) = (0..=(p.max_drop / step) as usize)
                     .map(|k| top - Vec2::Y * (k as f32 * step))
                     .take_while(|q| !raster.solid_at(*q))
                     .last()
@@ -754,6 +759,9 @@ impl<'a> Assembler<'a> {
                 else {
                     continue;
                 };
+                // The foot rests on the floor's top face.
+                let below = ((open.y - step - raster.origin.y) / grid).floor();
+                let at = Vec2::new(open.x, raster.origin.y + (below + 1.0) * grid);
                 for way in ways.iter().filter(|r| r.combat_wins(p.min_saves)) {
                     let (a, bb) = chunk.sockets[way.to].ends(chunk.bounds);
                     let target = (a + bb) * 0.5 + shift;
@@ -866,7 +874,6 @@ impl<'a> Assembler<'a> {
                 }
             }
         }
-        let signs = self.signs(b, &raster);
         for (at, over) in rewards {
             if over {
                 stage.overheal.push(at);
@@ -899,6 +906,9 @@ impl<'a> Assembler<'a> {
         let mid = (a + bb) * 0.5 + sshift;
         let floor = mid.y - ss.width * 0.5;
         stage.spawn = Some(Vec2::new(mid.x, floor + 0.6) + ss.inward() * self.stage.spawn_inset);
+        // Signs stand on the finished solids: after every seal and the
+        // exit pocket are carved.
+        let signs = self.signs(b, &raster);
         stage.solids = raster
             .rects(r.overlap)
             .into_iter()

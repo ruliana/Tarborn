@@ -115,6 +115,7 @@ pub struct Texts {
     pub loading_tutorial: String,
     pub chunks: String,
     pub chunk_list: String,
+    pub editor: String,
     pub quit: String,
     /// The one-tap music ratings on the pause and run-over menus, and the
     /// mark next to the one picked.
@@ -140,6 +141,8 @@ pub enum Screen {
     Paused,
     /// The list of chunk files to playtest one by one.
     Chunks,
+    /// The chunk editor; the editor itself draws and reads input.
+    Editor,
     /// Fading out after the exit, before loading the next stage.
     Transition,
     RunOver,
@@ -166,6 +169,8 @@ pub enum Item {
     Start,
     /// Open the list of chunk files.
     Chunks,
+    /// Open the chunk editor.
+    Editor,
     /// Play the tutorial stage.
     Tutorial,
     /// Play entry `i` of [`Flow::chunks`].
@@ -214,6 +219,8 @@ pub enum Signal {
     Exit {
         health: u32,
     },
+    /// The editor starts or stops playtesting its chunk.
+    Playtest(bool),
     /// The blob died.
     Died,
     /// The longest combo so far in this stage.
@@ -239,6 +246,8 @@ pub enum Order {
     LoadTutorial,
     /// Read the list of chunk files again into [`Flow::chunks`].
     ScanChunks,
+    /// Open the chunk editor on a fresh or the last chunk.
+    OpenEditor,
     /// Roll a random seed and send it back as [`Signal::Seed`].
     RandomSeed,
     /// Something to log for telemetry: every screen change.
@@ -276,6 +285,8 @@ pub struct Flow {
     pub chunks: Vec<String>,
     /// Why the last stage or chunk failed to load, shown on the menus.
     pub error: Option<String>,
+    /// The editor is playing its chunk (Tab), rather than editing it.
+    pub playtest: bool,
     /// Health carried into the next stage.
     carried: Option<u32>,
     loaded: bool,
@@ -299,6 +310,7 @@ impl Flow {
             cursor: 0,
             chunks: Vec::new(),
             error: None,
+            playtest: false,
             carried: None,
             loaded: false,
             dead: false,
@@ -318,20 +330,20 @@ impl Flow {
             Screen::Loading => 1.0,
             Screen::Start | Screen::RunOver | Screen::Chunks => p.dim,
             Screen::Paused => p.pause_dim,
-            Screen::Playing => 0.0,
+            Screen::Playing | Screen::Editor => 0.0,
         }
     }
 
     /// True while the simulation should advance.
     pub fn simulating(&self) -> bool {
-        self.screen == Screen::Playing
+        self.screen == Screen::Playing || (self.screen == Screen::Editor && self.playtest)
     }
 
     /// The menu on the current screen, top to bottom; empty when there is
     /// none.
     pub fn menu(&self) -> Vec<Item> {
         match self.screen {
-            Screen::Start => [Item::Start, Item::Seed, Item::Chunks]
+            Screen::Start => [Item::Start, Item::Seed, Item::Chunks, Item::Editor]
                 .into_iter()
                 .chain((0..self.params.rooms.len()).map(Item::Room))
                 .chain([Item::Tutorial])
@@ -361,7 +373,7 @@ impl Flow {
                 Item::RateMusic(1),
                 Item::RateMusic(-1),
             ],
-            Screen::Loading | Screen::Playing | Screen::Transition => Vec::new(),
+            Screen::Loading | Screen::Playing | Screen::Transition | Screen::Editor => Vec::new(),
         }
     }
 
@@ -384,6 +396,7 @@ impl Flow {
             Item::Room(i) => self.params.rooms[i].1.clone(),
             Item::Resume => t.resume.clone(),
             Item::Chunks => t.chunks.clone(),
+            Item::Editor => t.editor.clone(),
             Item::Tutorial => t.tutorial.clone(),
             Item::Chunk(i) => self.chunks.get(i).cloned().unwrap_or_default(),
             Item::ChunkList => t.chunk_list.clone(),
@@ -481,6 +494,7 @@ impl Flow {
 
     fn quit(&mut self, orders: &mut Vec<Order>) {
         self.mode = Mode::Run;
+        self.playtest = false;
         self.enter(Screen::Start, orders);
     }
 
@@ -589,6 +603,9 @@ impl Flow {
                 self.enter(Screen::Paused, orders);
             }
             (Screen::Paused, Signal::Back) => self.resume(orders),
+            (Screen::Editor, Signal::Playtest(on)) => self.playtest = *on,
+            (Screen::Editor, Signal::Back) if self.playtest => self.playtest = false,
+            (Screen::Editor, Signal::Back) => self.quit(orders),
             (Screen::Loading, Signal::Back) if matches!(self.mode, Mode::Chunk(_)) => {
                 self.chunk_list(orders);
             }
@@ -605,6 +622,11 @@ impl Flow {
             Item::Start | Item::Again => self.start_run(orders),
             Item::Seed => orders.push(Order::RandomSeed),
             Item::Chunks => self.chunk_list(orders),
+            Item::Editor => {
+                self.playtest = false;
+                self.enter(Screen::Editor, orders);
+                orders.push(Order::OpenEditor);
+            }
             Item::Tutorial => self.load_tutorial(orders),
             Item::Chunk(i) => self.load_chunk(i, orders),
             Item::ChunkList => self.chunk_list(orders),
@@ -767,13 +789,40 @@ mod tests {
     }
 
     #[test]
+    fn the_editor_opens_from_the_start_menu_and_playtests_on_demand() {
+        let mut f = flow();
+        f.update(TICK, &[Signal::Down, Signal::Down, Signal::Down]);
+        assert_eq!(f.menu()[f.cursor], Item::Editor);
+        let orders = f.update(TICK, &[Signal::Confirm]);
+        assert_eq!(f.screen, Screen::Editor);
+        assert!(orders.contains(&Order::OpenEditor));
+        assert_eq!(f.fade(), 0.0);
+        assert!(!f.simulating(), "editing is a frozen world");
+        f.update(TICK, &[Signal::Playtest(true)]);
+        assert!(f.simulating());
+        // Escape stops the playtest first, then leaves the editor.
+        f.update(TICK, &[Signal::Back]);
+        assert_eq!(f.screen, Screen::Editor);
+        assert!(!f.simulating());
+        f.update(TICK, &[Signal::Back]);
+        assert_eq!(f.screen, Screen::Start);
+    }
+
+    #[test]
     fn debug_rooms_open_from_the_start_screen_and_escape_back() {
         let mut f = flow();
         let p = f.params.clone();
-        // Down past Start, Seed and the chunk list, to the second room.
+        // Down past Start, Seed, the chunk list and the editor, to the
+        // second room.
         f.update(
             TICK,
-            &[Signal::Down, Signal::Down, Signal::Down, Signal::Down],
+            &[
+                Signal::Down,
+                Signal::Down,
+                Signal::Down,
+                Signal::Down,
+                Signal::Down,
+            ],
         );
         assert_eq!(f.menu()[f.cursor], Item::Room(1));
         assert_eq!(p.rooms[1].0, "arena");
@@ -909,7 +958,7 @@ mod tests {
     fn menus_wrap_and_answer_the_pointer() {
         let mut f = flow();
         let n = f.menu().len();
-        assert_eq!(n, 4 + f.params.rooms.len());
+        assert_eq!(n, 5 + f.params.rooms.len());
         f.update(TICK, &[Signal::Up]);
         assert_eq!(f.cursor, n - 1);
         f.update(TICK, &[Signal::Down]);

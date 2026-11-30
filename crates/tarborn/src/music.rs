@@ -115,7 +115,9 @@ pub fn program_for(flow: &crate::flow::Flow) -> Option<Program> {
     Some(match flow.screen {
         Screen::Start | Screen::Chunks => Program::Piece(PieceKind::Intro),
         Screen::Loading => return None,
-        Screen::Playing | Screen::Paused => Program::Band,
+        // Editing keeps whatever plays; a playtest has the band.
+        Screen::Editor if !flow.playtest => return None,
+        Screen::Playing | Screen::Paused | Screen::Editor => Program::Band,
         Screen::Transition => Program::Piece(PieceKind::Stinger),
         Screen::RunOver if flow.stats.won => Program::Piece(PieceKind::Intro),
         Screen::RunOver => Program::Piece(PieceKind::Ballad),

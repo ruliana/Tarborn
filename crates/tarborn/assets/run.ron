@@ -78,6 +78,7 @@
         loading_tutorial: "Loading the tutorial",
         chunks: "Play a chunk",
         chunk_list: "Back to chunks",
+        editor: "Chunk editor",
         quit: "Quit to title",
         // One-tap music ratings (logged for the music's fun telemetry).
         music_liked: "Music: liked it",

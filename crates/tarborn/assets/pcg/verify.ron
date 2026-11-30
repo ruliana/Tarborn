@@ -26,4 +26,10 @@
     // Share of realised single-path chunks the bots must pass (the
     // realiser's own test holds it to this).
     pass_target: 0.95,
+    // A leg's search grows with its length: this many extra iterations and
+    // ticks per metre from the blob to the leg's goal. Zero here, since a
+    // generated leg is about a screen; the chunk editor's check sets them
+    // (assets/pcg/check.ron) because a hand-made leg can be any length.
+    leg_iterations_per_metre: 0.0,
+    leg_ticks_per_metre: 0.0,
 )

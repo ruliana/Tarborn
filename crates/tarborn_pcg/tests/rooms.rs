@@ -181,6 +181,7 @@ fn corridor() -> Chunk {
             sticky: false,
             pacifist: None,
         }],
+        via: vec![],
         spawn: None,
         view: None,
         waves: vec![],

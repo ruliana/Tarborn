@@ -56,6 +56,30 @@ pub struct StageParams {
     pub rewards: Rewards,
     pub spawn_inset: f32,
     pub exit_pocket: f32,
+    pub fight_signs: FightSigns,
+}
+
+/// Where the way through enemies is the quick one, a sign says so.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FightSigns {
+    /// A route gets a sign when fighting saves at least this many ticks
+    /// over the pacifist bot (or the pacifist can't get through at all).
+    pub min_saves: f32,
+    /// Only where the player chooses: a socket with two ways on or more.
+    pub forks_only: bool,
+    /// How far inside the socket the sign stands, past its reward slot.
+    pub inset: f32,
+    /// How far below the reward slot the sign looks for floor to stand on.
+    pub max_drop: f32,
+}
+
+/// A sign at the start of a route where fighting through is quicker.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sign {
+    /// Its foot, on the floor.
+    pub at: Vec2,
+    /// Unit vector from the sign toward where the route leaves.
+    pub points: Vec2,
 }
 
 impl StageParams {
@@ -119,6 +143,8 @@ pub struct Stage {
     pub outward: Vec2,
     /// Which library chunk went where (id, lower-left corner).
     pub placed: Vec<(String, Vec2)>,
+    /// Signs where fighting through is the quick way.
+    pub signs: Vec<Sign>,
     pub report: StageReport,
 }
 
@@ -686,6 +712,61 @@ impl<'a> Assembler<'a> {
         self.geometry(b, entrance_door, exit_door, rewards, report)
     }
 
+    /// A sign just inside every socket the player can come in through, for
+    /// each route from it where fighting wins, pointing toward where that
+    /// route leaves. `raster` holds the stage's solids, to stand signs on.
+    fn signs(&self, b: &Build, raster: &Raster) -> Vec<Sign> {
+        let p = &self.stage.fight_signs;
+        let step = self.realise.grid * 0.5;
+        let mut signs = Vec::new();
+        for (pi, placed) in b.placed.iter().enumerate() {
+            let chunk = &self.library[placed.chunk];
+            let shift = self.origin(placed.cell) - chunk.bounds.0;
+            let doors = &b.doors[pi];
+            let leads_on = |s: usize| matches!(doors[s], Door::Joined(..) | Door::Exit);
+            let comes_in = |s: usize| matches!(doors[s], Door::Joined(..) | Door::Entrance);
+            for (si, socket) in chunk.sockets.iter().enumerate() {
+                if !comes_in(si) {
+                    continue;
+                }
+                let ways: Vec<&Route> = chunk
+                    .routes
+                    .iter()
+                    .filter(|r| r.from == si && leads_on(r.to))
+                    .collect();
+                if p.forks_only && ways.len() < 2 {
+                    continue;
+                }
+                let Some(slot) = chunk.reward_slots.iter().find(|r| r.socket == si) else {
+                    continue;
+                };
+                // Further in than the reward slot, then down to the floor.
+                let along = match socket.side {
+                    Side::Left | Side::Right => socket.inward(),
+                    Side::Top | Side::Bottom => Vec2::X,
+                };
+                let top = slot.at + shift + along * p.inset;
+                let Some(at) = (0..=(p.max_drop / step) as usize)
+                    .map(|k| top - Vec2::Y * (k as f32 * step))
+                    .take_while(|q| !raster.solid_at(*q))
+                    .last()
+                    .filter(|q| raster.solid_at(*q - Vec2::Y * step))
+                else {
+                    continue;
+                };
+                for way in ways.iter().filter(|r| r.combat_wins(p.min_saves)) {
+                    let (a, bb) = chunk.sockets[way.to].ends(chunk.bounds);
+                    let target = (a + bb) * 0.5 + shift;
+                    signs.push(Sign {
+                        at,
+                        points: (target - at).normalize_or_zero(),
+                    });
+                }
+            }
+        }
+        signs
+    }
+
     /// One merged piece of geometry for the whole stage.
     fn geometry(
         &self,
@@ -785,6 +866,7 @@ impl<'a> Assembler<'a> {
                 }
             }
         }
+        let signs = self.signs(b, &raster);
         for (at, over) in rewards {
             if over {
                 stage.overheal.push(at);
@@ -827,6 +909,7 @@ impl<'a> Assembler<'a> {
             exit: exit_region,
             outward,
             placed: placed_list,
+            signs,
             report,
         }
     }

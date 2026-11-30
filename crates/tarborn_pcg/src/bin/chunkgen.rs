@@ -175,6 +175,7 @@ fn main() {
         &mut difficulties,
         derivations.len(),
         clock.elapsed().as_secs_f32(),
+        params.combat_min_saves,
     );
     println!("{report}");
     if dry {
@@ -192,6 +193,7 @@ fn main() {
     eprintln!("wrote {} chunks to {}", archive.len(), dir.display());
 }
 
+#[allow(clippy::too_many_arguments)]
 fn report(
     library: &Library,
     archive: &Archive,
@@ -200,6 +202,7 @@ fn report(
     difficulties: &mut [f32],
     candidates: usize,
     seconds: f32,
+    min_saves: f32,
 ) -> String {
     use std::fmt::Write;
     let mut out = String::new();
@@ -219,6 +222,25 @@ fn report(
     for (how, n) in placed {
         let _ = writeln!(out, "- {how}: {n}");
     }
+    let _ = writeln!(out, "\n## Fight or avoid\n");
+    let routes: Vec<_> = archive
+        .chunks()
+        .into_iter()
+        .flat_map(|c| c.routes.iter().copied())
+        .collect();
+    let saves: Vec<f32> = routes.iter().filter_map(|r| r.combat_saves()).collect();
+    let blocked = saves.iter().filter(|s| s.is_infinite()).count();
+    let wins = saves.iter().filter(|&&s| s >= min_saves).count();
+    let finite: Vec<f32> = saves.iter().copied().filter(|s| s.is_finite()).collect();
+    let mean = finite.iter().sum::<f32>() / finite.len().max(1) as f32;
+    let _ = writeln!(
+        out,
+        "{} routes measured by the pacifist bot. Enemies needed: {blocked}. \
+         Fighting at least {min_saves:.0} ticks quicker: {}. \
+         Mean ticks fighting saves where the pacifist gets through: {mean:.0}.",
+        saves.len(),
+        wins - blocked,
+    );
     let _ = writeln!(
         out,
         "\n## Chunks per cell (sockets, screens, complexity bin, band)\n"

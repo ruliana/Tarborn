@@ -21,11 +21,11 @@ pub mod tape;
 pub mod verify;
 
 pub use chunk::{
-    Chunk, ChunkError, ChunkParams, EnemySlot, Meta, RewardSlot, Route, Scores, Shape, Side,
-    Socket, SocketKind, solid_bounds,
+    Chunk, ChunkError, ChunkParams, EnemySlot, Meta, Pacifist, RewardSlot, Route, Scores, Shape,
+    Side, Socket, SocketKind, solid_bounds,
 };
 
-pub use assemble::{Assembler, Stage, StageParams, StageReport};
+pub use assemble::{Assembler, FightSigns, Sign, Stage, StageParams, StageReport};
 pub use beats::{Beat, BeatDetector, BeatKind, BeatParams};
 pub use generate::{Accepted, GenerateParams, Generator, Outcome};
 pub use grammar::{

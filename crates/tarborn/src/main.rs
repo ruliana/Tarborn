@@ -353,7 +353,11 @@ fn tick(
     music.observe(&game.sim, &events);
     if game.room == Room::Stage {
         signals.0.push(flow::Signal::Combo(game.sim.combo.best));
-        if game.exit.is_some_and(|exit| exit.goal.reached(&game.sim)) {
+        if game
+            .exit
+            .as_ref()
+            .is_some_and(|exit| exit.goal.reached(&game.sim))
+        {
             game.reported = true;
             signals.0.push(flow::Signal::Exit {
                 health: game.sim.health,

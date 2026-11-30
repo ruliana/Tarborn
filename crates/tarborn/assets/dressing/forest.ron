@@ -81,6 +81,16 @@
         sway_speed: 1.1,
         motes: (count: 30, radius: 8.0, color: (0.98, 0.96, 0.67, 0.7), drift: 24.0, twinkle: 3.0),
     ),
+    // The sign marking a way where fighting through is quicker: a plank
+    // nailed to a crooked stake.
+    sign: (
+        post_width: 8.0, post_height: 66.0, post: (0.431, 0.361, 0.251), lean: 0.08,
+        board: (76.0, 44.0), face: (0.72, 0.6, 0.42), rim: (0.431, 0.361, 0.251), rim_width: 4.0, cut: 2.0,
+        fixings: (radius: (1.8, 1.8), squash: 1.0, color: (0.22, 0.192, 0.149), shadow: (0.0, 0.0, 0.0, 0.0)),
+        fixing_inset: 5.0,
+        burst: (0.69, 0.333, 0.227), burst_points: 7, head: (0.95, 0.93, 0.88), picture: 0.78,
+        arrow: (0.22, 0.192, 0.149), arrow_size: 0.5,
+    ),
     skyline: (
         layers: [
             (

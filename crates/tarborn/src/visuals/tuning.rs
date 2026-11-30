@@ -98,36 +98,38 @@ pub struct InkGap {
     pub strength: f32,
 }
 
-/// The one line style every outline in the filled looks shares. A line
-/// takes its hue from the shape it outlines, darkened to `line_lightness`,
-/// and its weight from its tier: thickest around what you fight and touch,
-/// a step thinner around the ground, thin for lines inside a shape. Effects
-/// (portals, rings, stains) and the distance (hanging parts, skyline) get no
-/// ink, so the playfield reads first.
+/// The ink (see `visuals::ink`): one style for characters and one for the
+/// dressing, plus the toggle's scales.
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct InkLook {
-    /// Outlines keep their hue but are darkened to at most this Oklab
-    /// lightness.
-    pub line_lightness: f32,
+    pub characters: LineStyle,
+    pub dressing: LineStyle,
     /// Marks and telegraph lines over the scene (not outlines) are darkened
     /// to at most this Oklab lightness, so they read on the pale background.
     pub mark_lightness: f32,
-    /// Silhouettes of Tar, enemies, what they hold and throw, and drops, px.
-    pub actor: f32,
-    /// The ground's open-air contour and hazards, px.
-    pub terrain: f32,
-    /// Lines inside a shape: eye rims, seams, edges of dressing pieces, px.
+    /// Weight multipliers the toggle menu's "Ink lines" cycles (0 = off).
+    pub scales: Vec<f32>,
+    /// Index into `scales` used at the start.
+    pub start: usize,
+}
+
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct LineStyle {
+    /// The ink.
+    pub color: Rgb,
+    /// Outline weight around silhouettes, px.
+    pub outline: f32,
+    /// Weight of lines inside a shape, px.
     pub detail: f32,
+    /// A pale line just outside every outline, px, for contrast.
+    pub halo: f32,
+    pub halo_color: Rgb,
     /// Share of an outline drawn outside the silhouette (0..1); the rest
     /// eats into the shape, so 0 keeps everything its true size.
     pub outside: f32,
     /// A line is never wider than this share of its shape's smallest
     /// radius, so small things don't drown in ink.
     pub max_share: f32,
-    /// Weight multipliers the toggle menu's "Ink lines" cycles (0 = off).
-    pub scales: Vec<f32>,
-    /// Index into `scales` used at the start.
-    pub start: usize,
 }
 
 fn overheal_scale() -> f32 {

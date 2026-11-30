@@ -273,7 +273,7 @@ fn rebuild(
         clear.0 = srgb(set.background);
     }
     let solids = solids_px(&game);
-    let lines = Lines::new(&tuning, &ink_choice);
+    let lines = Lines::dressing(&tuning, &ink_choice);
     let unchanged = built
         .key
         .as_ref()
@@ -324,7 +324,7 @@ fn rebuild(
             fill: linear(b.fill),
             trim: linear(b.trim),
             seam: {
-                let c = lines.color(srgb(b.trim)).to_linear();
+                let c = lines.color().to_linear();
                 Vec4::new(c.red, c.green, c.blue, 1.0)
             },
             band: Vec4::new(
@@ -348,10 +348,10 @@ fn rebuild(
     let mut rng = Rng::new(seed);
     let mut fill = Fill::default();
     // Unscaled, so the interior layout holds still while the ink toggles.
-    build::interior(&shape, set, tuning.ink.detail, &mut rng, &mut fill);
+    build::interior(&shape, set, tuning.ink.dressing.detail, &mut rng, &mut fill);
     build::strips(&shape, set, &lines, &mut rng, &mut fill);
     build::corners(&shape, &solids, set, &lines, &mut rng, &mut fill);
-    build::terrain_ink(&shape, set, &lines, &mut fill);
+    build::terrain_ink(&shape, &lines, &mut fill);
     if let Some(mut mesh) = meshes.get_mut(&detail.0) {
         *mesh = fill.into_mesh();
     }
@@ -528,7 +528,7 @@ mod tests {
     fn every_set_dresses_every_room() {
         let tuning = VisualTuning::default();
         let dressing = Dressing::default();
-        let lines = Lines::new(&tuning, &InkChoice::default());
+        let lines = Lines::dressing(&tuning, &InkChoice::default());
         for level in [
             tarborn_sim::level::Level::dressing_room(),
             tarborn_sim::Sim::arena_room().level,
@@ -540,10 +540,10 @@ mod tests {
             for set in &dressing.sets {
                 let mut rng = Rng::new(1);
                 let mut fill = Fill::default();
-                build::interior(&shape, set, tuning.ink.detail, &mut rng, &mut fill);
+                build::interior(&shape, set, tuning.ink.dressing.detail, &mut rng, &mut fill);
                 build::strips(&shape, set, &lines, &mut rng, &mut fill);
                 build::corners(&shape, &solids, set, &lines, &mut rng, &mut fill);
-                build::terrain_ink(&shape, set, &lines, &mut fill);
+                build::terrain_ink(&shape, &lines, &mut fill);
                 let hangers = build::plan_hanging(&shape, set, &mut rng);
                 assert!(!hangers.is_empty(), "{}: nothing hangs", set.name);
                 build::draw_hanging(&hangers, &shape, set, 1.0, 1, &mut fill);

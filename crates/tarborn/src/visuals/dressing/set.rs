@@ -29,8 +29,8 @@ pub struct Body {
     /// The band along every exposed edge.
     pub trim: Rgb,
     pub trim_depth: f32,
-    // A line where the band meets the fill is drawn in ink (the trim's
-    // hue, detail weight), see `visuals::ink`.
+    // The line where the band meets the fill is drawn in the dressing's
+    // ink (detail weight), see `visuals::ink`.
     /// Ragged band edge: amplitude and feature size of the noise.
     pub wobble: f32,
     pub wobble_scale: f32,

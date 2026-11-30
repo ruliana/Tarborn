@@ -1,12 +1,13 @@
-//! The one line style the filled looks share (`ink` in `visuals.ron`).
+//! The line style the filled looks share (`ink` in `visuals.ron`). Two
+//! styles with the same rules: one for characters (Tar, enemies, what they
+//! hold and throw, drops) and one for the dressing (the ground's contour,
+//! hazards, seams and dressing pieces).
 //!
-//! Every outline follows the same rules, whatever it outlines:
-//!
-//! - **Hue** comes from the shape itself, darkened to `line_lightness`.
-//! - **Weight** comes from the tier: [`Tier::Actor`] around what you fight
-//!   and touch, [`Tier::Terrain`] around the ground, [`Tier::Detail`] for
-//!   lines inside a shape.
-//! - **Placement**: `outside` of the weight sits outside the silhouette and
+//! - **Outlines** go around silhouettes: black ink, `outline` px, with a
+//!   thin pale `halo` just outside it so the line reads on any background.
+//! - **Detail** lines sit inside a shape (eye rims, seams, piece edges):
+//!   the same ink, `detail` px, no halo.
+//! - **Placement**: `outside` of an outline sits outside the silhouette and
 //!   the rest eats into the shape, so outlines don't change sizes much.
 //! - **Small things** never get a line wider than `max_share` of their
 //!   smallest radius.
@@ -17,13 +18,16 @@
 
 use bevy::prelude::*;
 
-use super::tuning::VisualTuning;
+use super::face::grow;
+use super::fill::Fill;
+use super::tuning::{LineStyle, VisualTuning, srgb};
 use crate::toggles::Toggles;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tier {
-    Actor,
-    Terrain,
+    /// Around a silhouette, with the halo outside.
+    Outline,
+    /// Inside a shape.
     Detail,
 }
 
@@ -68,47 +72,64 @@ pub fn cycle(
     toggles.show("ink", &label);
 }
 
-/// The ink as it stands now: the tuning with the toggle's scale applied.
+/// A line style as it stands now: the tuning with the toggle's scale applied.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lines {
-    lightness: f32,
-    actor: f32,
-    terrain: f32,
+    color: Color,
+    halo_color: Color,
+    outline: f32,
     detail: f32,
+    halo: f32,
     outside: f32,
     max_share: f32,
 }
 
 impl Lines {
-    pub fn new(tuning: &VisualTuning, choice: &InkChoice) -> Self {
-        let i = &tuning.ink;
-        let scale = choice.scale(tuning);
+    pub fn new(style: &LineStyle, scale: f32) -> Self {
         Self {
-            lightness: i.line_lightness,
-            actor: i.actor.max(0.0) * scale,
-            terrain: i.terrain.max(0.0) * scale,
-            detail: i.detail.max(0.0) * scale,
-            outside: i.outside.clamp(0.0, 1.0),
-            max_share: i.max_share.max(0.0),
+            color: srgb(style.color),
+            halo_color: srgb(style.halo_color),
+            outline: style.outline.max(0.0) * scale,
+            detail: style.detail.max(0.0) * scale,
+            // The halo keeps its width; it goes when the ink does.
+            halo: if scale > 0.0 {
+                style.halo.max(0.0)
+            } else {
+                0.0
+            },
+            outside: style.outside.clamp(0.0, 1.0),
+            max_share: style.max_share.max(0.0),
         }
     }
 
-    /// The outline color for a shape of this color: same hue, darkened.
-    pub fn color(&self, shape: Color) -> Color {
-        let mut c = Oklaba::from(shape);
-        if c.lightness <= self.lightness {
-            return shape;
-        }
-        c.lightness = self.lightness;
-        c.into()
+    /// The characters' lines.
+    pub fn characters(tuning: &VisualTuning, choice: &InkChoice) -> Self {
+        Self::new(&tuning.ink.characters, choice.scale(tuning))
+    }
+
+    /// The dressing's lines.
+    pub fn dressing(tuning: &VisualTuning, choice: &InkChoice) -> Self {
+        Self::new(&tuning.ink.dressing, choice.scale(tuning))
+    }
+
+    pub fn color(&self) -> Color {
+        self.color
+    }
+
+    pub fn halo_color(&self) -> Color {
+        self.halo_color
+    }
+
+    /// The halo's width outside an outline of weight `w` (none without one).
+    pub fn halo(&self, w: f32) -> f32 {
+        if w > 0.0 { self.halo } else { 0.0 }
     }
 
     /// The line weight for a tier around a shape whose smallest radius is
     /// `radius` (px).
     pub fn weight(&self, tier: Tier, radius: f32) -> f32 {
         let w = match tier {
-            Tier::Actor => self.actor,
-            Tier::Terrain => self.terrain,
+            Tier::Outline => self.outline,
             Tier::Detail => self.detail,
         };
         w.min(radius.max(0.0) * self.max_share)
@@ -121,37 +142,82 @@ impl Lines {
     }
 }
 
+/// A star-shaped polygon (fanned from `middle`) with its outline and halo.
+/// `radius` is the shape's smallest radius, which caps the line.
+pub fn star(
+    fill: &mut Fill,
+    lines: &Lines,
+    middle: Vec2,
+    body: &[Vec2],
+    radius: f32,
+    color: Color,
+) {
+    let w = lines.weight(Tier::Outline, radius);
+    let (out, inside) = lines.split(w);
+    let halo = lines.halo(w);
+    if halo > 0.0 {
+        fill.star(middle, &grow(body, out + halo), lines.halo_color());
+    }
+    if w > 0.0 {
+        fill.star(middle, &grow(body, out), lines.color());
+    }
+    fill.star(middle, &grow(body, -inside), color);
+}
+
+/// A disc with its outline and halo. Returns the radius left for the body.
+pub fn circle(
+    fill: &mut Fill,
+    lines: &Lines,
+    at: Vec2,
+    r: f32,
+    segments: usize,
+    color: Color,
+) -> f32 {
+    let w = lines.weight(Tier::Outline, r);
+    let (out, inside) = lines.split(w);
+    let halo = lines.halo(w);
+    if halo > 0.0 {
+        fill.circle(at, r + out + halo, segments, lines.halo_color());
+    }
+    if w > 0.0 {
+        fill.circle(at, r + out, segments, lines.color());
+    }
+    fill.circle(at, r - inside, segments, color);
+    r - inside
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn lines() -> Lines {
-        Lines {
-            lightness: 0.3,
-            actor: 5.0,
-            terrain: 4.0,
+    fn style() -> LineStyle {
+        LineStyle {
+            color: (0.0, 0.0, 0.0),
+            outline: 4.0,
             detail: 2.0,
+            halo: 1.0,
+            halo_color: (1.0, 1.0, 1.0),
             outside: 0.3,
             max_share: 0.5,
         }
     }
 
     #[test]
-    fn tiers_are_ordered_and_small_things_are_capped() {
-        let l = lines();
-        assert!(l.weight(Tier::Actor, 100.0) > l.weight(Tier::Terrain, 100.0));
-        assert!(l.weight(Tier::Terrain, 100.0) > l.weight(Tier::Detail, 100.0));
-        assert_eq!(l.weight(Tier::Actor, 4.0), 2.0);
+    fn outlines_beat_detail_and_small_things_are_capped() {
+        let l = Lines::new(&style(), 1.0);
+        assert!(l.weight(Tier::Outline, 100.0) > l.weight(Tier::Detail, 100.0));
+        assert_eq!(l.weight(Tier::Outline, 4.0), 2.0);
+        let (o, i) = l.split(5.0);
+        assert!((o + i - 5.0).abs() < 1e-5 && o < i);
     }
 
     #[test]
-    fn split_adds_up_and_color_keeps_dark_colors() {
-        let l = lines();
-        let (o, i) = l.split(5.0);
-        assert!((o + i - 5.0).abs() < 1e-5 && o < i);
-        let dark = Color::srgb(0.05, 0.05, 0.05);
-        assert_eq!(l.color(dark), dark);
-        let pale = Oklaba::from(l.color(Color::srgb(0.9, 0.9, 0.9)));
-        assert!(pale.lightness <= 0.3 + 1e-4);
+    fn off_means_no_ink_and_no_halo() {
+        let l = Lines::new(&style(), 0.0);
+        let w = l.weight(Tier::Outline, 100.0);
+        assert_eq!(w, 0.0);
+        assert_eq!(l.halo(w), 0.0);
+        let on = Lines::new(&style(), 1.5);
+        assert_eq!(on.halo(on.weight(Tier::Outline, 100.0)), 1.0);
     }
 }

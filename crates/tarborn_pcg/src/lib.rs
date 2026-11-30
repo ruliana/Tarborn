@@ -11,6 +11,7 @@ pub mod assemble;
 pub mod beats;
 pub mod check;
 pub mod chunk;
+pub mod editor;
 pub mod generate;
 pub mod grammar;
 pub mod library;

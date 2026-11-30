@@ -235,10 +235,24 @@
             eyes: (count: 2, layout: Row, size: (0.36, 0.62), spacing: 0.5, offset: (0.2, 0.18), pupil: 0.0, stalk: 0.0, brow: 0.0),
             white: (0.97, 0.94, 0.88),
             pupil: (0.07, 0.055, 0.05),
-            idle:   (open: 1.0, scale: 1.0,  pupil: 1.0, slant: 0.0,  stretch: 1.0, lean: 0.0, wobble: 0.0, wobble_hz: 0.0, bob: 0.0, bob_hz: 0.0),
-            shrunk: (open: 0.4, scale: 0.9,  pupil: 1.1, slant: 0.35, stretch: 1.0, lean: 0.0, wobble: 0.0, wobble_hz: 0.0, bob: 0.0, bob_hz: 0.0),
-            hurt:   (open: 0.1, scale: 0.9,  pupil: 1.0, slant: -0.3, stretch: 1.0, lean: 0.0, wobble: 0.0, wobble_hz: 0.0, bob: 0.0, bob_hz: 0.0),
-            wide:   (open: 1.0, scale: 1.35, pupil: 0.6, slant: 0.0,  stretch: 1.0, lean: 0.0, wobble: 0.0, wobble_hz: 0.0, bob: 0.0, bob_hz: 0.0),
+            // The expressions, best first: the first one whose situation
+            // holds is worn (Hurt, Wide, ClingLimit, Shrunk, Idle; Idle
+            // last). Each has a mood, a gaze (Free, Viewer or Edge, each for
+            // some seconds, looping) and whether it blinks. Add one here.
+            looks: [
+                (when: Hurt, blinks: false, gaze: [(Free, 1.0)],
+                 mood: (open: 0.1, scale: 0.9,  pupil: 1.0, slant: -0.3, stretch: 1.0, lean: 0.0, wobble: 0.0, wobble_hz: 0.0, bob: 0.0, bob_hz: 0.0)),
+                (when: Wide, blinks: false, gaze: [(Free, 1.0)],
+                 mood: (open: 1.0, scale: 1.35, pupil: 0.6, slant: 0.0,  stretch: 1.0, lean: 0.0, wobble: 0.0, wobble_hz: 0.0, bob: 0.0, bob_hz: 0.0)),
+                // "Really?": pushed on past the edge it can cling round. It
+                // looks at the edge, then at the player, and again.
+                (when: ClingLimit, blinks: false, gaze: [(Edge, 0.7), (Viewer, 0.9)],
+                 mood: (open: 0.75, scale: 1.1, pupil: 1.0, slant: 0.25, stretch: 1.0, lean: 0.0, wobble: 0.0, wobble_hz: 0.0, bob: 0.0, bob_hz: 0.0)),
+                (when: Shrunk, blinks: false, gaze: [(Free, 1.0)],
+                 mood: (open: 0.4, scale: 0.9,  pupil: 1.1, slant: 0.35, stretch: 1.0, lean: 0.0, wobble: 0.0, wobble_hz: 0.0, bob: 0.0, bob_hz: 0.0)),
+                (when: Idle, blinks: true, gaze: [(Free, 1.0)],
+                 mood: (open: 1.0, scale: 1.0,  pupil: 1.0, slant: 0.0,  stretch: 1.0, lean: 0.0, wobble: 0.0, wobble_hz: 0.0, bob: 0.0, bob_hz: 0.0)),
+            ],
             // Seconds of wide eyes after a pogo, a lunge hit or a bounce.
             wide_time: 0.35,
             slosh_stiffness: 220.0,

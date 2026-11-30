@@ -121,18 +121,84 @@ impl Moods {
     }
 }
 
+/// What the blob is going through, as far as its face cares.
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Situation {
+    /// Just hurt.
+    Hurt,
+    /// Right after a pogo, a lunge hit or a bounce.
+    Wide,
+    /// Pushed on round a cling that has turned as far as it may.
+    ClingLimit,
+    /// Gripping: small and squinting.
+    Shrunk,
+    /// Always holds.
+    Idle,
+}
+
+/// Where the eyes point.
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GazeTarget {
+    /// Wherever the blob is heading or what is near (the everyday gaze).
+    Free,
+    /// Straight out of the screen, at the player.
+    Viewer,
+    /// Toward the surface the blob is stopped at (the edge it can't go round).
+    Edge,
+}
+
+/// One expression: when it is worn, how the eyes look and where they point.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct Look {
+    pub when: Situation,
+    pub mood: Mood,
+    /// Where the eyes point, one after another, each for this many seconds,
+    /// looping. One entry is a fixed gaze.
+    pub gaze: Vec<(GazeTarget, f32)>,
+    /// Blinks now and then.
+    pub blinks: bool,
+}
+
+impl Look {
+    /// Where this look points at `time` seconds in.
+    pub fn gaze_at(&self, time: f32) -> GazeTarget {
+        let total: f32 = self.gaze.iter().map(|(_, t)| t).sum();
+        let mut left = if total > 0.0 { time % total } else { 0.0 };
+        for (target, length) in &self.gaze {
+            if left < *length {
+                return *target;
+            }
+            left -= length;
+        }
+        self.gaze.last().map_or(GazeTarget::Free, |(t, _)| *t)
+    }
+}
+
+impl BlobFace {
+    /// The first look whose situation `holds`.
+    pub fn look(&self, holds: impl Fn(Situation) -> bool) -> &Look {
+        self.looks
+            .iter()
+            .find(|look| holds(look.when))
+            .expect("the blob's looks end with Idle")
+    }
+
+    /// The look worn when nothing is going on.
+    pub fn idle(&self) -> &Look {
+        self.look(|_| true)
+    }
+}
+
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct BlobFace {
     pub eyes: EyeSet,
     pub white: Rgb,
     pub pupil: Rgb,
-    pub idle: Mood,
-    /// Gripping: small and squinting.
-    pub shrunk: Mood,
-    /// Just hurt: a wince.
-    pub hurt: Mood,
-    /// Right after a pogo or a lunge hit: wide eyes.
-    pub wide: Mood,
+    /// The blob's expressions, best first: the first look whose situation
+    /// holds is the one worn. The last must be `Idle`, which always holds.
+    /// A new expression is a new entry here, not new code.
+    pub looks: Vec<Look>,
+    /// How long wide eyes last after a pogo, a lunge hit or a bounce.
     pub wide_time: f32,
     /// The eyes lag the body on a spring, so they slosh in the goo.
     pub slosh_stiffness: f32,

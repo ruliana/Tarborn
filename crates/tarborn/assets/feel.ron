@@ -102,6 +102,10 @@
     // 270 degree wrap round an outer corner makes the grip let go. Releasing
     // Grip or leaving the surface starts a fresh cling.
     max_cling_turn: 3.4906585, // 200 degrees
+    // Turning along a curve this wide (radius, metres) or wider doesn't
+    // count: a smooth round corner lets Tar keep going. A square corner
+    // turns far tighter than this.
+    gentle_turn_radius: 3.0,
 
     // GRABBING. Only in the air: touching an enemy while airborne with Grip
     // held (or a lunge arriving with Grip held) grabs it, from this much

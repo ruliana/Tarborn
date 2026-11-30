@@ -238,6 +238,13 @@ impl VisualTuning {
         {
             return Err(format!("enemy.kinds: {kind:?} has no look"));
         }
+        let looks = &tuning.face.blob.looks;
+        if looks.last().map(|look| look.when) != Some(super::face::Situation::Idle) {
+            return Err("face.blob.looks: the last look must be Idle".into());
+        }
+        if looks.iter().any(|look| look.gaze.is_empty()) {
+            return Err("face.blob.looks: every look needs a gaze".into());
+        }
         Ok(tuning)
     }
 }

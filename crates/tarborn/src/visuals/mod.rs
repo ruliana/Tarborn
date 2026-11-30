@@ -877,15 +877,14 @@ fn blob_eyes(
     let home = center + Vec2::new(b.eyes.offset.0 * facing, b.eyes.offset.1) * radius;
 
     let hurt = sim.player_invulnerable() && !sim.controller.invulnerable();
-    let target = if hurt {
-        b.hurt
-    } else if faces.wide_left > 0.0 {
-        b.wide
-    } else if sim.controller.is_shrunk() {
-        b.shrunk
-    } else {
-        b.idle
-    };
+    let look = b.look(|situation| match situation {
+        face::Situation::Hurt => hurt,
+        face::Situation::Wide => faces.wide_left > 0.0,
+        face::Situation::ClingLimit => sim.controller.cling_blocked(),
+        face::Situation::Shrunk => sim.controller.is_shrunk(),
+        face::Situation::Idle => true,
+    });
+    let target = look.mood;
 
     let range = b.glance_range * PIXELS_PER_METER;
     let nearest = sim
@@ -896,7 +895,7 @@ fn blob_eyes(
         .filter(|d| d.length() <= range)
         .min_by(|a, b| a.length().total_cmp(&b.length()));
     let velocity = sim.blob.velocity();
-    let gaze = if sim.controller.is_lunging() || sim.controller.is_slamming() {
+    let free_gaze = if sim.controller.is_lunging() || sim.controller.is_slamming() {
         velocity.normalize_or_zero()
     } else if let Some(d) = nearest {
         d.normalize_or_zero()
@@ -907,9 +906,16 @@ fn blob_eyes(
     } else {
         Vec2::new(facing * 0.4, (now * 0.4).sin() * 0.3)
     };
+    let gaze = match look.gaze_at(now) {
+        face::GazeTarget::Free => free_gaze,
+        // Straight out of the screen: the eyes sit in the middle.
+        face::GazeTarget::Viewer => Vec2::ZERO,
+        // Toward the surface it is stopped at: the way the stick pushes.
+        face::GazeTarget::Edge => latch.aim.normalize_or(Vec2::new(facing, 0.0)),
+    };
 
     let mem = faces.blob.get_or_insert(BlobMemory {
-        mood: b.idle,
+        mood: b.idle().mood,
         gaze: Vec2::ZERO,
         eyes: home,
         velocity: Vec2::ZERO,
@@ -928,7 +934,7 @@ fn blob_eyes(
     mem.eyes = home + lag;
 
     let mood = mem.mood;
-    let shut = if target == b.idle {
+    let shut = if look.blinks {
         face::blink(now, 0.71, tuning.face.blink_every, tuning.face.blink_time)
     } else {
         0.0

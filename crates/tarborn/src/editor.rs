@@ -1100,14 +1100,15 @@ fn spawn_ui(mut commands: Commands, session: Res<EditSession>) {
         },
         ui.text_size * 0.9,
     );
-    // The bots' verdict on each route, top right.
+    // The bots' verdict on each route, top left.
     commands
         .spawn(Node {
             position_type: PositionType::Absolute,
-            top: pad,
-            right: pad,
+            // Under the status and hint lines.
+            top: Val::Px(ui.text_size * 3.6),
+            left: pad,
             flex_direction: FlexDirection::Column,
-            align_items: AlignItems::FlexEnd,
+            align_items: AlignItems::FlexStart,
             row_gap: Val::Px(3.0),
             ..default()
         })

@@ -11,6 +11,22 @@
     // Share of upward speed kept when Jump is released early.
     jump_cut: 0.45,
 
+    // MOMENTUM DIAL, 0 to 1. 0 = the blob does what the stick says: it runs
+    // at run_speed and stops where you let go (Dead Cells). 1 = it only
+    // rolls, so speed builds and carries (Gish). The 0 menu toggles it.
+    momentum: 0.0,
+    // Speed at full stick push, and how fast speed follows the stick (m/s per
+    // second) on the ground and in the air, at momentum 0.
+    run_speed: 11.0,
+    ground_control: 160.0,
+    air_control: 70.0,
+    // Share of the rolling push kept at momentum 0, so the body still turns
+    // as it runs.
+    responsive_roll_share: 0.35,
+    // After a jump, burst, lunge end or hit, the stick can speed the blob up
+    // in the air but not slow it, so launches carry.
+    steer_pause: 0.2,
+
     lunge_speed: 15.0,
     // How long a lunge drives the blob, ignoring gravity, and the longest it
     // can last closing in on a far enemy.

@@ -73,7 +73,7 @@ fn bursting_off_the_floor() {
     // Roll left, away from the grub, then charge in place and expand.
     let up = b(Vec2::Y).with_grip();
     let tape = Tape::new()
-        .at(60, b(LEFT))
+        .at(130, b(LEFT))
         .at(150, up)
         .at(250, up.with_jump())
         .at(260, Buttons::NONE);

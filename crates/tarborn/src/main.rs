@@ -57,6 +57,7 @@ fn main() {
         .init_resource::<InputLatch>()
         .add_plugins(toggles::TogglesPlugin)
         .add_toggle("camera_fx", "Camera effects")
+        .add_plugins(feel::MomentumPlugin)
         .add_plugins(audio::SoundPlugin)
         .add_plugins(music::MusicPlugin)
         .add_plugins(visuals::VisualsPlugin)
@@ -304,6 +305,7 @@ fn tick(
     flow: Res<screens::RunFlow>,
     mut signals: ResMut<screens::Signals>,
     (feel, tuning): (Res<feel::FeelTuning>, Res<feel::SimTuning>),
+    momentum: Res<feel::MomentumChoice>,
 ) {
     // The world is frozen on the run screens and during transitions, and
     // presses made there don't carry into play.
@@ -337,6 +339,7 @@ fn tick(
         return;
     }
     game.sim.controller.params.clone_from(&feel.params);
+    game.sim.controller.params.momentum = momentum.dial(feel.params.momentum);
     game.sim.apply(&tuning.params);
     game.previous.clone_from(&game.sim.blob.positions);
     game.previous_enemies.clear();

@@ -481,3 +481,72 @@ fn sticky_rolling_crawls_along_a_ceiling() {
     assert!(c.y > -1.0, "fell off the ceiling: {c}");
     assert!(c.x.abs() > 1.0, "didn't move along it: {c}");
 }
+
+// ---- THE MOMENTUM DIAL ----
+
+fn run_right() -> Intent {
+    Intent {
+        roll: 1.0,
+        ..Default::default()
+    }
+}
+
+/// How far the blob travels after the stick is let go at full run.
+fn coast_distance(momentum: f32) -> f32 {
+    let mut sim = settled_on_floor();
+    sim.controller.params.momentum = momentum;
+    run(&mut sim, run_right(), 1.5);
+    let let_go = sim.blob.center().x;
+    run(&mut sim, idle(), 1.5);
+    sim.blob.center().x - let_go
+}
+
+#[test]
+fn at_momentum_zero_the_blob_stops_where_the_stick_is_let_go() {
+    let distance = coast_distance(0.0);
+    assert!(distance < 1.0, "coasted {distance} m");
+}
+
+#[test]
+fn at_momentum_one_the_blob_rolls_on_as_before() {
+    let distance = coast_distance(1.0);
+    assert!(distance > 3.0, "coasted only {distance} m");
+}
+
+#[test]
+fn the_dial_moves_smoothly_between_the_two() {
+    let (low, mid, high) = (
+        coast_distance(0.0),
+        coast_distance(0.5),
+        coast_distance(1.0),
+    );
+    assert!(low < mid && mid < high, "{low} {mid} {high}");
+}
+
+#[test]
+fn at_momentum_zero_running_reaches_run_speed_quickly_and_stays_there() {
+    let mut sim = settled_on_floor();
+    sim.controller.params.momentum = 0.0;
+    let run_speed = sim.controller.params.run_speed;
+    run(&mut sim, run_right(), 0.4);
+    let speed = sim.blob.velocity().x;
+    assert!(
+        (speed - run_speed).abs() < run_speed * 0.15,
+        "speed {speed}, wanted about {run_speed}"
+    );
+}
+
+#[test]
+fn a_jump_keeps_its_sideways_speed_for_a_moment_without_the_stick() {
+    let mut sim = settled_on_floor();
+    sim.controller.params.momentum = 0.0;
+    run(&mut sim, run_right(), 0.6);
+    let before = sim.blob.velocity().x;
+    press_jump(&mut sim);
+    run(&mut sim, idle(), 0.1);
+    assert!(
+        sim.blob.velocity().x > before * 0.8,
+        "{}",
+        sim.blob.velocity().x
+    );
+}

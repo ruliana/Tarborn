@@ -95,6 +95,9 @@ pub struct Blob {
     pub contacts: Vec<Option<Vec2>>,
     /// Multiplies gravity. The controller turns it off during a lunge.
     pub gravity_scale: f32,
+    /// Multiplies the rolling and air pushes (`roll_accel`, `air_accel`). The
+    /// controller lowers it when speed comes from steering instead.
+    pub drive_scale: f32,
     /// Size of the rest shape, 1 is normal. Below 1 the blob shrinks (coils).
     pub scale: f32,
     rest_offsets: Vec<Vec2>,
@@ -126,6 +129,7 @@ impl Blob {
             velocities: vec![Vec2::ZERO; n],
             contacts: vec![None; n],
             gravity_scale: 1.0,
+            drive_scale: 1.0,
             scale: 1.0,
             rest_offsets,
             rest_edge,
@@ -345,9 +349,9 @@ impl Blob {
             let radial = self.positions[i] - center;
             // Clockwise tangent: spinning clockwise rolls the blob to the right.
             let tangent = Vec2::new(radial.y, -radial.x).normalize_or_zero();
-            accel += tangent * roll * p.roll_accel / self.scale;
+            accel += tangent * roll * p.roll_accel * self.drive_scale / self.scale;
             if airborne {
-                accel.x += roll * p.air_accel;
+                accel.x += roll * p.air_accel * self.drive_scale;
             }
             let v =
                 ((self.velocities[i] + accel * dt) * damping).clamp_length_max(p.max_point_speed);

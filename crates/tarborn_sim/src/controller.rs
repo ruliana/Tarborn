@@ -84,6 +84,22 @@ pub struct FeelParams {
     /// After a dodge, shrinking again within this long is instant and doesn't
     /// dodge, so tapping Grip can't chain dodges forever.
     pub dodge_cooldown: f32,
+    /// MOMENTUM DIAL, 0 to 1. At 0 the blob does what the stick says: it runs
+    /// at `run_speed` and stops where the stick is let go (Dead Cells). At 1
+    /// it only rolls, so speed builds and carries (Gish). In between mixes.
+    pub momentum: f32,
+    /// Speed the stick asks for at full push, in metres per second.
+    pub run_speed: f32,
+    /// How fast speed follows the stick on the ground and in the air, in m/s
+    /// per second, at momentum 0. Scales down to nothing at momentum 1.
+    pub ground_control: f32,
+    pub air_control: f32,
+    /// Share of the rolling push (`roll_accel`, `air_accel`) kept at momentum
+    /// 0, so the body still turns as it runs. Full at momentum 1.
+    pub responsive_roll_share: f32,
+    /// After a jump, burst, lunge end or hit, the stick can speed the blob up
+    /// in the air but not slow it down for this long, so launches carry.
+    pub steer_pause: f32,
     /// Jump lunges at enemies within this distance...
     pub lunge_range: f32,
     /// ...and, when the stick is pushed, within this angle (radians) of it.
@@ -189,6 +205,8 @@ pub struct Controller {
     off_surface_for: f32,
     /// The last bounce: the surface's normal, where the blob was, and seconds since.
     last_bounce: Option<(Vec2, Vec2, f32)>,
+    /// Seconds left in which the stick can't slow the blob in the air.
+    steer_pause_left: f32,
 }
 
 impl Default for Controller {
@@ -337,6 +355,7 @@ impl Controller {
             dodge_ready_in: 0.0,
             jump_hold: 0.0,
             last_bounce: None,
+            steer_pause_left: 0.0,
             gripped: None,
             splatted: false,
             settle_left: 0.0,
@@ -414,6 +433,7 @@ impl Controller {
             self.end_lunge(blob, 1.0);
         }
         self.slamming = false;
+        self.steer_pause_left = self.params.steer_pause;
     }
 
     /// Advances one tick. `targets` are the enemies a lunge can go for.
@@ -525,6 +545,7 @@ impl Controller {
 
         let impact = blob.velocity();
         let roll = self.surface_roll(blob, intent, dt);
+        self.steer(blob, intent, dt);
         let bounce = blob.step(level, dt, roll, intent.modes);
 
         if self.slamming && blob.touching_count() > 0 {
@@ -624,6 +645,56 @@ impl Controller {
         }
     }
 
+    /// MOMENTUM DIAL: pulls the blob's horizontal speed toward what the
+    /// stick asks for, as much as the dial allows (none at momentum 1).
+    ///
+    /// On the ground speed follows the stick both ways: a push runs at
+    /// `run_speed` and letting go stops. In the air it also follows the
+    /// stick, except that it never slows what a launch, bounce or hit gave:
+    /// speed above the stick's is kept when pushing the same way, and for
+    /// `steer_pause` after a launch (or while bouncy) nothing slows the blob.
+    /// A bouncy blob on the ground keeps any speed beyond `run_speed`.
+    /// Gripping leaves the blob to the surface it holds.
+    fn steer(&mut self, blob: &mut Blob, intent: Intent, dt: f32) {
+        self.steer_pause_left = (self.steer_pause_left - dt).max(0.0);
+        let p = &self.params;
+        let authority = 1.0 - p.momentum.clamp(0.0, 1.0);
+        blob.drive_scale = if intent.modes.sticky {
+            1.0
+        } else {
+            p.responsive_roll_share + (1.0 - p.responsive_roll_share) * (1.0 - authority)
+        };
+        if authority <= 0.0 || self.is_lunging() || self.slamming || intent.modes.sticky {
+            return;
+        }
+        let grounded = blob.touching_count() > 0;
+        let input = if intent.roll.abs() > p.stick_deadzone {
+            intent.roll.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
+        let target = input * p.run_speed;
+        let vx = blob.velocity().x;
+        let rate = authority
+            * if grounded {
+                p.ground_control
+            } else {
+                p.air_control
+            };
+        let change = (target - vx).clamp(-rate * dt, rate * dt);
+        let slows = (vx + change).abs() < vx.abs();
+        let keeps_launch = !grounded && (self.steer_pause_left > 0.0 || intent.modes.bouncy);
+        let keeps_speed = !grounded && input * vx > 0.0 && vx.abs() > target.abs();
+        // A bouncy blob slides nearly frictionless: what is beyond running
+        // speed (a pinball ride) stays, though it is slowed down to it by
+        // letting Jump go.
+        let keeps_slide = grounded && intent.modes.bouncy && vx.abs() > p.run_speed;
+        if slows && (keeps_launch || keeps_speed || keeps_slide) {
+            return;
+        }
+        blob.add_velocity(Vec2::new(change, 0.0));
+    }
+
     /// Grip pressed just after a bounce: the player meant to stick, and was a
     /// moment late. Send the blob back to the surface it bounced off.
     fn catch_bounce(&mut self, blob: &mut Blob) {
@@ -657,6 +728,7 @@ impl Controller {
             v.y = v.y.max(0.0);
         }
         blob.launch(direction * self.params.jump_speed);
+        self.steer_pause_left = self.params.steer_pause;
         self.gripped = None;
         self.buffer_left = 0.0;
         self.coyote_left = 0.0;
@@ -689,6 +761,7 @@ impl Controller {
         };
         let speed = self.params.jump_speed * (1.0 + (self.params.coil_max_power - 1.0) * power);
         blob.set_velocity(direction * speed);
+        self.steer_pause_left = self.params.steer_pause;
         events.push(Event::Launched { direction, power });
     }
 
@@ -811,6 +884,7 @@ impl Controller {
     fn end_lunge(&mut self, blob: &mut Blob, keep: f32) {
         self.lunge_left = 0.0;
         blob.gravity_scale = 1.0;
+        self.steer_pause_left = self.params.steer_pause;
         let v = blob.velocity();
         blob.set_velocity(v * keep);
     }

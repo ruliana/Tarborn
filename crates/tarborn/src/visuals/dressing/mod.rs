@@ -37,7 +37,7 @@ use crate::tunable::{POLL, Watched};
 use crate::{Game, PIXELS_PER_METER};
 use set::DressingSet;
 use shape::Shape;
-use tarborn_pcg::Sign;
+use tarborn_pcg::{Notice, Sign};
 
 const BODY_SHADER: &str = "embedded://tarborn/visuals/dressing/body.wesl";
 const SKY_Z: f32 = -30.0;
@@ -200,7 +200,14 @@ fn spawn(
 
 /// Everything the dressing is built from: solids (px), signs, set, tuning
 /// and line style.
-type BuiltFrom = (Vec<Vec<Vec2>>, Vec<Sign>, DressingSet, VisualTuning, Lines);
+type BuiltFrom = (
+    Vec<Vec<Vec2>>,
+    Vec<Sign>,
+    Vec<(usize, Notice)>,
+    DressingSet,
+    VisualTuning,
+    Lines,
+);
 
 /// What the dressing was last built from, and the parts kept between frames.
 #[derive(Resource, Default)]
@@ -262,9 +269,14 @@ fn rebuild(
         .as_ref()
         .map(|e| e.signs.clone())
         .unwrap_or_default();
+    let notices: Vec<(usize, Notice)> = game
+        .exit
+        .as_ref()
+        .map(|e| e.notices.clone())
+        .unwrap_or_default();
     let lines = Lines::dressing(&tuning, &ink_choice);
-    let unchanged = built.key.as_ref().is_some_and(|(s, g, d, t, l)| {
-        *s == solids && *g == signs && d == set && *t == *tuning && *l == lines
+    let unchanged = built.key.as_ref().is_some_and(|(s, g, n, d, t, l)| {
+        *s == solids && *g == signs && *n == notices && d == set && *t == *tuning && *l == lines
     });
     if unchanged {
         return;
@@ -349,6 +361,16 @@ fn rebuild(
             &set.sign,
         );
     }
+    for (number, notice) in &notices {
+        build::notice(
+            &mut fill,
+            &lines,
+            notice.at * PIXELS_PER_METER,
+            notice.points,
+            *number,
+            &set.sign,
+        );
+    }
     if let Some(mut mesh) = meshes.get_mut(&detail.0) {
         *mesh = fill.into_mesh();
     }
@@ -374,7 +396,7 @@ fn rebuild(
     let mut rng = Rng::new(seed ^ 0x4a4e);
     built.hangers = build::plan_hanging(&shape, set, &mut rng);
     built.shape = Some(shape);
-    built.key = Some((solids, signs, set.clone(), tuning.clone(), lines));
+    built.key = Some((solids, signs, notices, set.clone(), tuning.clone(), lines));
 }
 
 /// Sways the hanging parts and slides the skyline layers with the camera.

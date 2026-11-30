@@ -20,6 +20,7 @@ pub mod planner;
 pub mod reach;
 pub mod realise;
 pub mod tape;
+pub mod tutorial;
 pub mod verify;
 
 pub use chunk::{
@@ -39,6 +40,7 @@ pub use planner::{Goal, Plan, Planner, PlannerParams, Solution, vary_enemies};
 pub use reach::{MoveReach, ReachModel, ReachParams};
 pub use realise::{Raster, RealiseParams, Realised, Realiser, Rect};
 pub use tape::{Buttons, Change, Run, Tape, play, play_until};
+pub use tutorial::{Notice, Part, Piece, Skill, Span, Tutorial};
 pub use verify::{Tried, Verifier, VerifyParams};
 
 use std::path::PathBuf;

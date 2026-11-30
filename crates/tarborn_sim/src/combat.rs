@@ -498,7 +498,9 @@ fn enemy_hazards(sim: &mut Sim, events: &mut Vec<Event>) {
 
 fn hazards(sim: &mut Sim, events: &mut Vec<Event>) {
     enemy_hazards(sim, events);
-    if sim.player_invulnerable() {
+    // An attack's own invulnerability (lunge, slam) guards against enemies,
+    // not the level: only the hurt's after-glow and a dodge keep spikes off.
+    if sim.hurt_left > 0.0 || sim.controller.is_dodging() {
         return;
     }
     let radius = sim.blob.params.point_radius;
@@ -512,7 +514,7 @@ fn hazards(sim: &mut Sim, events: &mut Vec<Event>) {
     };
     let middle = hazard.vertices.iter().copied().sum::<Vec2>() / hazard.vertices.len() as f32;
     let away = side(sim.blob.center().x, middle.x);
-    hurt_player(sim, away, events);
+    stun_player(sim, away, events);
 }
 
 /// What became of an attack that reached the player.
@@ -580,6 +582,14 @@ fn late_dodge(sim: &mut Sim, events: &mut Vec<Event>) {
 /// Takes one health pip and knocks the player toward `away` (-1 or 1).
 pub(crate) fn hurt_player(sim: &mut Sim, away: f32, events: &mut Vec<Event>) {
     if sim.player_invulnerable() || sim.dead {
+        return;
+    }
+    stun_player(sim, away, events);
+}
+
+/// Stuns the player and knocks it toward `away`, whatever it was doing.
+fn stun_player(sim: &mut Sim, away: f32, events: &mut Vec<Event>) {
+    if sim.dead {
         return;
     }
     sim.stun_left = sim.combat.stun_time;

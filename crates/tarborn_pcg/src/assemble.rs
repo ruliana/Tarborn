@@ -72,6 +72,12 @@ pub struct FightShortcut {
     /// Weight multiplier for placing a chunk whose route on is fight-only
     /// (the pacifist bot is blocked there): gates for the short way.
     pub gate_weight: f32,
+    /// A chunk that walls the pacifist off at a door it reaches is placed
+    /// only while it reaches at least this many other open doors.
+    pub pacifist_doors: usize,
+    /// Share of placements made at a door the pacifist reaches, so its
+    /// (long) way out keeps growing.
+    pub spine_share: f32,
 }
 
 impl FightShortcut {
@@ -372,6 +378,15 @@ impl<'a> Assembler<'a> {
         if starts.is_empty() {
             return None;
         }
+        // The pacifist must be able to leave the first chunk: start where
+        // some way on doesn't need enemies, whenever the library has one.
+        let open_start =
+            |&(i, j): &(usize, usize)| lib[i].routes.iter().any(|r| r.from == j && !fight_only(r));
+        let starts: Vec<(usize, usize)> = if starts.iter().any(open_start) {
+            starts.into_iter().filter(open_start).collect()
+        } else {
+            starts
+        };
         let (first, entrance) = starts[rng.below(starts.len())];
         let mut b = Build::default();
         self.place(&mut b, first, (0, 0));
@@ -384,24 +399,41 @@ impl<'a> Assembler<'a> {
             if open.is_empty() {
                 break;
             }
-            let (pi, si) = open[rng.below(open.len())];
+            // The pacifist's way out is the long way, so it must keep
+            // growing: this share of the time, grow from a door it reaches.
+            let (nodes, edges, node_of) = self.graph(&b);
+            let from = node_of[&(0, entrance)];
+            let pacifist = hops(&edges, nodes, from, |e| !fight_only(&e.route));
+            let reached: Vec<(usize, usize)> = open
+                .iter()
+                .copied()
+                .filter(|d| pacifist[node_of[d]].is_some())
+                .collect();
+            let (pi, si) = if !reached.is_empty() && rng.unit() < p.fight_shortcut.spine_share {
+                reached[rng.below(reached.len())]
+            } else {
+                open[rng.below(open.len())]
+            };
             let other = &lib[b.placed[pi].chunk];
             let at = b.placed[pi].cell;
             let s = other.sockets[si];
             // Whether the easy way reaches this door: then a chunk with no
             // easy way on from it would cut the easy way off here.
-            // And whether this is the last open door the pacifist reaches:
-            // then a chunk that walls it off here is never placed.
-            let (easy_here, pacifist_last) = {
-                let (nodes, edges, node_of) = self.graph(&b);
-                let from = node_of[&(0, entrance)];
+            // And whether walling the pacifist off at this door would leave
+            // it too few open doors to get on by: then a chunk that walls it
+            // off here is never placed.
+            let (easy_here, pacifist_short) = {
                 let easy = easiest(&edges, nodes, from)[node_of[&(pi, si)]]
                     .is_some_and(|band| band <= p.max_easy_band);
-                let pacifist = hops(&edges, nodes, from, |e| !fight_only(&e.route));
                 let elsewhere = open
                     .iter()
-                    .any(|&d| d != (pi, si) && pacifist[node_of[&d]].is_some());
-                (easy, pacifist[node_of[&(pi, si)]].is_some() && !elsewhere)
+                    .filter(|&&d| d != (pi, si) && pacifist[node_of[&d]].is_some())
+                    .count();
+                (
+                    easy,
+                    pacifist[node_of[&(pi, si)]].is_some()
+                        && elsewhere < p.fight_shortcut.pacifist_doors,
+                )
             };
             // Candidate placements through this door, weighted.
             let mut options: Vec<(f32, usize, (i32, i32))> = Vec::new();
@@ -448,7 +480,7 @@ impl<'a> Assembler<'a> {
                     let on = || chunk.routes.iter().filter(|r| r.from == ti);
                     if on().any(fight_only) {
                         let wall = !on().any(|r| !fight_only(r)) && joins < 2;
-                        if wall && pacifist_last {
+                        if wall && pacifist_short {
                             continue;
                         }
                         weight *= p.fight_shortcut.gate_weight;

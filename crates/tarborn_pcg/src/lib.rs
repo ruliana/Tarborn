@@ -25,7 +25,7 @@ pub use chunk::{
     Side, Socket, SocketKind, solid_bounds,
 };
 
-pub use assemble::{Assembler, Stage, StageParams, StageReport};
+pub use assemble::{Assembler, FightSigns, Sign, Stage, StageParams, StageReport};
 pub use beats::{Beat, BeatDetector, BeatKind, BeatParams};
 pub use generate::{Accepted, GenerateParams, Generator, Outcome};
 pub use grammar::{

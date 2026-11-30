@@ -37,6 +37,7 @@ use crate::tunable::{POLL, Watched};
 use crate::{Game, PIXELS_PER_METER};
 use set::DressingSet;
 use shape::Shape;
+use tarborn_pcg::Sign;
 
 const BODY_SHADER: &str = "embedded://tarborn/visuals/dressing/body.wesl";
 const SKY_Z: f32 = -30.0;
@@ -197,10 +198,14 @@ fn spawn(
     ));
 }
 
+/// Everything the dressing is built from: solids (px), signs, set, tuning
+/// and line style.
+type BuiltFrom = (Vec<Vec<Vec2>>, Vec<Sign>, DressingSet, VisualTuning, Lines);
+
 /// What the dressing was last built from, and the parts kept between frames.
 #[derive(Resource, Default)]
 struct Built {
-    key: Option<(Vec<Vec<Vec2>>, DressingSet, VisualTuning, Lines)>,
+    key: Option<BuiltFrom>,
     shape: Option<Shape>,
     hangers: Vec<build::Hanger>,
 }
@@ -252,11 +257,15 @@ fn rebuild(
         clear.0 = srgb(set.background);
     }
     let solids = solids_px(&game);
-    let lines = Lines::dressing(&tuning, &ink_choice);
-    let unchanged = built
-        .key
+    let signs: Vec<Sign> = game
+        .exit
         .as_ref()
-        .is_some_and(|(s, d, t, l)| *s == solids && d == set && *t == *tuning && *l == lines);
+        .map(|e| e.signs.clone())
+        .unwrap_or_default();
+    let lines = Lines::dressing(&tuning, &ink_choice);
+    let unchanged = built.key.as_ref().is_some_and(|(s, g, d, t, l)| {
+        *s == solids && *g == signs && d == set && *t == *tuning && *l == lines
+    });
     if unchanged {
         return;
     }
@@ -331,6 +340,15 @@ fn rebuild(
     build::strips(&shape, set, &lines, &mut rng, &mut fill);
     build::corners(&shape, &solids, set, &lines, &mut rng, &mut fill);
     build::terrain_ink(&shape, &lines, &mut fill);
+    for sign in &signs {
+        build::sign(
+            &mut fill,
+            &lines,
+            sign.at * PIXELS_PER_METER,
+            sign.points,
+            &set.sign,
+        );
+    }
     if let Some(mut mesh) = meshes.get_mut(&detail.0) {
         *mesh = fill.into_mesh();
     }
@@ -356,7 +374,7 @@ fn rebuild(
     let mut rng = Rng::new(seed ^ 0x4a4e);
     built.hangers = build::plan_hanging(&shape, set, &mut rng);
     built.shape = Some(shape);
-    built.key = Some((solids, set.clone(), tuning.clone(), lines));
+    built.key = Some((solids, signs, set.clone(), tuning.clone(), lines));
 }
 
 /// Sways the hanging parts and slides the skyline layers with the camera.

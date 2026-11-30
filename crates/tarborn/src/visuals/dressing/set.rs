@@ -20,6 +20,39 @@ pub struct DressingSet {
     pub corners: Corners,
     pub hanging: Hanging,
     pub skyline: Skyline,
+    pub sign: Sign,
+}
+
+/// The sign that marks a way where fighting through is quicker: a board on
+/// a post, showing a knocked-out enemy in a burst and an arrow down the way.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct Sign {
+    /// The post: width, height to the board's middle, color, and lean in
+    /// radians (a stake hammered in a little crooked).
+    pub post_width: f32,
+    pub post_height: f32,
+    pub post: Rgb,
+    pub lean: f32,
+    /// The board: size, color, a darker band round its edge, and how much
+    /// its corners are cut (0 square, up to half the shorter side).
+    pub board: (f32, f32),
+    pub face: Rgb,
+    pub rim: Rgb,
+    pub rim_width: f32,
+    pub cut: f32,
+    /// Bolts or nails in the board's corners.
+    pub fixings: Dot,
+    pub fixing_inset: f32,
+    /// The picture: a burst of `burst_points` behind a knocked-out enemy's
+    /// head, and its size as a share of the board's height.
+    pub burst: Rgb,
+    pub burst_points: usize,
+    pub head: Rgb,
+    pub picture: f32,
+    /// The arrow, beside the picture, pointing down the way (snapped to
+    /// eight directions): size as a share of the board's height.
+    pub arrow: Rgb,
+    pub arrow_size: f32,
 }
 
 /// How a solid is colored by how deep inside it a point is.

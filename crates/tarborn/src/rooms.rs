@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use bevy::log::{info, warn};
 use bevy::math::Vec2;
 use tarborn_pcg::library::Library;
-use tarborn_pcg::{Assembler, Chunk, ChunkParams, Goal, RealiseParams, StageParams};
+use tarborn_pcg::{Assembler, Chunk, ChunkParams, Goal, RealiseParams, Sign, StageParams};
 use tarborn_sim::Sim;
 
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets");
@@ -59,13 +59,15 @@ pub fn load(id: &str) -> Sim {
     }
 }
 
-/// The way out of a stage.
-#[derive(Clone, Copy, Debug)]
+/// The way out of a stage, and the signs along the ways to it.
+#[derive(Clone, Debug)]
 pub struct Exit {
     /// Reaching this region, just inside the exit opening, ends the stage.
     pub goal: Goal,
     /// Unit vector pointing out of the stage through the opening.
     pub outward: Vec2,
+    /// Signs where fighting through is the quick way (assembled stages).
+    pub signs: Vec<Sign>,
 }
 
 mod baked {
@@ -170,6 +172,7 @@ fn assemble(stage: &StageParams, seed: u64) -> Result<(Sim, Exit), String> {
             max_speed: f32::INFINITY,
         },
         outward: built.outward,
+        signs: built.signs.clone(),
     };
     Ok((built.chunk.sim(), exit))
 }
@@ -202,6 +205,7 @@ pub fn load_chunk(path: &str, exit_depth: f32, seal: f32) -> Result<(Sim, Option
                 max_speed: f32::INFINITY,
             },
             outward: -socket.inward(),
+            signs: Vec::new(),
         }
     });
     // A chunk on its own joins onto nothing, so its entrance is sealed. The

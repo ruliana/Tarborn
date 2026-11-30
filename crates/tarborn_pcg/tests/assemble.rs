@@ -5,8 +5,11 @@
 
 use std::time::Instant;
 
+use glam::Vec2;
 use tarborn_pcg::library::Library;
-use tarborn_pcg::{Assembler, Chunk, ChunkParams, RealiseParams, Shape, StageParams, assets_dir};
+use tarborn_pcg::{
+    Assembler, Chunk, ChunkParams, Pacifist, RealiseParams, Shape, StageParams, assets_dir,
+};
 
 fn setup() -> (Vec<Chunk>, StageParams) {
     let index = Library::load(&assets_dir().join("pcg/library.ron")).unwrap();
@@ -70,4 +73,55 @@ fn every_seed_gives_a_playable_first_level() {
         assert_eq!(again.placed, built.placed, "seed {seed}");
     }
     assert!(slowest < 5.0, "assembly took {slowest} s");
+}
+
+#[test]
+fn signs_stand_where_fighting_is_the_quick_way() {
+    let (mut chunks, stage) = setup();
+    let realise = RealiseParams::default();
+    // Unmeasured routes never get a sign.
+    let plain = Assembler {
+        library: &chunks,
+        stage: &stage,
+        realise: &realise,
+    }
+    .build(3)
+    .unwrap();
+    assert!(plain.signs.is_empty(), "{:?}", plain.signs);
+    // Every route needs enemies: every fork gets signs.
+    for chunk in &mut chunks {
+        for route in &mut chunk.routes {
+            route.pacifist = Some(Pacifist::Blocked);
+        }
+    }
+    let assembler = Assembler {
+        library: &chunks,
+        stage: &stage,
+        realise: &realise,
+    };
+    let mut total = 0;
+    for seed in 0..8 {
+        let built = assembler.build(seed).unwrap();
+        let solid = |p: Vec2| {
+            built.chunk.solids.iter().any(|s| match s {
+                Shape::Rect(a, b) => p.cmpgt(*a).all() && p.cmplt(*b).all(),
+                Shape::Poly(_) => false,
+            })
+        };
+        for sign in &built.signs {
+            assert!(
+                !solid(sign.at),
+                "seed {seed}: sign inside a solid at {}",
+                sign.at
+            );
+            assert!(
+                solid(sign.at - Vec2::Y * realise.grid),
+                "seed {seed}: sign at {} floats",
+                sign.at
+            );
+            assert!((sign.points.length() - 1.0).abs() < 1e-3);
+        }
+        total += built.signs.len();
+    }
+    assert!(total > 0, "forks with fighting routes get signs");
 }

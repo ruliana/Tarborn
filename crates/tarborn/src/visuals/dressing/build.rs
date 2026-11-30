@@ -1204,3 +1204,123 @@ pub fn skyline(shape: &Shape, layer: &SkyLayer, rng: &mut Rng) -> Fill {
     }
     fill
 }
+
+// ------------------------------------------------------------------ signs
+
+/// A sign standing with its foot at `foot` (px), marking a way where
+/// fighting through is quicker: a board on a post with a knocked-out enemy
+/// in a burst, and an arrow toward `points` (snapped to eight directions).
+pub fn sign(fill: &mut Fill, lines: &Lines, foot: Vec2, points: Vec2, s: &Sign) {
+    use crate::visuals::ink;
+    use std::f32::consts::{FRAC_PI_4, TAU};
+    // The way, snapped to eight directions; the arrow goes on that side of
+    // the board and the picture on the other.
+    let angle = (points.to_angle() / FRAC_PI_4).round() * FRAC_PI_4;
+    let dir = Vec2::from_angle(angle);
+    let toward = if dir.x < -0.1 { -1.0 } else { 1.0 };
+    let up = Vec2::from_angle(s.lean).rotate(Vec2::Y);
+    // To the right of up.
+    let side = Vec2::new(up.y, -up.x);
+    let middle = foot + up * s.post_height;
+    // The post, from the foot to the board.
+    let half_post = s.post_width * 0.5;
+    let post = [
+        foot - side * half_post,
+        foot + side * half_post,
+        middle + side * half_post,
+        middle - side * half_post,
+    ];
+    ink::star(
+        fill,
+        lines,
+        (foot + middle) * 0.5,
+        &post,
+        half_post,
+        srgb(s.post),
+    );
+    // The board: a rectangle with its corners cut.
+    let (w, h) = (s.board.0 * 0.5, s.board.1 * 0.5);
+    let outline = |inset: f32| -> Vec<Vec2> {
+        let (w, h) = (w - inset, h - inset);
+        let c = (s.cut - inset * 0.4).clamp(0.0, w.min(h));
+        [
+            (w - c, -h),
+            (w, -h + c),
+            (w, h - c),
+            (w - c, h),
+            (-w + c, h),
+            (-w, h - c),
+            (-w, -h + c),
+            (-w + c, -h),
+        ]
+        .into_iter()
+        .map(|(x, y)| middle + side * x + up * y)
+        .collect()
+    };
+    ink::star(fill, lines, middle, &outline(0.0), h, srgb(s.rim));
+    fill.polygon(&outline(s.rim_width), srgb(s.face));
+    for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+        let at = middle + side * x * (w - s.fixing_inset) + up * y * (h - s.fixing_inset);
+        dot(fill, at, s.fixings.radius.0, 0.0, &s.fixings);
+    }
+    // The picture: a burst, and a head with crossed eyes.
+    let size = s.board.1 * s.picture * 0.5;
+    let pic = middle - side * (w * 0.38 * toward);
+    let n = s.burst_points.max(3);
+    let burst: Vec<Vec2> = (0..n * 2)
+        .map(|k| {
+            let a = k as f32 / (n * 2) as f32 * TAU;
+            let r = if k % 2 == 0 { size } else { size * 0.6 };
+            pic + Vec2::from_angle(a) * r
+        })
+        .collect();
+    fill.star(pic, &burst, srgb(s.burst));
+    let head_r = size * 0.5;
+    let head: Vec<Vec2> = (0..16)
+        .map(|k| pic + Vec2::from_angle(k as f32 / 16.0 * TAU) * head_r)
+        .collect();
+    ink::star(fill, lines, pic, &head, head_r, srgb(s.head));
+    let eye = head_r * 0.22;
+    let ink_w = lines.weight(Tier::Detail, head_r).max(1.5);
+    for dx in [-0.38, 0.38] {
+        let c = pic + Vec2::new(dx * head_r, head_r * 0.12);
+        fill.segment(
+            c - Vec2::splat(eye),
+            c + Vec2::splat(eye),
+            ink_w,
+            lines.color(),
+        );
+        fill.segment(
+            c + Vec2::new(-eye, eye),
+            c + Vec2::new(eye, -eye),
+            ink_w,
+            lines.color(),
+        );
+    }
+    // The arrow, pointing down the way.
+    let across = dir.perp();
+    let len = s.board.1 * s.arrow_size;
+    let at = middle + side * (w * 0.42 * toward);
+    let tail = at - dir * len * 0.5;
+    let tip = at + dir * len * 0.5;
+    let shaft = len * 0.22;
+    let head_len = len * 0.45;
+    let neck = tip - dir * head_len;
+    fill.polygon(
+        &[
+            tail - across * shaft * 0.5,
+            neck - across * shaft * 0.5,
+            neck + across * shaft * 0.5,
+            tail + across * shaft * 0.5,
+        ],
+        srgb(s.arrow),
+    );
+    fill.polygon(
+        &[
+            neck - across * head_len * 0.6,
+            tip,
+            neck + across * head_len * 0.6,
+        ],
+        srgb(s.arrow),
+    );
+}

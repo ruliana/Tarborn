@@ -11,34 +11,33 @@ pub mod combat;
 pub mod contact;
 pub mod controller;
 pub mod enemy;
+pub mod fixtures;
 pub mod level;
+pub mod params;
 pub mod portal;
 
-pub use arena::{ARENA_SPAWN, Arena, Phase};
+pub use arena::{Arena, Phase};
 pub use beat::{BeatClock, BeatPosition, BeatSnap};
 pub use blob::{Blob, BlobParams, TarModes};
 pub use combat::{CombatParams, Projectile};
 pub use contact::ContactParams;
 pub use controller::{Controller, Event, FeelParams, HitKind, Intent};
-pub use enemy::{AttackPhase, Enemy, EnemyKind, State};
+pub use enemy::{AttackPhase, Enemy, EnemyKind, EnemyParams, State};
+pub use fixtures::{ARENA_SPAWN, ARENA_VIEW};
 pub use level::{Level, Solid};
+pub use params::{ArenaParams, SimParams, WorldParams};
 pub use portal::{Portal, PortalParams, PortalPhase};
 
 use glam::Vec2;
 
 /// The fixed simulation rate. Gameplay always advances in steps of this size,
 /// regardless of the display's frame rate.
+// fixed: tapes, replays and generated chunks are recorded at this rate.
 pub const TICKS_PER_SECOND: f32 = 120.0;
 pub const DT: f32 = 1.0 / TICKS_PER_SECOND;
 
-/// Half the screen, in metres, in the training room and in the arena.
-pub const TRAINING_VIEW: Vec2 = Vec2::new(13.3, 7.5);
-pub const ARENA_VIEW: Vec2 = Vec2::new(21.3, 12.0);
-
-/// Seconds a chain stays alive without another hit.
-pub const COMBO_WINDOW: f32 = 2.0;
-
-/// Hits chained without a pause longer than [`COMBO_WINDOW`] or getting hurt.
+/// Hits chained without a pause longer than `world.combo_window` or getting
+/// hurt.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Combo {
     pub count: u32,
@@ -49,7 +48,7 @@ pub struct Combo {
 }
 
 impl Combo {
-    fn update(&mut self, events: &[Event], dt: f32) {
+    fn update(&mut self, events: &[Event], dt: f32, window: f32) {
         self.left -= dt;
         for event in events {
             match event {
@@ -58,7 +57,7 @@ impl Combo {
                 Event::Hit { .. } | Event::Struck { .. } => {
                     self.count += 1;
                     self.best = self.best.max(self.count);
-                    self.left = COMBO_WINDOW;
+                    self.left = window;
                 }
                 Event::PlayerHurt { .. } => {
                     self.count = 0;
@@ -83,6 +82,10 @@ pub struct Sim {
     pub combat: CombatParams,
     /// How the blob and enemies push each other apart.
     pub contact: ContactParams,
+    /// How enemies move, think and take hits.
+    pub enemy_params: EnemyParams,
+    pub world: WorldParams,
+    pub arena_params: ArenaParams,
     pub enemies: Vec<Enemy>,
     /// Where enemies come back from. Dead enemies otherwise stay dead.
     pub portals: Vec<Portal>,
@@ -131,18 +134,23 @@ pub struct Sim {
 }
 
 impl Sim {
+    /// A world played by the built-in `sim.ron` and `feel.ron`.
     pub fn new(level: Level, spawn: Vec2) -> Self {
-        let combat = CombatParams::default();
+        Self::with_params(level, spawn, SimParams::built_in(), FeelParams::built_in())
+    }
+
+    pub fn with_params(level: Level, spawn: Vec2, params: &SimParams, feel: &FeelParams) -> Self {
+        let combat = params.combat.clone();
         Self {
             level,
-            blob: Blob::new(spawn, BlobParams::default()),
-            controller: Controller::new(FeelParams::default()),
+            blob: Blob::new(spawn, params.blob.clone()),
+            controller: Controller::new(feel.clone()),
             enemies: Vec::new(),
             portals: Vec::new(),
             hazards: Vec::new(),
             pickups: Vec::new(),
             overheal: Vec::new(),
-            view: TRAINING_VIEW,
+            view: params.world.default_view,
             projectiles: Vec::new(),
             held: None,
             arena: None,
@@ -150,7 +158,10 @@ impl Sim {
             health: combat.max_health,
             max_health: combat.max_health,
             combat,
-            contact: ContactParams::default(),
+            contact: params.contact.clone(),
+            enemy_params: params.enemies.clone(),
+            world: params.world.clone(),
+            arena_params: params.arena.clone(),
             contact_offsets: Vec::new(),
             dead: false,
             tick: 0,
@@ -165,50 +176,18 @@ impl Sim {
         }
     }
 
-    /// The test room with a dummy, grubs, guards, a spitter, a skitter, a brute
-    /// and spikes. Each enemy has a portal that brings it back.
-    pub fn training_room(spawn: Vec2) -> Self {
-        let v = Vec2::new;
-        let mut sim = Self::new(Level::test_room(), spawn);
-        sim.enemies = vec![
-            Enemy::guard(v(-8.0, 0.6)),
-            Enemy::grub(v(-9.0, 5.85)),
-            Enemy::dummy(v(6.0, 0.6)),
-            Enemy::guard(v(16.0, 4.6)),
-            Enemy::grub(v(2.5, 0.35)),
-            Enemy::spitter(v(-10.5, 5.95)),
-            Enemy::skitter(v(-13.0, 0.3)),
-            Enemy::brute(v(18.5, 4.9)),
-        ];
-        sim.hazards = vec![Solid::rect(v(-19.0, 0.0), v(-15.0, 0.3))];
-        // A practice room: every enemy comes back, out of a portal where it
-        // started.
-        sim.portals = sim
-            .enemies
-            .iter()
-            .enumerate()
-            .map(|(i, e)| Portal::keeping(i, e, e.position, Vec2::Y, PortalParams::default()))
-            .collect();
-        sim
-    }
-
-    /// The dressing test room: slopes and arcs, a grub and a guard.
-    pub fn dressing_room(spawn: Vec2) -> Self {
-        let v = Vec2::new;
-        let mut sim = Self::new(Level::dressing_room(), spawn);
-        sim.enemies = vec![Enemy::grub(v(-6.0, 0.35)), Enemy::guard(v(11.0, 3.1))];
-        sim
-    }
-
-    /// The arena room: waves of every enemy kind.
-    pub fn arena_room() -> Self {
-        let mut sim = Self::new(Level::arena(), ARENA_SPAWN);
-        sim.hazards = arena::arena_hazards();
-        sim.arena = Some(Arena::standard());
-        sim.portals = arena::grub_portals();
-        // The arena camera is zoomed out to show the whole room.
-        sim.view = ARENA_VIEW;
-        sim
+    /// Takes new tuning, for edits made while the game runs. Bodies already
+    /// in the world keep their size and health; the blob keeps its point
+    /// count (a new count takes effect in the next room).
+    pub fn apply(&mut self, params: &SimParams) {
+        self.combat.clone_from(&params.combat);
+        self.contact.clone_from(&params.contact);
+        self.enemy_params.clone_from(&params.enemies);
+        self.world.clone_from(&params.world);
+        self.arena_params.clone_from(&params.arena);
+        if params.blob.point_count == self.blob.params.point_count {
+            self.blob.params.clone_from(&params.blob);
+        }
     }
 
     /// True while frozen by a hit.
@@ -258,7 +237,13 @@ impl Sim {
         combat::resolve(self, intent, &mut events);
         self.snap_windups();
         if let Some(arena) = &mut self.arena {
-            arena.step(&mut self.enemies, DT, &mut events);
+            arena.step(
+                &mut self.enemies,
+                DT,
+                &self.arena_params,
+                &self.enemy_params,
+                &mut events,
+            );
         }
         for (i, portal) in self.portals.iter_mut().enumerate() {
             portal.step(
@@ -267,10 +252,11 @@ impl Sim {
                 &self.blob,
                 &self.level,
                 DT,
+                &self.enemy_params,
                 &mut events,
             );
         }
-        self.combo.update(&events, DT);
+        self.combo.update(&events, DT, self.world.combo_window);
         events
     }
 
@@ -283,7 +269,7 @@ impl Sim {
             if e.state != State::Attacking(AttackPhase::Windup) {
                 continue;
             }
-            let Some(windup) = Enemy::windup_min(e.kind) else {
+            let Some(windup) = Enemy::windup_min(e.kind, &self.enemy_params) else {
                 continue;
             };
             if let Some(extra) =

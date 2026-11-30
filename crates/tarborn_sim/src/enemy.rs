@@ -7,12 +7,12 @@
 //! enemy winding up an attack can be interrupted into dizziness, and so on.
 
 use glam::Vec2;
+use serde::{Deserialize, Serialize};
 
 use crate::controller::HitKind;
 use crate::level::Level;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EnemyKind {
     /// Never moves or attacks. Respawns where it started a moment after dying.
     Dummy,
@@ -33,8 +33,7 @@ pub enum EnemyKind {
     Brute,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AttackPhase {
     /// The telegraph. Hitting the enemy now interrupts it.
     Windup,
@@ -44,8 +43,7 @@ pub enum AttackPhase {
     Recover,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum State {
     /// Hasn't spotted the player. The first hit lands as a surprise.
     Unaware,
@@ -143,55 +141,219 @@ pub struct Enemy {
     raise_wait: f32,
 }
 
-/// Per-kind numbers.
-struct Stats {
-    radius: f32,
-    health: f32,
-    walk_speed: f32,
-    run_speed: f32,
+/// A kind's body: its size, toughness and speeds.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Body {
+    pub radius: f32,
+    pub health: f32,
+    pub walk_speed: f32,
+    pub run_speed: f32,
+    /// Share of a knockback it takes: brutes barely budge.
+    pub knockback_scale: f32,
+}
+
+/// How long each phase of an attack lasts, seconds.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AttackTiming {
+    /// The telegraph: the time the player always gets to react.
+    pub windup: f32,
+    pub strike: f32,
+    pub recover: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DummyParams {
+    pub body: Body,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GrubParams {
+    pub body: Body,
+    /// Spotting the player closer than this startles it.
+    pub startle_distance: f32,
+    pub patrol_range: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GuardParams {
+    pub body: Body,
+    pub attack: AttackTiming,
+    /// It starts its swing with the target this close.
+    pub reach: f32,
+    /// It walks closer until the target is within this share of `reach`.
+    pub approach_share: f32,
+    /// A small step into the swing, m/s.
+    pub swing_step: f32,
+    /// Centre of the swing, ahead of it, and its radius.
+    pub swing_offset: f32,
+    pub swing_radius: f32,
+    /// The swing's knockback on what it hits: sideways, up.
+    pub swing_knockback: Vec2,
+    /// Speed it slides back when its shield takes a hit.
+    pub block_push: f32,
+    /// Seeing the player in the air this long, it raises its baton overhead
+    /// (a reaction delay, so a quick hop can still beat it).
+    pub raise_delay: f32,
+    /// Once raised, the baton stays up this long after the player was last
+    /// seen in the air.
+    pub raise_hold: f32,
+    /// How long it takes to turn around once the player gets behind it: a
+    /// window for the player.
+    pub turn_time: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SpitterParams {
+    pub body: Body,
+    /// `windup` is the aim.
+    pub attack: AttackTiming,
+    /// It backs away from a player closer than this...
+    pub comfort: f32,
+    /// ...for at most this long, and at least `back_off_min` once the player
+    /// is far enough again.
+    pub back_off_time: f32,
+    pub back_off_min: f32,
+    /// Its shots: speed, radius, seconds before they fizzle, and the gap
+    /// between its body and a new shot.
+    pub shot_speed: f32,
+    pub shot_radius: f32,
+    pub shot_life: f32,
+    pub shot_gap: f32,
+    /// A shot's knockback on an enemy it hits: along the shot, up.
+    pub shot_knockback: Vec2,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SkitterParams {
+    pub body: Body,
+    /// `strike` is the pounce.
+    pub attack: AttackTiming,
+    /// It pounces from this far.
+    pub reach: f32,
+    /// The pounce's leap (forward, up), plus this much more up per metre the
+    /// target is above it.
+    pub pounce_velocity: Vec2,
+    pub pounce_climb: f32,
+    /// What its bite reaches beyond touching, and its knockback on enemies
+    /// (away, up).
+    pub bite_reach: f32,
+    pub bite_knockback: Vec2,
+    /// Its hop out of the way of a lunge (away, up), and how long it lasts.
+    pub evade_velocity: Vec2,
+    pub dodge_time: f32,
+    /// Search walking speed as a share of its walk speed.
+    pub search_speed_share: f32,
+    /// It flees at least this long once nothing scares it any more.
+    pub flee_min_time: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BruteParams {
+    pub body: Body,
+    pub attack: AttackTiming,
+    /// It starts its slam with the target this close.
+    pub reach: f32,
+    /// Everything on the ground this close to its slam gets hit.
+    pub slam_radius: f32,
+    /// The slam's knockback (away, up), and the downward share of the hit's
+    /// direction.
+    pub quake_knockback: Vec2,
+    pub quake_down: f32,
+    /// It stops walking when the target is this close sideways.
+    pub stop_distance: f32,
+    /// It eats a grub within this much beyond touching, and heals this much.
+    pub eat_reach: f32,
+    pub meal: f32,
+}
+
+/// How enemies move, think and take hits, from `sim.ron`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EnemyParams {
+    pub gravity: f32,
+    pub ground_friction: f32,
+    pub walk_accel: f32,
+    /// A surface whose normal points up more than this is ground.
+    pub ground_normal_y: f32,
+    /// A hit (or grab) counts as from the front or behind when its sideways
+    /// share against the facing is more than this.
+    pub side_threshold: f32,
+    /// A target closer than this sideways doesn't make it turn.
+    pub face_deadzone: f32,
+    /// Looking ahead for walls and ledges before walking: how far ahead of
+    /// its edge, how far below its bottom, and the probe's size.
+    pub ledge_probe_ahead: f32,
+    pub ledge_probe_below: f32,
+    pub ledge_probe_radius: f32,
+    /// Line of sight is checked at points this far apart.
+    pub sight_step: f32,
+    pub patrol_range: f32,
+    pub surprise_time: f32,
+    pub dizzy_time: f32,
+    pub prone_time: f32,
+    pub search_time: f32,
+    /// Searching, it walks to within this of where it last saw the target,
+    /// then looks each way at this rate (turns per second / 2).
+    pub search_arrive: f32,
+    pub search_look_rate: f32,
+    /// Out of sight this long, an enemy that was after the player starts searching.
+    pub lose_track_time: f32,
+    pub flee_time: f32,
+    /// Spotting the player closer than this startles an unaware enemy.
+    pub startle_distance: f32,
+    /// Something it fears this close sends it running.
+    pub fear_distance: f32,
+    /// Damage multipliers: caught unaware, hit while open (recovering, dizzy,
+    /// prone), and hit mid wind-up (which interrupts it).
+    pub surprise_damage: f32,
+    pub open_damage: f32,
+    pub interrupt_damage: f32,
+    pub dummy: DummyParams,
+    pub grub: GrubParams,
+    pub guard: GuardParams,
+    pub spitter: SpitterParams,
+    pub skitter: SkitterParams,
+    pub brute: BruteParams,
+}
+
+impl Default for EnemyParams {
+    fn default() -> Self {
+        crate::SimParams::built_in().enemies.clone()
+    }
+}
+
+impl EnemyParams {
+    pub fn body(&self, kind: EnemyKind) -> &Body {
+        match kind {
+            EnemyKind::Dummy => &self.dummy.body,
+            EnemyKind::Grub => &self.grub.body,
+            EnemyKind::Guard => &self.guard.body,
+            EnemyKind::Spitter => &self.spitter.body,
+            EnemyKind::Skitter => &self.skitter.body,
+            EnemyKind::Brute => &self.brute.body,
+        }
+    }
+
+    /// The kind's attack timing. None for kinds that don't attack.
+    pub fn attack(&self, kind: EnemyKind) -> Option<&AttackTiming> {
+        match kind {
+            EnemyKind::Guard => Some(&self.guard.attack),
+            EnemyKind::Spitter => Some(&self.spitter.attack),
+            EnemyKind::Skitter => Some(&self.skitter.attack),
+            EnemyKind::Brute => Some(&self.brute.attack),
+            EnemyKind::Dummy | EnemyKind::Grub => None,
+        }
+    }
 }
 
 impl EnemyKind {
-    fn stats(self) -> Stats {
-        match self {
-            EnemyKind::Dummy => Stats {
-                radius: 0.6,
-                health: 100.0,
-                walk_speed: 0.0,
-                run_speed: 0.0,
-            },
-            EnemyKind::Grub => Stats {
-                radius: 0.35,
-                health: 30.0,
-                walk_speed: 0.8,
-                run_speed: 4.5,
-            },
-            EnemyKind::Guard => Stats {
-                radius: 0.6,
-                health: 80.0,
-                walk_speed: 1.5,
-                run_speed: 3.0,
-            },
-            EnemyKind::Spitter => Stats {
-                radius: 0.45,
-                health: 40.0,
-                walk_speed: 1.0,
-                run_speed: 2.5,
-            },
-            EnemyKind::Skitter => Stats {
-                radius: 0.3,
-                health: 25.0,
-                walk_speed: 2.0,
-                run_speed: 7.0,
-            },
-            EnemyKind::Brute => Stats {
-                radius: 0.9,
-                health: 200.0,
-                walk_speed: 0.8,
-                run_speed: 1.4,
-            },
-        }
-    }
+    pub const ALL: [EnemyKind; 6] = [
+        EnemyKind::Dummy,
+        EnemyKind::Grub,
+        EnemyKind::Guard,
+        EnemyKind::Spitter,
+        EnemyKind::Skitter,
+        EnemyKind::Brute,
+    ];
 
     /// Which other kinds it hunts.
     pub fn hunts(self, other: EnemyKind) -> bool {
@@ -210,81 +372,22 @@ impl EnemyKind {
                 | (EnemyKind::Grub, EnemyKind::Brute | EnemyKind::Skitter)
         )
     }
-
-    /// How much of a knockback it takes: brutes barely budge.
-    fn knockback_scale(self) -> f32 {
-        if self == EnemyKind::Brute { 0.15 } else { 1.0 }
-    }
 }
-
-const GRAVITY: f32 = -30.0;
-const GROUND_FRICTION: f32 = 8.0;
-const WALK_ACCEL: f32 = 30.0;
-
-pub const GUARD_REACH: f32 = 1.6;
-pub const GUARD_WINDUP: f32 = 0.45;
-pub const GUARD_STRIKE: f32 = 0.15;
-pub const GUARD_RECOVER: f32 = 0.5;
-/// Centre of the guard's swing, ahead of it.
-pub const GUARD_SWING_OFFSET: f32 = 1.0;
-pub const GUARD_SWING_RADIUS: f32 = 0.75;
-/// Seeing the player in the air this long, a guard raises its baton overhead
-/// (a reaction delay, so a quick hop can still beat it).
-pub const GUARD_RAISE_DELAY: f32 = 0.12;
-/// Once raised, the baton stays up this long after the player was last seen
-/// in the air.
-pub const GUARD_RAISE_HOLD: f32 = 0.5;
-const PATROL_RANGE: f32 = 3.0;
-const SURPRISE_TIME: f32 = 0.6;
-const DIZZY_TIME: f32 = 1.5;
-const PRONE_TIME: f32 = 1.2;
-const SEARCH_TIME: f32 = 4.0;
-/// Out of sight this long, an enemy that was after the player starts searching.
-const LOSE_TRACK_TIME: f32 = 0.3;
-const FLEE_TIME: f32 = 3.0;
-/// How long it takes a guard to turn around once the player gets behind it:
-/// a window for the player.
-const TURN_TIME: f32 = 0.4;
-/// Spotting the player closer than this startles an unaware enemy.
-const STARTLE_DISTANCE: f32 = 3.0;
-pub const SPIT_AIM: f32 = 0.6;
-const SPIT_RECOVER: f32 = 0.8;
-/// A spitter backs away from a player closer than this.
-const SPIT_COMFORT: f32 = 3.0;
-/// A skitter pounces from this far.
-pub const SKITTER_REACH: f32 = 2.5;
-pub const SKITTER_WINDUP: f32 = 0.25;
-pub const SKITTER_POUNCE: f32 = 0.3;
-pub const SKITTER_RECOVER: f32 = 0.6;
-const SKITTER_DODGE_TIME: f32 = 0.4;
-/// Something it fears this close sends it running.
-pub(crate) const FEAR_DISTANCE: f32 = 4.0;
-/// A brute starts its slam with the target this close.
-pub const BRUTE_REACH: f32 = 2.2;
-pub const BRUTE_WINDUP: f32 = 0.9;
-pub const BRUTE_STRIKE: f32 = 0.1;
-pub const BRUTE_RECOVER: f32 = 1.0;
-/// Everything on the ground this close to a brute's slam gets hit.
-pub const BRUTE_SLAM_RADIUS: f32 = 3.0;
-/// Health a brute gets back from eating a grub.
-pub const BRUTE_MEAL: f32 = 40.0;
-const BACK_OFF_TIME: f32 = 1.2;
 
 impl Enemy {
     /// The shortest windup this kind of enemy has, in seconds: the time the
     /// player always gets to react. None for kinds that don't attack.
-    pub fn windup_min(kind: EnemyKind) -> Option<f32> {
-        match kind {
-            EnemyKind::Guard => Some(GUARD_WINDUP),
-            EnemyKind::Spitter => Some(SPIT_AIM),
-            EnemyKind::Skitter => Some(SKITTER_WINDUP),
-            EnemyKind::Brute => Some(BRUTE_WINDUP),
-            EnemyKind::Dummy | EnemyKind::Grub => None,
-        }
+    pub fn windup_min(kind: EnemyKind, p: &EnemyParams) -> Option<f32> {
+        p.attack(kind).map(|a| a.windup)
     }
 
+    /// A new enemy, sized by the built-in `sim.ron`.
     pub fn new(kind: EnemyKind, position: Vec2) -> Self {
-        let stats = kind.stats();
+        Self::with_params(kind, position, &EnemyParams::default())
+    }
+
+    pub fn with_params(kind: EnemyKind, position: Vec2, p: &EnemyParams) -> Self {
+        let stats = p.body(kind);
         Self {
             kind,
             state: State::Unaware,
@@ -344,12 +447,12 @@ impl Enemy {
 
     /// Whether a grab from `direction` (the way the lunge travels) can latch on.
     /// A guard's shield stops grabs from the front too.
-    pub fn grabbable(&self, direction: Vec2) -> bool {
+    pub fn grabbable(&self, direction: Vec2, p: &EnemyParams) -> bool {
         let shield_up = matches!(
             self.state,
             State::Defending | State::Attacking(AttackPhase::Windup)
         );
-        let from_front = direction.x * self.facing < -0.2;
+        let from_front = direction.x * self.facing < -p.side_threshold;
         let guarded = self.kind == EnemyKind::Guard && shield_up && from_front;
         !guarded && self.kind != EnemyKind::Brute
     }
@@ -381,13 +484,14 @@ impl Enemy {
     }
 
     /// Hops up and away from something coming from `from`.
-    pub fn evade(&mut self, from: Vec2) {
+    pub fn evade(&mut self, from: Vec2, p: &EnemyParams) {
         let away = if self.position.x >= from.x { 1.0 } else { -1.0 };
-        self.velocity = Vec2::new(away * 5.0, 8.0);
+        let hop = p.skitter.evade_velocity;
+        self.velocity = Vec2::new(away * hop.x, hop.y);
         self.target = Some(from);
-        self.face(from);
+        self.face(from, p);
         self.set_state(State::Dodging);
-        self.hit_cooldown = SKITTER_DODGE_TIME;
+        self.hit_cooldown = p.skitter.dodge_time;
     }
 
     /// Dies on the spot, with no hit (eaten).
@@ -399,8 +503,8 @@ impl Enemy {
     }
 
     /// Eats a grub: heals, and keeps its place.
-    pub fn eat(&mut self) {
-        self.health = (self.health + BRUTE_MEAL).min(self.max_health);
+    pub fn eat(&mut self, p: &EnemyParams) {
+        self.health = (self.health + p.brute.meal).min(self.max_health);
     }
 
     fn set_state(&mut self, state: State) {
@@ -412,9 +516,9 @@ impl Enemy {
         }
     }
 
-    fn face(&mut self, point: Vec2) {
+    fn face(&mut self, point: Vec2, p: &EnemyParams) {
         let dx = point.x - self.position.x;
-        if dx.abs() > 0.05 {
+        if dx.abs() > p.face_deadzone {
             self.facing = dx.signum();
         }
     }
@@ -428,6 +532,7 @@ impl Enemy {
         direction: Vec2,
         damage: f32,
         knockback: Vec2,
+        p: &EnemyParams,
     ) -> HitOutcome {
         if !self.alive() {
             return HitOutcome::Hurt {
@@ -436,16 +541,17 @@ impl Enemy {
             };
         }
         // The hit comes from the side the enemy is facing when it travels against its facing.
-        let from_front = direction.x * self.facing < -0.2;
-        let from_behind = direction.x * self.facing > 0.2;
+        let from_front = direction.x * self.facing < -p.side_threshold;
+        let from_behind = direction.x * self.facing > p.side_threshold;
+        let (surprise, open, interrupt) = (p.surprise_damage, p.open_damage, p.interrupt_damage);
         let from_above = matches!(kind, HitKind::Slam | HitKind::Pogo | HitKind::Shockwave);
         let heavy = from_above || kind == HitKind::Impact;
 
         let (multiplier, next) = match self.kind {
             EnemyKind::Dummy => (1.0, self.state),
             EnemyKind::Grub => match self.state {
-                State::Unaware | State::Surprised => (3.0, State::Fleeing),
-                State::Prone => (2.0, State::Prone),
+                State::Unaware | State::Surprised => (surprise, State::Fleeing),
+                State::Prone => (open, State::Prone),
                 _ if heavy => (1.0, State::Prone),
                 _ => (1.0, State::Fleeing),
             },
@@ -453,7 +559,7 @@ impl Enemy {
                 State::Defending | State::Attacking(AttackPhase::Windup)
                     if from_front && !from_above =>
                 {
-                    self.velocity = Vec2::new(direction.x.signum() * 2.0, 0.0);
+                    self.velocity = Vec2::new(direction.x.signum() * p.guard.block_push, 0.0);
                     return HitOutcome::Blocked;
                 }
                 // The raised baton takes hits from above, unless they come
@@ -461,36 +567,36 @@ impl Enemy {
                 State::Defending if from_above && !from_behind && self.baton_raised() => {
                     return HitOutcome::Blocked;
                 }
-                State::Unaware | State::Surprised => (3.0, State::Surprised),
-                State::Attacking(AttackPhase::Windup) => (1.5, State::Dizzy),
-                State::Attacking(AttackPhase::Recover) => (2.0, State::Defending),
-                State::Dizzy | State::Prone if from_above => (2.0, State::Prone),
-                State::Dizzy | State::Prone => (2.0, self.state),
+                State::Unaware | State::Surprised => (surprise, State::Surprised),
+                State::Attacking(AttackPhase::Windup) => (interrupt, State::Dizzy),
+                State::Attacking(AttackPhase::Recover) => (open, State::Defending),
+                State::Dizzy | State::Prone if from_above => (open, State::Prone),
+                State::Dizzy | State::Prone => (open, self.state),
                 _ if from_above => (1.0, State::Dizzy),
                 _ => (1.0, State::Defending),
             },
             EnemyKind::Spitter => match self.state {
-                State::Unaware | State::Surprised => (3.0, State::Surprised),
-                State::Attacking(AttackPhase::Recover) => (2.0, State::Fleeing),
-                State::Dizzy | State::Prone if from_above => (2.0, State::Prone),
-                State::Dizzy | State::Prone => (2.0, self.state),
+                State::Unaware | State::Surprised => (surprise, State::Surprised),
+                State::Attacking(AttackPhase::Recover) => (open, State::Fleeing),
+                State::Dizzy | State::Prone if from_above => (open, State::Prone),
+                State::Dizzy | State::Prone => (open, self.state),
                 _ if from_above => (1.0, State::Dizzy),
                 _ => (1.0, State::Fleeing),
             },
             // Too twitchy to be surprised. Area hits knock it silly.
             EnemyKind::Skitter => match self.state {
-                State::Attacking(AttackPhase::Recover) => (2.0, State::Dizzy),
-                State::Dizzy | State::Prone => (2.0, State::Dizzy),
+                State::Attacking(AttackPhase::Recover) => (open, State::Dizzy),
+                State::Dizzy | State::Prone => (open, State::Dizzy),
                 _ if heavy => (1.0, State::Dizzy),
                 _ => (1.0, State::Chasing),
             },
             // The wind-up can't be interrupted: it just takes the hit.
             EnemyKind::Brute => match self.state {
-                State::Unaware => (3.0, State::Chasing),
+                State::Unaware => (surprise, State::Chasing),
                 State::Attacking(AttackPhase::Windup | AttackPhase::Strike) => (1.0, self.state),
-                State::Attacking(AttackPhase::Recover) if from_above => (2.0, State::Prone),
-                State::Attacking(AttackPhase::Recover) => (2.0, self.state),
-                State::Dizzy | State::Prone => (2.0, self.state),
+                State::Attacking(AttackPhase::Recover) if from_above => (open, State::Prone),
+                State::Attacking(AttackPhase::Recover) => (open, self.state),
+                State::Dizzy | State::Prone => (open, self.state),
                 _ if from_above => (1.0, State::Dizzy),
                 _ => (1.0, State::Chasing),
             },
@@ -498,7 +604,7 @@ impl Enemy {
 
         let damage = damage * multiplier;
         self.health -= damage;
-        self.velocity = knockback * self.kind.knockback_scale();
+        self.velocity = knockback * p.body(self.kind).knockback_scale;
         if self.health <= 0.0 {
             self.health = 0.0;
             self.dead = true;
@@ -512,7 +618,7 @@ impl Enemy {
         self.unseen_for = 0.0;
         let committed = matches!(self.state, State::Attacking(_)) && next == self.state;
         if !committed && (next != self.state || matches!(next, State::Dizzy | State::Prone)) {
-            self.face(self.position - direction);
+            self.face(self.position - direction, p);
             self.state = next;
             self.state_time = 0.0;
         }
@@ -523,7 +629,7 @@ impl Enemy {
     }
 
     /// Decides what to do this tick.
-    pub fn think(&mut self, senses: Senses, level: &Level, dt: f32) {
+    pub fn think(&mut self, senses: Senses, level: &Level, dt: f32, p: &EnemyParams) {
         if !self.alive() {
             return;
         }
@@ -550,14 +656,14 @@ impl Enemy {
         self.walk = 0.0;
         match self.kind {
             EnemyKind::Dummy => {}
-            EnemyKind::Grub => self.think_grub(senses),
-            EnemyKind::Guard => self.think_guard(senses, dt),
-            EnemyKind::Spitter => self.think_spitter(senses),
-            EnemyKind::Skitter => self.think_skitter(senses),
-            EnemyKind::Brute => self.think_brute(senses),
+            EnemyKind::Grub => self.think_grub(senses, p),
+            EnemyKind::Guard => self.think_guard(senses, dt, p),
+            EnemyKind::Spitter => self.think_spitter(senses, p),
+            EnemyKind::Skitter => self.think_skitter(senses, p),
+            EnemyKind::Brute => self.think_brute(senses, p),
         }
         // Don't walk off ledges or into walls.
-        if self.walk != 0.0 && !self.can_walk(level, self.walk.signum()) {
+        if self.walk != 0.0 && !self.can_walk(level, self.walk.signum(), p) {
             self.walk = 0.0;
             if self.state == State::Unaware {
                 self.facing = -self.facing;
@@ -565,9 +671,9 @@ impl Enemy {
         }
     }
 
-    fn think_grub(&mut self, senses: Senses) {
-        let stats = self.kind.stats();
-        let near = senses.player.distance(self.position) < 2.5;
+    fn think_grub(&mut self, senses: Senses, p: &EnemyParams) {
+        let stats = &p.grub.body;
+        let near = senses.player.distance(self.position) < p.grub.startle_distance;
         if let Some(threat) = senses.threat
             && matches!(self.state, State::Unaware | State::Fleeing)
         {
@@ -577,7 +683,7 @@ impl Enemy {
         }
         match self.state {
             State::Unaware => {
-                self.patrol(stats.walk_speed, 2.0);
+                self.patrol(stats.walk_speed, p.grub.patrol_range);
                 if senses.sees_player {
                     self.set_state(if near && senses.sees_player {
                         State::Surprised
@@ -586,9 +692,9 @@ impl Enemy {
                     });
                 }
             }
-            State::Surprised if self.state_time > SURPRISE_TIME => self.set_state(State::Fleeing),
-            State::Prone if self.state_time > PRONE_TIME => self.set_state(State::Fleeing),
-            State::Dizzy if self.state_time > DIZZY_TIME => self.set_state(State::Fleeing),
+            State::Surprised if self.state_time > p.surprise_time => self.set_state(State::Fleeing),
+            State::Prone if self.state_time > p.prone_time => self.set_state(State::Fleeing),
+            State::Dizzy if self.state_time > p.dizzy_time => self.set_state(State::Fleeing),
             State::Fleeing => {
                 if let Some(threat) = self.target {
                     self.facing = (self.position.x - threat.x).signum();
@@ -597,7 +703,7 @@ impl Enemy {
                     }
                 }
                 self.walk = self.facing * stats.run_speed;
-                if self.state_time > FLEE_TIME && self.unseen_for > FLEE_TIME {
+                if self.state_time > p.flee_time && self.unseen_for > p.flee_time {
                     self.target = None;
                     self.set_state(State::Unaware);
                 }
@@ -606,14 +712,15 @@ impl Enemy {
         }
     }
 
-    fn think_guard(&mut self, senses: Senses, dt: f32) {
-        let stats = self.kind.stats();
+    fn think_guard(&mut self, senses: Senses, dt: f32, p: &EnemyParams) {
+        let g = &p.guard;
+        let stats = &g.body;
         let t = self.state_time;
         // Up goes the baton whenever it sees the player jump.
         if senses.sees_player && senses.player_airborne && self.state == State::Defending {
             self.raise_wait += dt;
-            if self.raise_wait >= GUARD_RAISE_DELAY {
-                self.baton_up = GUARD_RAISE_HOLD;
+            if self.raise_wait >= g.raise_delay {
+                self.baton_up = g.raise_hold;
             }
         } else {
             self.raise_wait = 0.0;
@@ -626,9 +733,9 @@ impl Enemy {
         let sees = senses.sees_player || senses.prey.is_some();
         match self.state {
             State::Unaware => {
-                self.patrol(stats.walk_speed, PATROL_RANGE);
+                self.patrol(stats.walk_speed, p.patrol_range);
                 if senses.sees_player {
-                    let close = senses.player.distance(self.position) < STARTLE_DISTANCE;
+                    let close = senses.player.distance(self.position) < p.startle_distance;
                     self.set_state(if close {
                         State::Surprised
                     } else {
@@ -638,50 +745,51 @@ impl Enemy {
                     self.set_state(State::Defending);
                 }
             }
-            State::Surprised if t > SURPRISE_TIME => self.set_state(State::Defending),
-            State::Dizzy if t > DIZZY_TIME => self.set_state(State::Defending),
-            State::Prone if t > PRONE_TIME => self.set_state(State::Dizzy),
+            State::Surprised if t > p.surprise_time => self.set_state(State::Defending),
+            State::Dizzy if t > p.dizzy_time => self.set_state(State::Defending),
+            State::Prone if t > p.prone_time => self.set_state(State::Dizzy),
             State::Defending => {
                 if let Some(target) = self.target {
-                    self.turn_slowly(target, dt);
+                    self.turn_slowly(target, dt, p);
                     let gap = (target - self.position).length();
                     // It holds the block while the baton is up, and swings once it's down.
-                    if sees && gap < GUARD_REACH && self.baton_up <= 0.0 {
+                    if sees && gap < g.reach && self.baton_up <= 0.0 {
                         self.set_state(State::Attacking(AttackPhase::Windup));
-                    } else if gap > GUARD_REACH * 0.8 {
+                    } else if gap > g.reach * g.approach_share {
                         self.walk = self.facing * stats.run_speed;
                     }
                 }
-                if self.unseen_for > LOSE_TRACK_TIME {
+                if self.unseen_for > p.lose_track_time {
                     self.set_state(State::Searching);
                 }
             }
-            State::Attacking(AttackPhase::Windup) if t > GUARD_WINDUP + self.windup_extra => {
+            State::Attacking(AttackPhase::Windup) if t > g.attack.windup + self.windup_extra => {
                 self.set_state(State::Attacking(AttackPhase::Strike));
                 // A small step into the swing.
-                self.velocity.x = self.facing * 3.0;
+                self.velocity.x = self.facing * g.swing_step;
             }
-            State::Attacking(AttackPhase::Strike) if t > GUARD_STRIKE => {
+            State::Attacking(AttackPhase::Strike) if t > g.attack.strike => {
                 self.set_state(State::Attacking(AttackPhase::Recover));
             }
-            State::Attacking(AttackPhase::Recover) if t > GUARD_RECOVER => {
+            State::Attacking(AttackPhase::Recover) if t > g.attack.recover => {
                 self.set_state(State::Defending);
             }
             State::Searching => {
                 if sees {
                     self.set_state(State::Defending);
                 } else {
-                    self.search(stats.walk_speed);
+                    self.search(stats.walk_speed, p);
                 }
             }
             _ => {}
         }
     }
 
-    fn think_spitter(&mut self, senses: Senses) {
-        let stats = self.kind.stats();
+    fn think_spitter(&mut self, senses: Senses, p: &EnemyParams) {
+        let sp = &p.spitter;
+        let stats = &sp.body;
         let t = self.state_time;
-        let close = senses.player.distance(self.position) < SPIT_COMFORT;
+        let close = senses.player.distance(self.position) < sp.comfort;
         let attack_or_back_off = |e: &mut Self| {
             e.set_state(if close {
                 State::Fleeing
@@ -699,16 +807,16 @@ impl Enemy {
                     }
                 }
             }
-            State::Surprised if t > SURPRISE_TIME => self.set_state(State::Fleeing),
-            State::Dizzy if t > DIZZY_TIME => self.set_state(State::Fleeing),
-            State::Prone if t > PRONE_TIME => self.set_state(State::Dizzy),
+            State::Surprised if t > p.surprise_time => self.set_state(State::Fleeing),
+            State::Dizzy if t > p.dizzy_time => self.set_state(State::Fleeing),
+            State::Prone if t > p.prone_time => self.set_state(State::Dizzy),
             State::Fleeing => {
                 // Back away while still facing the player.
                 if let Some(target) = self.target {
-                    self.face(target);
+                    self.face(target, p);
                     self.walk = -self.facing * stats.run_speed;
                 }
-                if t > BACK_OFF_TIME || !close && t > 0.3 {
+                if t > sp.back_off_time || !close && t > sp.back_off_min {
                     if senses.sees_player {
                         self.set_state(State::Attacking(AttackPhase::Windup));
                     } else {
@@ -717,20 +825,20 @@ impl Enemy {
                 }
             }
             State::Attacking(AttackPhase::Windup) => {
-                if self.unseen_for > LOSE_TRACK_TIME {
+                if self.unseen_for > p.lose_track_time {
                     self.set_state(State::Searching);
                 } else if let Some(target) = self.target {
-                    self.face(target);
-                    if t > SPIT_AIM + self.windup_extra {
+                    self.face(target, p);
+                    if t > sp.attack.windup + self.windup_extra {
                         self.fire = (target - self.position).try_normalize();
                         self.set_state(State::Attacking(AttackPhase::Strike));
                     }
                 }
             }
-            State::Attacking(AttackPhase::Strike) if t > 0.05 => {
+            State::Attacking(AttackPhase::Strike) if t > sp.attack.strike => {
                 self.set_state(State::Attacking(AttackPhase::Recover));
             }
-            State::Attacking(AttackPhase::Recover) if t > SPIT_RECOVER => {
+            State::Attacking(AttackPhase::Recover) if t > sp.attack.recover => {
                 if senses.sees_player {
                     attack_or_back_off(self);
                 } else {
@@ -739,11 +847,11 @@ impl Enemy {
             }
             State::Searching => {
                 if let Some(target) = self.target {
-                    self.face(target);
+                    self.face(target, p);
                 }
                 if senses.sees_player {
                     attack_or_back_off(self);
-                } else if t > SEARCH_TIME {
+                } else if t > p.search_time {
                     self.target = None;
                     self.set_state(State::Unaware);
                 }
@@ -752,8 +860,9 @@ impl Enemy {
         }
     }
 
-    fn think_skitter(&mut self, senses: Senses) {
-        let stats = self.kind.stats();
+    fn think_skitter(&mut self, senses: Senses, p: &EnemyParams) {
+        let sk = &p.skitter;
+        let stats = &sk.body;
         let t = self.state_time;
         if let Some(threat) = senses.threat
             && !matches!(
@@ -767,21 +876,21 @@ impl Enemy {
         let sees = senses.sees_player || senses.prey.is_some();
         match self.state {
             State::Unaware => {
-                self.patrol(stats.walk_speed, PATROL_RANGE);
+                self.patrol(stats.walk_speed, p.patrol_range);
                 if sees {
                     self.set_state(State::Chasing);
                 }
             }
             State::Chasing => {
                 if let Some(target) = self.target {
-                    self.face(target);
-                    if sees && (target - self.position).length() < SKITTER_REACH {
+                    self.face(target, p);
+                    if sees && (target - self.position).length() < sk.reach {
                         self.set_state(State::Attacking(AttackPhase::Windup));
                     } else {
                         self.walk = self.facing * stats.run_speed;
                     }
                 }
-                if self.unseen_for > LOSE_TRACK_TIME {
+                if self.unseen_for > p.lose_track_time {
                     self.set_state(State::Searching);
                 }
             }
@@ -789,37 +898,41 @@ impl Enemy {
                 if sees {
                     self.set_state(State::Chasing);
                 } else {
-                    self.search(stats.walk_speed * 1.5);
+                    self.search(stats.walk_speed * sk.search_speed_share, p);
                 }
             }
             State::Attacking(AttackPhase::Windup) => {
                 if let Some(target) = self.target {
-                    self.face(target);
+                    self.face(target, p);
                 }
-                if t > SKITTER_WINDUP + self.windup_extra {
+                if t > sk.attack.windup + self.windup_extra {
                     let target = self.target.unwrap_or(self.position);
                     let offset = target - self.position;
                     // A long, flat leap: it overshoots a target that holds still.
-                    self.velocity = Vec2::new(self.facing * 13.0, 4.0 + offset.y.max(0.0) * 3.0);
+                    let leap = sk.pounce_velocity;
+                    self.velocity = Vec2::new(
+                        self.facing * leap.x,
+                        leap.y + offset.y.max(0.0) * sk.pounce_climb,
+                    );
                     self.set_state(State::Attacking(AttackPhase::Strike));
                 }
             }
-            State::Attacking(AttackPhase::Strike) if t > SKITTER_POUNCE => {
+            State::Attacking(AttackPhase::Strike) if t > sk.attack.strike => {
                 self.set_state(State::Attacking(AttackPhase::Recover));
             }
-            State::Attacking(AttackPhase::Recover) if t > SKITTER_RECOVER => {
+            State::Attacking(AttackPhase::Recover) if t > sk.attack.recover => {
                 self.set_state(State::Chasing);
             }
             // Lands from the hop and comes right back at you.
-            State::Dodging if t > SKITTER_DODGE_TIME && self.on_ground => {
+            State::Dodging if t > sk.dodge_time && self.on_ground => {
                 self.set_state(if sees {
                     State::Attacking(AttackPhase::Windup)
                 } else {
                     State::Searching
                 });
             }
-            State::Dizzy if t > DIZZY_TIME => self.set_state(State::Chasing),
-            State::Prone if t > PRONE_TIME => self.set_state(State::Chasing),
+            State::Dizzy if t > p.dizzy_time => self.set_state(State::Chasing),
+            State::Prone if t > p.prone_time => self.set_state(State::Chasing),
             State::Fleeing => {
                 if let Some(threat) = self.target {
                     self.facing = if self.position.x >= threat.x {
@@ -829,7 +942,7 @@ impl Enemy {
                     };
                 }
                 self.walk = self.facing * stats.run_speed;
-                if senses.threat.is_none() && t > 1.0 {
+                if senses.threat.is_none() && t > sk.flee_min_time {
                     self.target = None;
                     self.set_state(State::Unaware);
                 }
@@ -838,13 +951,14 @@ impl Enemy {
         }
     }
 
-    fn think_brute(&mut self, senses: Senses) {
-        let stats = self.kind.stats();
+    fn think_brute(&mut self, senses: Senses, p: &EnemyParams) {
+        let b = &p.brute;
+        let stats = &b.body;
         let t = self.state_time;
         let sees = senses.sees_player || senses.prey.is_some();
         match self.state {
             State::Unaware => {
-                self.patrol(stats.walk_speed, PATROL_RANGE);
+                self.patrol(stats.walk_speed, p.patrol_range);
                 if sees {
                     self.set_state(State::Chasing);
                 }
@@ -852,15 +966,15 @@ impl Enemy {
             // Lumbering toward whatever it is after.
             State::Chasing => {
                 if let Some(target) = self.target {
-                    self.face(target);
+                    self.face(target, p);
                     let gap = (target - self.position).length();
-                    if senses.sees_player && gap < BRUTE_REACH && self.on_ground {
+                    if senses.sees_player && gap < b.reach && self.on_ground {
                         self.set_state(State::Attacking(AttackPhase::Windup));
-                    } else if (target.x - self.position.x).abs() > 0.3 {
+                    } else if (target.x - self.position.x).abs() > b.stop_distance {
                         self.walk = self.facing * stats.run_speed;
                     }
                 }
-                if self.unseen_for > LOSE_TRACK_TIME {
+                if self.unseen_for > p.lose_track_time {
                     self.set_state(State::Searching);
                 }
             }
@@ -868,52 +982,52 @@ impl Enemy {
                 if sees {
                     self.set_state(State::Chasing);
                 } else {
-                    self.search(stats.walk_speed);
+                    self.search(stats.walk_speed, p);
                 }
             }
-            State::Attacking(AttackPhase::Windup) if t > BRUTE_WINDUP + self.windup_extra => {
+            State::Attacking(AttackPhase::Windup) if t > b.attack.windup + self.windup_extra => {
                 self.set_state(State::Attacking(AttackPhase::Strike));
             }
-            State::Attacking(AttackPhase::Strike) if t > BRUTE_STRIKE => {
+            State::Attacking(AttackPhase::Strike) if t > b.attack.strike => {
                 self.set_state(State::Attacking(AttackPhase::Recover));
             }
-            State::Attacking(AttackPhase::Recover) if t > BRUTE_RECOVER => {
+            State::Attacking(AttackPhase::Recover) if t > b.attack.recover => {
                 self.set_state(State::Chasing);
             }
-            State::Dizzy if t > DIZZY_TIME => self.set_state(State::Chasing),
-            State::Prone if t > PRONE_TIME => self.set_state(State::Dizzy),
+            State::Dizzy if t > p.dizzy_time => self.set_state(State::Chasing),
+            State::Prone if t > p.prone_time => self.set_state(State::Dizzy),
             _ => {}
         }
     }
 
     /// Walks to where it last saw its target and looks both ways, then gives
     /// up and goes back to its business.
-    fn search(&mut self, speed: f32) {
+    fn search(&mut self, speed: f32, p: &EnemyParams) {
         let t = self.state_time;
         if let Some(target) = self.target {
-            if (target.x - self.position.x).abs() > 0.5 {
-                self.face(target);
+            if (target.x - self.position.x).abs() > p.search_arrive {
+                self.face(target, p);
                 self.walk = self.facing * speed;
             } else {
-                self.facing = if ((t * 1.25) as u32).is_multiple_of(2) {
+                self.facing = if ((t * p.search_look_rate) as u32).is_multiple_of(2) {
                     1.0
                 } else {
                     -1.0
                 };
             }
         }
-        if t > SEARCH_TIME {
+        if t > p.search_time {
             self.target = None;
             self.set_state(State::Unaware);
         }
     }
 
     /// Turns to face `point`, but only once it has been behind for a moment.
-    fn turn_slowly(&mut self, point: Vec2, dt: f32) {
-        let behind = (point.x - self.position.x) * self.facing < -0.05;
+    fn turn_slowly(&mut self, point: Vec2, dt: f32, p: &EnemyParams) {
+        let behind = (point.x - self.position.x) * self.facing < -p.face_deadzone;
         if behind {
             self.turn_wait += dt;
-            if self.turn_wait > TURN_TIME {
+            if self.turn_wait > p.guard.turn_time {
                 self.facing = -self.facing;
                 self.turn_wait = 0.0;
             }
@@ -933,21 +1047,25 @@ impl Enemy {
         self.walk = self.facing * speed;
     }
 
-    fn can_walk(&self, level: &Level, direction: f32) -> bool {
+    fn can_walk(&self, level: &Level, direction: f32, p: &EnemyParams) -> bool {
         let r = self.radius;
-        let ahead = self.position + Vec2::new(direction * (r + 0.25), 0.0);
-        let below = self.position + Vec2::new(direction * (r + 0.25), -(r + 0.4));
-        let solid_at = |p: Vec2| {
+        let ahead = self.position + Vec2::new(direction * (r + p.ledge_probe_ahead), 0.0);
+        let below = self.position
+            + Vec2::new(
+                direction * (r + p.ledge_probe_ahead),
+                -(r + p.ledge_probe_below),
+            );
+        let solid_at = |at: Vec2| {
             level
                 .solids
                 .iter()
-                .any(|s| s.penetration(p, 0.05).is_some())
+                .any(|s| s.penetration(at, p.ledge_probe_radius).is_some())
         };
         !solid_at(ahead) && solid_at(below)
     }
 
     /// Physics: gravity, walking, and collision with the level.
-    pub fn step(&mut self, level: &Level, dt: f32) {
+    pub fn step(&mut self, level: &Level, dt: f32, p: &EnemyParams) {
         self.hit_cooldown = (self.hit_cooldown - dt).max(0.0);
         if self.dead {
             return;
@@ -962,20 +1080,20 @@ impl Enemy {
         if self.thrown {
             // A thrown body slides freely until it slows down or hits something.
         } else if self.on_ground && can_move {
-            let change = (self.walk - self.velocity.x).clamp(-WALK_ACCEL * dt, WALK_ACCEL * dt);
+            let change = (self.walk - self.velocity.x).clamp(-p.walk_accel * dt, p.walk_accel * dt);
             self.velocity.x += change;
         } else if self.on_ground {
-            self.velocity.x *= (1.0 - GROUND_FRICTION * dt).max(0.0);
+            self.velocity.x *= (1.0 - p.ground_friction * dt).max(0.0);
         }
-        self.velocity.y += GRAVITY * dt;
+        self.velocity.y += p.gravity * dt;
         self.position += self.velocity * dt;
         self.on_ground = false;
         self.impact = 0.0;
-        self.collide_with_level(level);
+        self.collide_with_level(level, p);
     }
 
     /// Pushes the body out of the level and stops its motion into it.
-    pub(crate) fn collide_with_level(&mut self, level: &Level) {
+    pub(crate) fn collide_with_level(&mut self, level: &Level, p: &EnemyParams) {
         for solid in &level.solids {
             if let Some((normal, depth)) = solid.penetration(self.position, self.radius) {
                 self.position += normal * depth;
@@ -984,7 +1102,7 @@ impl Enemy {
                     self.velocity -= normal * into;
                     self.impact = self.impact.max(-into);
                 }
-                if normal.y > 0.5 {
+                if normal.y > p.ground_normal_y {
                     self.on_ground = true;
                 }
             }
@@ -993,8 +1111,8 @@ impl Enemy {
 }
 
 /// True if nothing in the level blocks the straight line from `a` to `b`.
-pub fn line_of_sight(level: &Level, a: Vec2, b: Vec2) -> bool {
-    let steps = (a.distance(b) / 0.25).ceil().max(1.0) as usize;
+pub fn line_of_sight(level: &Level, a: Vec2, b: Vec2, step: f32) -> bool {
+    let steps = (a.distance(b) / step).ceil().max(1.0) as usize;
     (1..steps).all(|i| {
         let p = a.lerp(b, i as f32 / steps as f32);
         level.solids.iter().all(|s| s.penetration(p, 0.0).is_none())

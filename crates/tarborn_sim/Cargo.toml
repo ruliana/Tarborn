@@ -7,9 +7,8 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-glam.workspace = true
-serde = { workspace = true, optional = true }
-
-[features]
-# Serialise level data (enemy kinds and states, vectors) for the RON chunk files.
-serde = ["dep:serde", "glam/serde"]
+glam = { workspace = true, features = ["serde"] }
+# Every tuning number lives in RON (`crates/tarborn/assets/sim.ron` and
+# `feel.ron`); the built-in copies are parsed for the defaults.
+serde.workspace = true
+ron.workspace = true

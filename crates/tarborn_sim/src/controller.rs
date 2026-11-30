@@ -45,9 +45,7 @@ pub struct Intent {
     pub modes: TarModes,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(default))]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FeelParams {
     /// A jump pressed this long before landing still happens on landing.
     pub jump_buffer: f32,
@@ -123,45 +121,32 @@ pub struct FeelParams {
     pub splat_max_normal_y: f32,
     /// For this long after splatting, the soft body can't spring back off.
     pub splat_settle_time: f32,
+    /// Stick or roll input weaker than this doesn't count (no facing change,
+    /// no climbing direction).
+    pub stick_deadzone: f32,
+    /// The stick counts as aiming (a lunge, launch or throw direction) when
+    /// pushed further than this.
+    pub aim_deadzone: f32,
+    /// Shrunk size: this share of the way to `coil_min_scale` at once, plus
+    /// `shrink_per_charge` more at full charge.
+    pub shrink_start: f32,
+    pub shrink_per_charge: f32,
+    /// A launch aimed into the surface more than this (as a dot product,
+    /// negated) leaps straight off it instead, with this much extra lift.
+    pub launch_into_dot: f32,
+    pub launch_lift: f32,
+    /// Share of sideways speed kept when a slam starts.
+    pub slam_keep_x: f32,
+    /// Seconds added to the time a lunge needs to reach its target.
+    pub lunge_time_pad: f32,
+    /// On a surface, a scripted dash only snaps to targets less than this far
+    /// below level (it can't dash into the floor).
+    pub assist_floor_y: f32,
 }
 
 impl Default for FeelParams {
     fn default() -> Self {
-        Self {
-            jump_buffer: 0.12,
-            coyote_time: 0.10,
-            jump_speed: 12.0,
-            jump_cut: 0.45,
-            lunge_speed: 15.0,
-            lunge_time: 0.16,
-            lunge_exit_keep: 0.5,
-            lunge_cooldown: 0.3,
-            lunge_buffer: 0.12,
-            slam_aim: 0.5,
-            slam_speed: 24.0,
-            coil_time: 0.6,
-            coil_max_power: 2.0,
-            coil_min_scale: 0.65,
-            shrink_time: 0.15,
-            dodge_time: 0.25,
-            dodge_grace: 0.1,
-            dodge_cooldown: 0.45,
-            lunge_range: 5.0,
-            lunge_aim_angle: 60f32.to_radians(),
-            lunge_max_time: 0.4,
-            hold_threshold: 0.1,
-            aim_assist_angle: 30f32.to_radians(),
-            grip_catch_time: 0.15,
-            grip_catch_speed: 6.0,
-            grab_reach: 0.15,
-            enemy_footing_normal_y: 0.5,
-            enemy_footing_memory: 0.15,
-            wall_push_climb: 1.0,
-            surface_memory: 0.15,
-            splat_slide_keep: 0.3,
-            splat_max_normal_y: 0.5,
-            splat_settle_time: 0.15,
-        }
+        Self::built_in().clone()
     }
 }
 
@@ -447,7 +432,7 @@ impl Controller {
         let mut events = Vec::new();
         let touching = blob.touching_count() > 0;
 
-        if intent.roll.abs() > 0.1 {
+        if intent.roll.abs() > self.params.stick_deadzone {
             self.facing = intent.roll.signum();
         }
         if let Some(normal) = blob.support_normal(intent.modes) {
@@ -481,7 +466,7 @@ impl Controller {
                 self.catch_bounce(blob);
             }
             self.shrunk = Some(self.shrunk.unwrap_or(0.0) + dt);
-            let size = 0.4 + 0.6 * self.charge();
+            let size = self.params.shrink_start + self.params.shrink_per_charge * self.charge();
             let progress = if self.params.shrink_time > 0.0 {
                 1.0 - self.shrink_left / self.params.shrink_time
             } else {
@@ -598,7 +583,7 @@ impl Controller {
         let Some((normal, _)) = self.gripped else {
             return intent.roll;
         };
-        let stick = if intent.aim.length() > 0.1 {
+        let stick = if intent.aim.length() > self.params.stick_deadzone {
             intent.aim
         } else {
             Vec2::new(intent.roll, 0.0)
@@ -657,6 +642,7 @@ impl Controller {
         let pull_off = (blob.params.gravity * blob.gravity_scale)
             .dot(normal)
             .max(0.0);
+        // math: the speed that climbs `away` against `pull_off` is sqrt(2 g h).
         let speed = self.params.grip_catch_speed + (2.0 * pull_off * away).sqrt();
         let v = blob.velocity();
         let along = v - normal * v.dot(normal);
@@ -702,8 +688,8 @@ impl Controller {
         // Aim away from or along the surface to pick the direction; otherwise
         // leap off it, arcing upward from walls.
         let direction = match aim.try_normalize() {
-            Some(a) if a.dot(normal) > -0.2 => a,
-            _ => (normal + Vec2::Y * 0.5).normalize_or(normal),
+            Some(a) if a.dot(normal) > -self.params.launch_into_dot => a,
+            _ => (normal + Vec2::Y * self.params.launch_lift).normalize_or(normal),
         };
         let speed = self.params.jump_speed * (1.0 + (self.params.coil_max_power - 1.0) * power);
         blob.set_velocity(direction * speed);
@@ -715,14 +701,19 @@ impl Controller {
         self.rising = false;
         blob.unstick();
         let v = blob.velocity();
-        blob.set_velocity(Vec2::new(v.x * 0.2, -self.params.slam_speed));
+        blob.set_velocity(Vec2::new(
+            v.x * self.params.slam_keep_x,
+            -self.params.slam_speed,
+        ));
         events.push(Event::SlamStarted);
     }
 
     /// The closest enemy in lunge range, within the aim cone if the stick is
     /// pushed.
     fn pick_target(&self, from: Vec2, aim: Vec2, targets: &[Vec2]) -> Option<Vec2> {
-        let aim = aim.try_normalize().filter(|_| aim.length() > 0.3);
+        let aim = aim
+            .try_normalize()
+            .filter(|_| aim.length() > self.params.aim_deadzone);
         targets
             .iter()
             .copied()
@@ -738,7 +729,7 @@ impl Controller {
         let offset = target - blob.center();
         let direction = offset.normalize_or(Vec2::new(self.facing, 0.0));
         let speed = self.params.lunge_speed * (1.0 + (self.params.coil_max_power - 1.0) * power);
-        let time = (offset.length() / speed + 0.06)
+        let time = (offset.length() / speed + self.params.lunge_time_pad)
             .clamp(self.params.lunge_time, self.params.lunge_max_time);
         self.start_lunge(blob, direction, speed, time, power, events);
     }
@@ -758,7 +749,7 @@ impl Controller {
         self.lunge_power = power;
         self.lunge_cooldown_left = self.params.lunge_cooldown;
         self.rising = false;
-        if direction.x.abs() > 0.1 {
+        if direction.x.abs() > self.params.stick_deadzone {
             self.facing = direction.x.signum();
         }
         blob.unstick();
@@ -792,14 +783,14 @@ impl Controller {
             self.start_slam(blob, events);
             return;
         }
-        let mut direction = if intent.aim.length() > 0.3 {
+        let mut direction = if intent.aim.length() > self.params.aim_deadzone {
             intent.aim.normalize()
         } else {
             Vec2::new(self.facing, 0.0)
         };
         if touching && direction.y < 0.0 {
             // Can't dash into the floor: go along it instead.
-            let side = if direction.x.abs() > 0.1 {
+            let side = if direction.x.abs() > self.params.stick_deadzone {
                 direction.x.signum()
             } else {
                 self.facing
@@ -813,7 +804,7 @@ impl Controller {
             .filter(|d| d.length() <= self.params.lunge_range)
             .filter_map(|d| d.try_normalize().map(|n| (d.length(), n)))
             .filter(|(_, n)| n.angle_to(direction).abs() <= self.params.aim_assist_angle)
-            .filter(|(_, n)| !touching || n.y >= -0.05)
+            .filter(|(_, n)| !touching || n.y >= -self.params.assist_floor_y)
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, n)| n);
         let direction = assisted.unwrap_or(direction);

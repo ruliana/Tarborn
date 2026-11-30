@@ -1,7 +1,6 @@
 //! The spitter (ranged enemy), and dodging by shrinking at the right moment.
 
 use glam::Vec2;
-use tarborn_sim::enemy::GUARD_WINDUP;
 use tarborn_sim::{
     AttackPhase, DT, Enemy, Event, HitKind, Intent, Level, Sim, Solid, State, TarModes,
 };
@@ -125,7 +124,13 @@ fn shrinking_as_a_guard_swings_dodges_it() {
     guard.target = Some(sim.blob.center());
     sim.enemies.push(guard);
     while !(sim.enemies[0].state == State::Attacking(AttackPhase::Windup)
-        && sim.enemies[0].state_time > GUARD_WINDUP - 0.05)
+        && sim.enemies[0].state_time
+            > tarborn_sim::SimParams::built_in()
+                .enemies
+                .guard
+                .attack
+                .windup
+                - 0.05)
     {
         sim.step(Intent::default());
     }

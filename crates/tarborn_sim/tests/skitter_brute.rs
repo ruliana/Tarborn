@@ -284,7 +284,13 @@ fn a_brute_eats_grubs_to_heal() {
 fn shrinking_as_the_quake_lands_dodges_it() {
     let mut sim = facing_a_brute();
     while !(sim.enemies[0].state == State::Attacking(AttackPhase::Windup)
-        && sim.enemies[0].state_time > tarborn_sim::enemy::BRUTE_WINDUP - 0.05)
+        && sim.enemies[0].state_time
+            > tarborn_sim::SimParams::built_in()
+                .enemies
+                .brute
+                .attack
+                .windup
+                - 0.05)
     {
         sim.step(Intent::default());
     }

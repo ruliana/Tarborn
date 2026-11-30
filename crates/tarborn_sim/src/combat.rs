@@ -7,13 +7,11 @@
 use glam::Vec2;
 
 use crate::controller::{Event, HitKind, Intent};
-use crate::enemy::{
-    BRUTE_SLAM_RADIUS, EnemyKind, FEAR_DISTANCE, GUARD_SWING_OFFSET, GUARD_SWING_RADIUS,
-    HitOutcome, Senses, State, line_of_sight,
-};
+use crate::enemy::{EnemyKind, HitOutcome, Senses, State, line_of_sight};
 use crate::{DT, Sim, TarModes};
 
-#[derive(Clone, Debug, PartialEq)]
+/// How hits, throws and getting hurt work, from `sim.ron`.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CombatParams {
     pub max_health: u32,
     /// Health a rich drop can give above `max_health`, at most.
@@ -54,39 +52,64 @@ pub struct CombatParams {
     pub pounce_damage: f32,
     /// A brute's slam, to other enemies.
     pub quake_damage: f32,
+
+    // The player's hits.
+    /// A hit whose direction points down more than this lands from above
+    /// (a slam or a pogo).
+    pub from_above_y: f32,
+    /// A bouncy blob landing on an enemy from above faster than this pogos.
+    pub bounce_pogo_speed: f32,
+    /// Upward share added to a hit's direction for its knockback.
+    pub knockback_lift: f32,
+    /// The blob's rebound off a shield: speed back along the hit, and up.
+    pub blocked_rebound: Vec2,
+    /// Pogo bounce height multiplier while the blob is bouncy.
+    pub bouncy_pogo_boost: f32,
+    /// Share of sideways speed kept on a pogo or slam rebound, and the push
+    /// back away from the enemy.
+    pub pogo_keep_x: f32,
+    pub pogo_push: f32,
+    /// The blob's rebound after a lunge hit: speed back along it, and up.
+    pub lunge_rebound: Vec2,
+    /// After an impact hit, closing speed times this is taken off the blob.
+    pub impact_rebound: f32,
+    /// A shockwave knocks enemies this way (sideways share, up share), scaled
+    /// to `knockback`.
+    pub shockwave_lift: Vec2,
+    /// Hitstop share for a hit that isn't the player's.
+    pub struck_hitstop_share: f32,
+
+    // Grabbing and throwing.
+    /// Share of the blob's speed kept when a grab latches on.
+    pub grab_keep_speed: f32,
+    /// Where a held enemy sits: share of the reach ahead, and height.
+    pub carry_ahead: f32,
+    pub carry_lift: f32,
+    /// A throw with no aim goes forward and this much up.
+    pub throw_default_lift: f32,
+    /// A thrown enemy can't be hit by the player for this long.
+    pub thrown_hit_cooldown: f32,
+    /// Gap between the blob and an enemy as it leaves the hand, metres.
+    pub throw_gap: f32,
+    /// Speed the blob is pushed back by a throw.
+    pub throw_recoil: f32,
+    /// Upward knockback of a thrown body that splats on a wall.
+    pub splat_lift: f32,
+    /// A thrown body on the ground slower than this stops being a projectile.
+    pub thrown_stop_speed: f32,
+    /// A thrown body's knockback on what it hits: share of its speed, and lift.
+    pub thrown_knockback_share: f32,
+    pub thrown_knockback_lift: f32,
+    /// The thrown body bounces off what it hits: share of its speed, and lift,
+    /// and takes this share of the damage it did.
+    pub thrown_rebound_share: f32,
+    pub thrown_rebound_lift: f32,
+    pub thrown_rebound_damage: f32,
 }
 
 impl Default for CombatParams {
     fn default() -> Self {
-        Self {
-            max_health: 2,
-            overheal_cap: 2,
-            hit_reach: 0.12,
-            lunge_damage: 25.0,
-            slam_damage: 40.0,
-            shockwave_damage: 20.0,
-            shockwave_radius: 2.5,
-            pogo_damage: 15.0,
-            impact_speed: 15.0,
-            impact_damage_per_speed: 3.0,
-            impact_min_damage: 8.0,
-            knockback: 8.0,
-            pogo_speed: 14.0,
-            hitstop: 0.05,
-            kill_hitstop: 0.09,
-            hit_cooldown: 0.25,
-            hurt_invulnerability: 1.0,
-            hurt_knockback: Vec2::new(6.0, 10.0),
-            pickup_radius: 0.4,
-            throw_speed: 13.0,
-            thrown_damage: 10.0,
-            thrown_damage_per_speed: 2.0,
-            splat_speed: 8.0,
-            spit_damage: 15.0,
-            swing_damage: 25.0,
-            pounce_damage: 15.0,
-            quake_damage: 35.0,
-        }
+        crate::SimParams::built_in().combat.clone()
     }
 }
 
@@ -105,7 +128,7 @@ pub(crate) fn resolve(sim: &mut Sim, intent: Intent, events: &mut Vec<Event>) {
 
     perceive_and_think(sim);
     for enemy in &mut sim.enemies {
-        enemy.step(&sim.level, DT);
+        enemy.step(&sim.level, DT, &sim.enemy_params);
     }
     enemy_attacks(sim, events);
     spawn_projectiles(sim);
@@ -154,19 +177,19 @@ fn player_hits(sim: &mut Sim, i: usize, modes: TarModes, events: &mut Vec<Event>
     // Only the player's own speed counts: an enemy running into a still
     // blob doesn't hurt itself.
     let closing = sim.blob.velocity().dot(direction) - enemy.velocity.dot(direction).max(0.0);
-    let from_above = direction.y < -0.5;
+    let from_above = direction.y < -p.from_above_y;
 
     let kind = if sim.controller.is_slamming() && from_above {
         HitKind::Slam
     } else if sim.controller.is_lunging() && enemy.can_evade() {
         // A skitter sees lunges coming and hops aside; the lunge carries on.
         let at = enemy.position;
-        sim.enemies[i].evade(center);
+        sim.enemies[i].evade(center, &sim.enemy_params);
         events.push(Event::Evaded { enemy: i, at });
         return;
     } else if sim.controller.is_lunging() {
         // What the player holds when the lunge arrives decides what it does.
-        if gripping && enemy.grabbable(direction) {
+        if gripping && enemy.grabbable(direction, &sim.enemy_params) {
             grab(sim, i, events);
             return;
         } else if closest >= reach {
@@ -176,11 +199,11 @@ fn player_hits(sim: &mut Sim, i: usize, modes: TarModes, events: &mut Vec<Event>
         } else {
             HitKind::Lunge
         }
-    } else if touch_grab && enemy.grabbable(direction) {
+    } else if touch_grab && enemy.grabbable(direction, &sim.enemy_params) {
         // Touching an enemy in the air with Grip held grabs it.
         if enemy.can_evade() {
             let at = enemy.position;
-            sim.enemies[i].evade(center);
+            sim.enemies[i].evade(center, &sim.enemy_params);
             events.push(Event::Evaded { enemy: i, at });
         } else {
             grab(sim, i, events);
@@ -188,7 +211,7 @@ fn player_hits(sim: &mut Sim, i: usize, modes: TarModes, events: &mut Vec<Event>
         return;
     } else if closest >= reach {
         return;
-    } else if modes.bouncy && from_above && closing > 2.0 {
+    } else if modes.bouncy && from_above && closing > p.bounce_pogo_speed {
         HitKind::Pogo
     } else if closing > p.impact_speed {
         HitKind::Impact
@@ -206,11 +229,13 @@ fn player_hits(sim: &mut Sim, i: usize, modes: TarModes, events: &mut Vec<Event>
     };
 
     sim.controller.cancel_moves(&mut sim.blob);
-    let knockback = (direction + Vec2::Y * 0.4).normalize() * p.knockback;
+    let knockback = (direction + Vec2::Y * p.knockback_lift).normalize() * p.knockback;
     let p = sim.combat.clone();
     if apply_hit(sim, i, kind, direction, damage, knockback, events) {
         // Blocked: bounced back, and no free lunge.
-        sim.blob.set_velocity(-direction * 8.0 + Vec2::Y * 4.0);
+        let back = p.blocked_rebound;
+        sim.blob
+            .set_velocity(-direction * back.x + Vec2::Y * back.y);
         return;
     }
 
@@ -219,14 +244,14 @@ fn player_hits(sim: &mut Sim, i: usize, modes: TarModes, events: &mut Vec<Event>
     let rebound = match kind {
         HitKind::Slam | HitKind::Pogo => {
             let up = if modes.bouncy {
-                p.pogo_speed * 1.25
+                p.pogo_speed * p.bouncy_pogo_boost
             } else {
                 p.pogo_speed
             };
-            Vec2::new(v.x * 0.5 - direction.x * 4.0, up)
+            Vec2::new(v.x * p.pogo_keep_x - direction.x * p.pogo_push, up)
         }
-        HitKind::Lunge => -direction * 4.0 + Vec2::Y * 6.0,
-        _ => v - direction * closing * 1.3,
+        HitKind::Lunge => -direction * p.lunge_rebound.x + Vec2::Y * p.lunge_rebound.y,
+        _ => v - direction * closing * p.impact_rebound,
     };
     sim.blob.set_velocity(rebound);
     sim.controller.refresh_lunge();
@@ -243,12 +268,13 @@ fn shockwave(sim: &mut Sim, at: Vec2, events: &mut Vec<Event>) {
         {
             continue;
         }
-        let side = if offset.x.abs() > 0.05 {
+        let side = if offset.x.abs() > sim.enemy_params.face_deadzone {
             offset.x.signum()
         } else {
             1.0
         };
-        let knockback = Vec2::new(side * 0.6, 1.0).normalize() * sim.combat.knockback;
+        let lift = sim.combat.shockwave_lift;
+        let knockback = Vec2::new(side * lift.x, lift.y).normalize() * sim.combat.knockback;
         let damage = sim.combat.shockwave_damage;
         let direction = offset.normalize_or(Vec2::Y);
         apply_hit(
@@ -276,14 +302,15 @@ fn apply_hit(
     let enemy = &mut sim.enemies[i];
     enemy.hit_cooldown = sim.combat.hit_cooldown;
     let at = enemy.position;
-    let (damage, killed) = match enemy.take_hit(kind, direction, damage, knockback) {
-        HitOutcome::Blocked => {
-            events.push(Event::Blocked { enemy: i, at });
-            sim.freeze(sim.combat.hitstop);
-            return true;
-        }
-        HitOutcome::Hurt { damage, killed } => (damage, killed),
-    };
+    let (damage, killed) =
+        match enemy.take_hit(kind, direction, damage, knockback, &sim.enemy_params) {
+            HitOutcome::Blocked => {
+                events.push(Event::Blocked { enemy: i, at });
+                sim.freeze(sim.combat.hitstop);
+                return true;
+            }
+            HitOutcome::Hurt { damage, killed } => (damage, killed),
+        };
     events.push(Event::Hit {
         enemy: i,
         kind,
@@ -311,6 +338,7 @@ fn in_view(view: Vec2, a: Vec2, b: Vec2) -> bool {
 fn perceive_and_think(sim: &mut Sim) {
     let player = sim.blob.center();
     let view = sim.view;
+    let sight_step = sim.enemy_params.sight_step;
     // Where everyone is, before anyone moves.
     let bodies: Vec<(EnemyKind, Vec2, bool)> = sim
         .enemies
@@ -335,15 +363,15 @@ fn perceive_and_think(sim: &mut Sim) {
         let prey = closest(&|kind, at| {
             enemy.kind.hunts(kind)
                 && in_view(view, at, enemy.position)
-                && line_of_sight(&sim.level, enemy.position, at)
+                && line_of_sight(&sim.level, enemy.position, at, sight_step)
         });
         let threat = closest(&|kind, at| {
-            enemy.kind.fears(kind) && at.distance(enemy.position) < FEAR_DISTANCE
+            enemy.kind.fears(kind) && at.distance(enemy.position) < sim.enemy_params.fear_distance
         });
         let player_airborne = sim.blob.touching_count() == 0;
         let sees_player = !sim.dead
             && in_view(view, player, enemy.position)
-            && line_of_sight(&sim.level, enemy.position, player);
+            && line_of_sight(&sim.level, enemy.position, player, sight_step);
         let senses = Senses {
             player,
             sees_player,
@@ -351,7 +379,7 @@ fn perceive_and_think(sim: &mut Sim) {
             threat,
             player_airborne,
         };
-        enemy.think(senses, &sim.level, DT);
+        enemy.think(senses, &sim.level, DT, &sim.enemy_params);
     }
 }
 
@@ -373,7 +401,9 @@ fn enemy_attacks(sim: &mut Sim, events: &mut Vec<Event>) {
             }
             _ => {}
         }
-        let center = enemy.position + Vec2::X * enemy.facing * GUARD_SWING_OFFSET;
+        let guard = &sim.enemy_params.guard;
+        let (swing_radius, swing_knockback) = (guard.swing_radius, guard.swing_knockback);
+        let center = enemy.position + Vec2::X * enemy.facing * guard.swing_offset;
         // The swing hits anything in it, friend or not.
         let facing = enemy.facing;
         for j in 0..sim.enemies.len() {
@@ -381,10 +411,10 @@ fn enemy_attacks(sim: &mut Sim, events: &mut Vec<Event>) {
             if j != i
                 && other.alive()
                 && other.hit_cooldown <= 0.0
-                && other.position.distance(center) < GUARD_SWING_RADIUS + other.radius
+                && other.position.distance(center) < swing_radius + other.radius
             {
                 let direction = Vec2::new(facing, 0.0);
-                let knockback = Vec2::new(facing * 6.0, 4.0);
+                let knockback = Vec2::new(facing * swing_knockback.x, swing_knockback.y);
                 let damage = sim.combat.swing_damage;
                 strike(sim, j, direction, damage, knockback, events);
             }
@@ -392,7 +422,7 @@ fn enemy_attacks(sim: &mut Sim, events: &mut Vec<Event>) {
         if sim.enemies[i].struck {
             continue;
         }
-        let reach = GUARD_SWING_RADIUS + sim.blob.params.point_radius;
+        let reach = swing_radius + sim.blob.params.point_radius;
         let hit = sim
             .blob
             .positions
@@ -412,12 +442,16 @@ fn pounce(sim: &mut Sim, i: usize, events: &mut Vec<Event>) {
         let e = &sim.enemies[i];
         (e.position, e.radius, e.facing)
     };
+    let (bite_reach, bite) = (
+        sim.enemy_params.skitter.bite_reach,
+        sim.enemy_params.skitter.bite_knockback,
+    );
     for j in 0..sim.enemies.len() {
         let other = &sim.enemies[j];
         if j != i
             && other.alive()
             && other.hit_cooldown <= 0.0
-            && other.position.distance(at) < radius + other.radius + 0.1
+            && other.position.distance(at) < radius + other.radius + bite_reach
         {
             let direction = (other.position - at).normalize_or(Vec2::X * facing);
             let damage = sim.combat.pounce_damage;
@@ -426,7 +460,7 @@ fn pounce(sim: &mut Sim, i: usize, events: &mut Vec<Event>) {
                 j,
                 direction,
                 damage,
-                direction * 4.0 + Vec2::Y * 2.0,
+                direction * bite.x + Vec2::Y * bite.y,
                 events,
             );
         }
@@ -449,22 +483,24 @@ fn quake(sim: &mut Sim, i: usize, events: &mut Vec<Event>) {
     }
     sim.enemies[i].struck = true;
     let at = sim.enemies[i].position;
+    let brute = &sim.enemy_params.brute;
+    let (slam_radius, push, down) = (brute.slam_radius, brute.quake_knockback, brute.quake_down);
     events.push(Event::Quake { enemy: i, at });
     for j in 0..sim.enemies.len() {
         let other = &sim.enemies[j];
         if j != i
             && other.alive()
             && other.on_ground
-            && other.position.distance(at) < BRUTE_SLAM_RADIUS + other.radius
+            && other.position.distance(at) < slam_radius + other.radius
         {
             let side = if other.position.x >= at.x { 1.0 } else { -1.0 };
             let damage = sim.combat.quake_damage;
-            let knockback = Vec2::new(side * 4.0, 7.0);
+            let knockback = Vec2::new(side * push.x, push.y);
             strike_as(
                 sim,
                 j,
                 HitKind::Shockwave,
-                Vec2::new(side, -0.5),
+                Vec2::new(side, -down),
                 damage,
                 knockback,
                 events,
@@ -473,7 +509,7 @@ fn quake(sim: &mut Sim, i: usize, events: &mut Vec<Event>) {
     }
     let center = sim.blob.center();
     let grounded = sim.blob.touching_count() > 0;
-    if grounded && center.distance(at) < BRUTE_SLAM_RADIUS + sim.blob.params.radius {
+    if grounded && center.distance(at) < slam_radius + sim.blob.params.radius {
         let away = if center.x >= at.x { 1.0 } else { -1.0 };
         dodge_or_hurt(sim, away, events);
     }
@@ -490,7 +526,10 @@ fn eating(sim: &mut Sim, events: &mut Vec<Event>) {
         if brute.kind != EnemyKind::Brute || !brute.alive() || brute.held || busy {
             continue;
         }
-        let (at, reach) = (brute.position, brute.radius + 0.2);
+        let (at, reach) = (
+            brute.position,
+            brute.radius + sim.enemy_params.brute.eat_reach,
+        );
         let meal = (0..sim.enemies.len()).find(|&j| {
             let e = &sim.enemies[j];
             e.kind == EnemyKind::Grub
@@ -500,7 +539,7 @@ fn eating(sim: &mut Sim, events: &mut Vec<Event>) {
         });
         if let Some(j) = meal {
             sim.enemies[j].die();
-            sim.enemies[i].eat();
+            sim.enemies[i].eat(&sim.enemy_params);
             events.push(Event::Eaten { enemy: i, prey: j });
         }
     }
@@ -623,17 +662,15 @@ pub struct Projectile {
     pub owner: usize,
 }
 
-pub const SPIT_SPEED: f32 = 11.0;
-pub const SPIT_RADIUS: f32 = 0.15;
-const SPIT_LIFE: f32 = 3.0;
-
 fn spawn_projectiles(sim: &mut Sim) {
+    let spit = &sim.enemy_params.spitter;
     for (owner, enemy) in sim.enemies.iter_mut().enumerate() {
         if let Some(direction) = enemy.fire.take() {
             sim.projectiles.push(Projectile {
-                position: enemy.position + direction * (enemy.radius + SPIT_RADIUS + 0.05),
-                velocity: direction * SPIT_SPEED,
-                life: SPIT_LIFE,
+                position: enemy.position
+                    + direction * (enemy.radius + spit.shot_radius + spit.shot_gap),
+                velocity: direction * spit.shot_speed,
+                life: spit.shot_life,
                 dodged: false,
                 owner,
             });
@@ -642,6 +679,10 @@ fn spawn_projectiles(sim: &mut Sim) {
 }
 
 fn move_projectiles(sim: &mut Sim, events: &mut Vec<Event>) {
+    let (shot_radius, shot_knockback) = (
+        sim.enemy_params.spitter.shot_radius,
+        sim.enemy_params.spitter.shot_knockback,
+    );
     let mut i = 0;
     while i < sim.projectiles.len() {
         let shot = &mut sim.projectiles[i];
@@ -653,7 +694,7 @@ fn move_projectiles(sim: &mut Sim, events: &mut Vec<Event>) {
                 .level
                 .solids
                 .iter()
-                .any(|s| s.penetration(at, SPIT_RADIUS).is_some());
+                .any(|s| s.penetration(at, shot_radius).is_some());
         if blocked {
             sim.projectiles.remove(i);
             continue;
@@ -662,7 +703,7 @@ fn move_projectiles(sim: &mut Sim, events: &mut Vec<Event>) {
         let owner = sim.projectiles[i].owner;
         let victim = (0..sim.enemies.len()).find(|&j| {
             let e = &sim.enemies[j];
-            j != owner && e.alive() && e.position.distance(at) < e.radius + SPIT_RADIUS
+            j != owner && e.alive() && e.position.distance(at) < e.radius + shot_radius
         });
         if let Some(j) = victim {
             let direction = sim.projectiles[i].velocity.normalize_or(Vec2::X);
@@ -673,12 +714,12 @@ fn move_projectiles(sim: &mut Sim, events: &mut Vec<Event>) {
                 j,
                 direction,
                 damage,
-                direction * 4.0 + Vec2::Y * 2.0,
+                direction * shot_knockback.x + Vec2::Y * shot_knockback.y,
                 events,
             );
             continue;
         }
-        let reach = SPIT_RADIUS + sim.blob.params.point_radius;
+        let reach = shot_radius + sim.blob.params.point_radius;
         let touching = sim.blob.center().distance(at) < sim.blob.params.radius
             || sim.blob.positions.iter().any(|q| q.distance(at) < reach);
         if touching && sim.controller.is_dodging() {
@@ -701,7 +742,7 @@ fn move_projectiles(sim: &mut Sim, events: &mut Vec<Event>) {
 fn grab(sim: &mut Sim, i: usize, events: &mut Vec<Event>) {
     sim.controller.cancel_moves(&mut sim.blob);
     let v = sim.blob.velocity();
-    sim.blob.set_velocity(v * 0.2);
+    sim.blob.set_velocity(v * sim.combat.grab_keep_speed);
     sim.controller.refresh_lunge();
     let enemy = &mut sim.enemies[i];
     enemy.held = true;
@@ -731,7 +772,8 @@ fn carry(sim: &mut Sim, intent: Intent, events: &mut Vec<Event>) {
         return;
     }
     let reach = sim.blob.params.radius * sim.blob.scale + enemy.radius;
-    enemy.position = sim.blob.center() + Vec2::new(sim.controller.facing() * reach * 0.8, 0.25);
+    let (ahead, lift) = (sim.combat.carry_ahead, sim.combat.carry_lift);
+    enemy.position = sim.blob.center() + Vec2::new(sim.controller.facing() * reach * ahead, lift);
     enemy.velocity = sim.blob.velocity();
 }
 
@@ -744,21 +786,23 @@ pub(crate) fn throw(sim: &mut Sim, aim: Vec2, events: &mut Vec<Event>) {
     let facing = sim.controller.facing();
     let direction = aim
         .try_normalize()
-        .filter(|_| aim.length() > 0.3)
-        .unwrap_or(Vec2::new(facing, 0.4).normalize());
+        .filter(|_| aim.length() > sim.controller.params.aim_deadzone)
+        .unwrap_or(Vec2::new(facing, sim.combat.throw_default_lift).normalize());
     let power = sim.controller.charge();
     sim.controller.spend_charge();
     let max = sim.controller.params.coil_max_power;
     let speed = sim.combat.throw_speed * (1.0 + (max - 1.0) * power);
     let reach = sim.blob.params.radius * sim.blob.scale;
+    let c = &sim.combat;
     let enemy = &mut sim.enemies[i];
     enemy.held = false;
     enemy.thrown = true;
-    enemy.hit_cooldown = 0.3;
-    enemy.position = sim.blob.center() + direction * (reach + enemy.radius + 0.05);
+    enemy.hit_cooldown = c.thrown_hit_cooldown;
+    enemy.position = sim.blob.center() + direction * (reach + enemy.radius + c.throw_gap);
     enemy.velocity = direction * speed;
     let v = sim.blob.velocity();
-    sim.blob.set_velocity(v - direction * 2.0);
+    let recoil = c.throw_recoil;
+    sim.blob.set_velocity(v - direction * recoil);
     events.push(Event::Thrown { enemy: i, speed });
 }
 
@@ -775,10 +819,11 @@ fn thrown_bodies(sim: &mut Sim, events: &mut Vec<Event>) {
             let damage = body.impact * sim.combat.thrown_damage_per_speed;
             let direction = -body.velocity.normalize_or(Vec2::Y);
             sim.enemies[i].thrown = false;
-            strike(sim, i, direction, damage, Vec2::Y * 2.0, events);
+            let lift = sim.combat.splat_lift;
+            strike(sim, i, direction, damage, Vec2::Y * lift, events);
             continue;
         }
-        if speed < 4.0 && body.on_ground {
+        if speed < sim.combat.thrown_stop_speed && body.on_ground {
             sim.enemies[i].thrown = false;
             continue;
         }
@@ -792,14 +837,17 @@ fn thrown_bodies(sim: &mut Sim, events: &mut Vec<Event>) {
         };
         let direction = (sim.enemies[j].position - at).normalize_or(velocity.normalize_or(Vec2::X));
         let damage = sim.combat.thrown_damage + speed * sim.combat.thrown_damage_per_speed;
-        let knockback = direction * speed * 0.5 + Vec2::Y * 3.0;
+        let c = &sim.combat;
+        let knockback =
+            direction * speed * c.thrown_knockback_share + Vec2::Y * c.thrown_knockback_lift;
+        // The thrown body bounces off and takes a share of the damage.
+        let rebound = -direction * speed * c.thrown_rebound_share + Vec2::Y * c.thrown_rebound_lift;
+        let rebound_damage = damage * c.thrown_rebound_damage;
         strike(sim, j, direction, damage, knockback, events);
-        // The thrown body bounces off and takes half.
-        let rebound = -direction * speed * 0.3 + Vec2::Y * 2.0;
         let body = &mut sim.enemies[i];
         body.thrown = false;
         body.velocity = rebound;
-        strike(sim, i, -direction, damage * 0.5, rebound, events);
+        strike(sim, i, -direction, rebound_damage, rebound, events);
     }
 }
 
@@ -836,7 +884,7 @@ fn strike_as(
     enemy.hit_cooldown = sim.combat.hit_cooldown;
     let at = enemy.position;
     let knockback = if enemy.held { Vec2::ZERO } else { knockback };
-    match enemy.take_hit(kind, direction, damage, knockback) {
+    match enemy.take_hit(kind, direction, damage, knockback, &sim.enemy_params) {
         HitOutcome::Blocked => events.push(Event::Blocked { enemy: j, at }),
         HitOutcome::Hurt { damage, killed } => {
             events.push(Event::Struck {
@@ -852,7 +900,7 @@ fn strike_as(
                     sim.enemies[j].held = false;
                 }
             }
-            sim.freeze(sim.combat.hitstop * 0.6);
+            sim.freeze(sim.combat.hitstop * sim.combat.struck_hitstop_share);
         }
     }
 }

@@ -677,13 +677,13 @@ mod tests {
 
     #[test]
     fn telegraphs_last_about_as_long_as_the_windup() {
-        use tarborn_sim::enemy::{BRUTE_WINDUP, GUARD_WINDUP, SKITTER_WINDUP, SPIT_AIM};
         let library = Library::from_ron(BUILT_IN).unwrap();
+        let kinds = &tarborn_sim::SimParams::built_in().enemies;
         for (name, windup) in [
-            ("guard_windup", GUARD_WINDUP),
-            ("spitter_windup", SPIT_AIM),
-            ("skitter_windup", SKITTER_WINDUP),
-            ("brute_windup", BRUTE_WINDUP),
+            ("guard_windup", kinds.guard.attack.windup),
+            ("spitter_windup", kinds.spitter.attack.windup),
+            ("skitter_windup", kinds.skitter.attack.windup),
+            ("brute_windup", kinds.brute.attack.windup),
         ] {
             let len = library.sounds[name].length();
             assert!(

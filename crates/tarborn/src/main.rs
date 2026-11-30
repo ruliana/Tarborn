@@ -9,6 +9,7 @@ mod music;
 mod rooms;
 mod screens;
 mod toggles;
+mod tunable;
 mod version;
 mod visuals;
 
@@ -18,10 +19,6 @@ use std::time::SystemTime;
 use bevy::app::RunFixedMainLoopSystems;
 use bevy::prelude::*;
 use camera::{CameraParams, CameraRig, Subject};
-use tarborn_sim::combat::SPIT_RADIUS;
-use tarborn_sim::enemy::{
-    BRUTE_SLAM_RADIUS, BRUTE_WINDUP, GUARD_SWING_OFFSET, GUARD_SWING_RADIUS, SPIT_AIM,
-};
 use tarborn_sim::{
     ARENA_SPAWN, AttackPhase, DT, Enemy, EnemyKind, Event, Intent, Phase, Sim, State,
     TICKS_PER_SECOND, TarModes,
@@ -53,7 +50,8 @@ fn main() {
         .insert_resource(ClearColor(Color::srgb(0.07, 0.06, 0.08)))
         .insert_resource(Game::new(Room::Arena))
         .insert_resource(CameraTuning::load())
-        .insert_resource(feel::FeelTuning::load())
+        .insert_resource(feel::feel())
+        .insert_resource(feel::sim())
         .insert_resource(Rig(CameraRig::at(Room::Arena.spawn())))
         .init_resource::<InputLatch>()
         .add_plugins(toggles::TogglesPlugin)
@@ -72,7 +70,7 @@ fn main() {
         )
         .add_systems(FixedUpdate, tick)
         .add_systems(Update, (reload_camera, follow_camera, draw).chain())
-        .add_systems(Update, feel::reload)
+        .add_systems(Update, (feel::FeelTuning::reload, feel::SimTuning::reload))
         .run();
 }
 
@@ -304,7 +302,7 @@ fn tick(
     mut music: ResMut<music::MusicCues>,
     flow: Res<screens::RunFlow>,
     mut signals: ResMut<screens::Signals>,
-    feel: Res<feel::FeelTuning>,
+    (feel, tuning): (Res<feel::FeelTuning>, Res<feel::SimTuning>),
 ) {
     // The world is frozen on the run screens and during transitions, and
     // presses made there don't carry into play.
@@ -338,6 +336,7 @@ fn tick(
         return;
     }
     game.sim.controller.params.clone_from(&feel.params);
+    game.sim.apply(&tuning.params);
     game.previous.clone_from(&game.sim.blob.positions);
     game.previous_enemies.clear();
     game.previous_enemies
@@ -600,6 +599,7 @@ fn draw(
                 game.room == Room::Dark,
                 bars.shown(&tuning),
                 &tuning.baton,
+                &sim.enemy_params,
             );
             // A tar ring on an enemy that is held or flying after a throw.
             if lines && (enemy.held || enemy.thrown) {
@@ -616,7 +616,7 @@ fn draw(
     for shot in sim.projectiles.iter().filter(|_| lines) {
         gizmos.circle_2d(
             shot.position * PIXELS_PER_METER,
-            SPIT_RADIUS * PIXELS_PER_METER,
+            sim.enemy_params.spitter.shot_radius * PIXELS_PER_METER,
             Color::srgb(1.0, 0.45, 0.2),
         );
     }
@@ -732,6 +732,7 @@ fn draw_enemy(
     dark: bool,
     health_bar: bool,
     baton: &visuals::baton::BatonLook,
+    kinds: &tarborn_sim::EnemyParams,
 ) {
     let r = enemy.radius * PIXELS_PER_METER;
     let facing = Vec2::X * enemy.facing;
@@ -788,7 +789,7 @@ fn draw_enemy(
         (EnemyKind::Brute, _) => {
             // Raised up during the wind-up, so the slam is easy to read.
             let lift = if enemy.state == State::Attacking(AttackPhase::Windup) {
-                (enemy.state_time / BRUTE_WINDUP).min(1.0) * r * 0.4
+                (enemy.state_time / kinds.brute.attack.windup).min(1.0) * r * 0.4
             } else {
                 0.0
             };
@@ -801,11 +802,11 @@ fn draw_enemy(
     }
     // The reach of a brute's slam: drawn faintly as it winds up, solid as it lands.
     if enemy.kind == EnemyKind::Brute {
-        let radius = BRUTE_SLAM_RADIUS * PIXELS_PER_METER;
+        let radius = kinds.brute.slam_radius * PIXELS_PER_METER;
         let ground = at - Vec2::Y * r;
         match enemy.state {
             State::Attacking(AttackPhase::Windup) => {
-                let k = (enemy.state_time / BRUTE_WINDUP).min(1.0);
+                let k = (enemy.state_time / kinds.brute.attack.windup).min(1.0);
                 gizmos.line_2d(
                     ground - Vec2::X * radius * k,
                     ground + Vec2::X * radius * k,
@@ -824,7 +825,7 @@ fn draw_enemy(
         && let Some(target) = enemy.target
     {
         let to = target * PIXELS_PER_METER;
-        let k = (enemy.state_time / SPIT_AIM).min(1.0);
+        let k = (enemy.state_time / kinds.spitter.attack.windup).min(1.0);
         gizmos.line_2d(
             at,
             at.lerp(to, k),
@@ -848,10 +849,10 @@ fn draw_enemy(
             gizmos.line_2d(at + grip, at + grip + dir * baton.length * r, ink.apply(c));
         }
         if enemy.striking() {
-            let center = at + facing * GUARD_SWING_OFFSET * PIXELS_PER_METER;
+            let center = at + facing * kinds.guard.swing_offset * PIXELS_PER_METER;
             gizmos.circle_2d(
                 center,
-                GUARD_SWING_RADIUS * PIXELS_PER_METER,
+                kinds.guard.swing_radius * PIXELS_PER_METER,
                 ink.apply(Color::srgb(1.0, 0.3, 0.2)),
             );
         }
@@ -917,11 +918,11 @@ fn draw_hud(gizmos: &mut Gizmos, sim: &Sim, center: Vec2, half: Vec2, z: f32, in
     // Combo: the chain under way, in the top middle, and the best one beside it.
     let top = center + Vec2::new(0.0, half.y - 30.0 * z);
     if sim.combo.count >= 2 {
-        let fade = (sim.combo.left / tarborn_sim::COMBO_WINDOW).clamp(0.3, 1.0);
+        let fade = (sim.combo.left / sim.world.combo_window).clamp(0.3, 1.0);
         let color = ink.apply(Color::srgba(1.0, 0.85, 0.3, fade));
         draw_number(gizmos, sim.combo.count, top, 18.0 * z, color);
         // The time left in the chain, as a shrinking bar.
-        let width = 60.0 * z * sim.combo.left / tarborn_sim::COMBO_WINDOW;
+        let width = 60.0 * z * sim.combo.left / sim.world.combo_window;
         let y = top.y - 22.0 * z;
         gizmos.line_2d(
             Vec2::new(top.x - width * 0.5, y),
@@ -960,7 +961,7 @@ fn draw_hud(gizmos: &mut Gizmos, sim: &Sim, center: Vec2, half: Vec2, z: f32, in
     // Between waves, the number of the one coming, big in the middle.
     let middle = center + Vec2::Y * 120.0 * z;
     match arena.phase {
-        Phase::Break(left) if left < tarborn_sim::arena::WAVE_BREAK - 0.3 || arena.wave == 0 => {
+        Phase::Break(left) if left < sim.arena_params.wave_break - 0.3 || arena.wave == 0 => {
             let pulse = 0.5 + 0.5 * (left * 6.0).sin().abs();
             let color = ink.apply(Color::srgba(1.0, 0.85, 0.3, pulse));
             draw_number(gizmos, arena.wave as u32 + 1, middle, 40.0 * z, color);

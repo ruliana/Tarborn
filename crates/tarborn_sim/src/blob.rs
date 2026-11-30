@@ -18,8 +18,9 @@ pub struct TarModes {
     pub bouncy: bool,
 }
 
-/// Tuning knobs. Units are metres, seconds and "per second squared".
-#[derive(Clone, Debug, PartialEq)]
+/// Tuning knobs, from `sim.ron`. Units are metres, seconds and "per second
+/// squared".
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BlobParams {
     pub point_count: usize,
     pub radius: f32,
@@ -63,35 +64,25 @@ pub struct BlobParams {
     /// Fraction of velocity removed per second, everywhere.
     pub linear_damping: f32,
     pub max_point_speed: f32,
+    /// Contact points further behind the centre than this share of the
+    /// radius, along the way the blob rolls, let go of the surface.
+    pub peel: f32,
+    /// Surfaces whose normal points up more than this are floors: the blob
+    /// can always jump off them, not only while sticky.
+    pub floor_normal_y: f32,
+    /// Rolling input weaker than this doesn't count as rolling.
+    pub roll_deadzone: f32,
+    /// A held contact facing the way the blob rolls by more than this (as a
+    /// dot product, negated) is a corner ahead to transfer onto.
+    pub corner_dot: f32,
+    /// A contact normal (or rolling direction) pointing down more than this
+    /// means the blob is hanging, and doesn't peel.
+    pub hang_normal_y: f32,
 }
 
 impl Default for BlobParams {
     fn default() -> Self {
-        Self {
-            point_count: 20,
-            radius: 0.5,
-            point_radius: 0.06,
-            contact_slop: 0.03,
-            gravity: Vec2::new(0.0, -30.0),
-            solver_iterations: 8,
-            edge_stiffness: 0.9,
-            area_stiffness: 0.5,
-            shape_stiffness: 0.03,
-            roll_accel: 120.0,
-            air_accel: 14.0,
-            friction: 0.3,
-            grip_friction: 0.5,
-            bounce_friction: 0.01,
-            restitution: 0.85,
-            min_bounce_speed: 3.0,
-            grip_range: 0.15,
-            grip_pull: 0.1,
-            grip_inv_mass: 1.0,
-            unstick_time: 0.15,
-            unstick_same_surface: 0.5,
-            linear_damping: 0.3,
-            max_point_speed: 32.0,
-        }
+        crate::SimParams::built_in().blob.clone()
     }
 }
 
@@ -117,10 +108,6 @@ pub struct Blob {
     /// surface reached during the unstick time grips right away.
     unstick_from: Option<Vec2>,
 }
-
-/// Contact points further behind the centre than this share of the radius,
-/// along the way the blob rolls, let go of the surface.
-const PEEL: f32 = 0.2;
 
 impl Blob {
     pub fn new(center: Vec2, params: BlobParams) -> Self {
@@ -179,7 +166,7 @@ impl Blob {
             .contacts
             .iter()
             .flatten()
-            .filter(|n| modes.sticky || n.y > 0.3)
+            .filter(|n| modes.sticky || n.y > self.params.floor_normal_y)
             .copied()
             .sum();
         sum.try_normalize()
@@ -324,10 +311,15 @@ impl Blob {
             // Rolling into a corner: let go of the surface being rolled off,
             // so the blob transfers onto the one ahead instead of wedging.
             if let Some(normal) = self.held[i]
-                && roll.abs() > 0.1
+                && roll.abs() > p.roll_deadzone
             {
                 let travel = Vec2::new(normal.y, -normal.x) * roll.signum();
-                if self.contacts.iter().flatten().any(|m| m.dot(travel) < -0.5) {
+                if self
+                    .contacts
+                    .iter()
+                    .flatten()
+                    .any(|m| m.dot(travel) < -p.corner_dot)
+                {
                     self.held[i] = None;
                 }
                 // Peel off the trailing edge of the contact patch, so a blob
@@ -335,8 +327,8 @@ impl Blob {
                 // when rolling downward or hanging from a ceiling: there the
                 // trailing edge is what holds the blob up.
                 let trailing = (self.positions[i] - center).dot(travel);
-                let hanging = normal.y < -0.5 || travel.y < -0.5;
-                if !hanging && trailing < -PEEL * p.radius * self.scale {
+                let hanging = normal.y < -p.hang_normal_y || travel.y < -p.hang_normal_y;
+                if !hanging && trailing < -p.peel * p.radius * self.scale {
                     self.held[i] = None;
                 }
             }
@@ -456,6 +448,7 @@ fn polygon_area(points: &[Vec2]) -> f32 {
     (0..n)
         .map(|i| points[i].perp_dot(points[(i + 1) % n]))
         .sum::<f32>()
+        // math: the shoelace formula halves the sum.
         * 0.5
 }
 
@@ -486,6 +479,7 @@ fn solve_area(points: &mut [Vec2], inv_mass: &[f32], rest: f32, k: f32) {
         .map(|i| {
             let prev = points[(i + n - 1) % n];
             let next = points[(i + 1) % n];
+            // math: half the chord between the neighbours.
             Vec2::new(next.y - prev.y, prev.x - next.x) * 0.5
         })
         .collect();

@@ -1,0 +1,247 @@
+// Every number the simulation plays by, apart from the controls (feel.ron).
+// The game re-reads this file while it runs, so edits take effect within half
+// a second; enemies already in the room keep their size and health, and a new
+// blob point_count takes effect in the next room. Every field must be present.
+// Units: metres, seconds, metres per second. Pairs are (x, y), or (along, up)
+// for knockbacks.
+(
+    world: (
+        // Seconds a chain of hits stays alive without another hit.
+        combo_window: 2.0,
+        // Half the screen around the player, for rooms that don't set their
+        // own. Enemies see what is on screen.
+        default_view: (13.3, 7.5),
+    ),
+
+    combat: (
+        // Player health pips, and how many extra a rich drop can give.
+        max_health: 2,
+        overheal_cap: 2,
+        // Extra reach beyond the shapes when checking contact. Generous.
+        hit_reach: 0.12,
+        lunge_damage: 25.0,
+        slam_damage: 40.0,
+        shockwave_damage: 20.0,
+        shockwave_radius: 2.5,
+        pogo_damage: 15.0,
+        // Closing speed above which hitting an enemy hurts it: above the top
+        // rolling speed (about 13.5), so running into one doesn't.
+        impact_speed: 15.0,
+        impact_damage_per_speed: 3.0,
+        impact_min_damage: 8.0,
+        knockback: 8.0,
+        // Upward speed after a slam or pogo hit.
+        pogo_speed: 14.0,
+        hitstop: 0.05,
+        kill_hitstop: 0.09,
+        hit_cooldown: 0.25,
+        hurt_invulnerability: 1.0,
+        hurt_knockback: (6.0, 10.0),
+        pickup_radius: 0.4,
+        // Thrown enemies: speed (up to coil_max_power times with charge),
+        // damage plus damage per m/s, and the wall speed that hurts them.
+        throw_speed: 13.0,
+        thrown_damage: 10.0,
+        thrown_damage_per_speed: 2.0,
+        splat_speed: 8.0,
+        // Enemy attacks' damage to other enemies (the player loses a pip).
+        spit_damage: 15.0,
+        swing_damage: 25.0,
+        pounce_damage: 15.0,
+        quake_damage: 35.0,
+
+        // A hit pointing down more than this lands from above.
+        from_above_y: 0.5,
+        // A bouncy blob landing on an enemy faster than this pogos.
+        bounce_pogo_speed: 2.0,
+        // Upward share added to a hit's direction for its knockback.
+        knockback_lift: 0.4,
+        // The blob's rebound off a shield (back, up).
+        blocked_rebound: (8.0, 4.0),
+        // Pogo height multiplier while bouncy; sideways speed kept, and push
+        // away, on a pogo or slam rebound.
+        bouncy_pogo_boost: 1.25,
+        pogo_keep_x: 0.5,
+        pogo_push: 4.0,
+        // The blob's rebound after a lunge hit (back, up).
+        lunge_rebound: (4.0, 6.0),
+        // After an impact hit, closing speed times this comes off the blob.
+        impact_rebound: 1.3,
+        // A slam's shockwave knocks enemies (sideways, up), scaled to knockback.
+        shockwave_lift: (0.6, 1.0),
+        // Hitstop share for hits that aren't the player's.
+        struck_hitstop_share: 0.6,
+
+        // Share of the blob's speed kept when a grab latches on.
+        grab_keep_speed: 0.2,
+        // A held enemy sits this share of the reach ahead, this high.
+        carry_ahead: 0.8,
+        carry_lift: 0.25,
+        // A throw with no aim goes forward and this much up.
+        throw_default_lift: 0.4,
+        thrown_hit_cooldown: 0.3,
+        throw_gap: 0.05,
+        throw_recoil: 2.0,
+        // Upward knockback of a thrown body splatting on a wall.
+        splat_lift: 2.0,
+        // A thrown body on the ground slower than this stops flying.
+        thrown_stop_speed: 4.0,
+        // What a thrown body does to what it hits (share of its speed, lift),
+        // and its own bounce off (share of speed, lift, share of the damage).
+        thrown_knockback_share: 0.5,
+        thrown_knockback_lift: 3.0,
+        thrown_rebound_share: 0.3,
+        thrown_rebound_lift: 2.0,
+        thrown_rebound_damage: 0.5,
+    ),
+
+    // The tar blob's soft body.
+    blob: (
+        point_count: 20,
+        radius: 0.5,
+        point_radius: 0.06,
+        contact_slop: 0.03,
+        gravity: (0.0, -30.0),
+        solver_iterations: 8,
+        // 0..1 stiffness per solver iteration: edges, enclosed area, rest shape.
+        edge_stiffness: 0.9,
+        area_stiffness: 0.5,
+        shape_stiffness: 0.03,
+        roll_accel: 120.0,
+        air_accel: 14.0,
+        friction: 0.3,
+        grip_friction: 0.5,
+        bounce_friction: 0.01,
+        restitution: 0.85,
+        min_bounce_speed: 3.0,
+        grip_range: 0.15,
+        grip_pull: 0.1,
+        grip_inv_mass: 1.0,
+        unstick_time: 0.15,
+        unstick_same_surface: 0.5,
+        linear_damping: 0.3,
+        max_point_speed: 32.0,
+        // Rolling: contacts this share of the radius behind the centre let go.
+        peel: 0.2,
+        // Surfaces pointing up more than this are floors (always jumpable).
+        floor_normal_y: 0.3,
+        roll_deadzone: 0.1,
+        // A held contact facing the roll by more than this is a corner ahead.
+        corner_dot: 0.5,
+        // A normal (or roll) pointing down more than this is hanging: no peel.
+        hang_normal_y: 0.5,
+    ),
+
+    // Blob-enemy contact.
+    contact: (
+        // Share of a deep separation the enemy takes; the blob takes the rest.
+        enemy_share: 0.5,
+        separation_gap: 0.01,
+        separation_damping: 1.0,
+    ),
+
+    // Portal defaults; chunk files can override any of them per portal.
+    portal: (
+        delay: 2.0,
+        telegraph: 0.9,
+        spit_speed: 4.0,
+        clearance: 0.5,
+    ),
+
+    arena: (
+        first_break: 1.5,
+        wave_break: 2.5,
+    ),
+
+    enemies: (
+        gravity: -30.0,
+        ground_friction: 8.0,
+        walk_accel: 30.0,
+        ground_normal_y: 0.5,
+        // A hit or grab is from the front or behind past this sideways share.
+        side_threshold: 0.2,
+        face_deadzone: 0.05,
+        // Wall and ledge probes before walking: ahead of its edge, below its
+        // bottom, probe size.
+        ledge_probe_ahead: 0.25,
+        ledge_probe_below: 0.4,
+        ledge_probe_radius: 0.05,
+        sight_step: 0.25,
+        patrol_range: 3.0,
+        surprise_time: 0.6,
+        dizzy_time: 1.5,
+        prone_time: 1.2,
+        search_time: 4.0,
+        search_arrive: 0.5,
+        search_look_rate: 1.25,
+        lose_track_time: 0.3,
+        flee_time: 3.0,
+        startle_distance: 3.0,
+        fear_distance: 4.0,
+        // Damage multipliers: caught unaware, open, interrupted mid wind-up.
+        surprise_damage: 3.0,
+        open_damage: 2.0,
+        interrupt_damage: 1.5,
+
+        dummy: (
+            body: (radius: 0.6, health: 100.0, walk_speed: 0.0, run_speed: 0.0, knockback_scale: 1.0),
+        ),
+        grub: (
+            body: (radius: 0.35, health: 30.0, walk_speed: 0.8, run_speed: 4.5, knockback_scale: 1.0),
+            startle_distance: 2.5,
+            patrol_range: 2.0,
+        ),
+        guard: (
+            body: (radius: 0.6, health: 80.0, walk_speed: 1.5, run_speed: 3.0, knockback_scale: 1.0),
+            attack: (windup: 0.45, strike: 0.15, recover: 0.5),
+            reach: 1.6,
+            approach_share: 0.8,
+            swing_step: 3.0,
+            swing_offset: 1.0,
+            swing_radius: 0.75,
+            swing_knockback: (6.0, 4.0),
+            block_push: 2.0,
+            raise_delay: 0.12,
+            raise_hold: 0.5,
+            turn_time: 0.4,
+        ),
+        spitter: (
+            body: (radius: 0.45, health: 40.0, walk_speed: 1.0, run_speed: 2.5, knockback_scale: 1.0),
+            // windup is the aim.
+            attack: (windup: 0.6, strike: 0.05, recover: 0.8),
+            comfort: 3.0,
+            back_off_time: 1.2,
+            back_off_min: 0.3,
+            shot_speed: 11.0,
+            shot_radius: 0.15,
+            shot_life: 3.0,
+            shot_gap: 0.05,
+            shot_knockback: (4.0, 2.0),
+        ),
+        skitter: (
+            body: (radius: 0.3, health: 25.0, walk_speed: 2.0, run_speed: 7.0, knockback_scale: 1.0),
+            // strike is the pounce.
+            attack: (windup: 0.25, strike: 0.3, recover: 0.6),
+            reach: 2.5,
+            pounce_velocity: (13.0, 4.0),
+            pounce_climb: 3.0,
+            bite_reach: 0.1,
+            bite_knockback: (4.0, 2.0),
+            evade_velocity: (5.0, 8.0),
+            dodge_time: 0.4,
+            search_speed_share: 1.5,
+            flee_min_time: 1.0,
+        ),
+        brute: (
+            body: (radius: 0.9, health: 200.0, walk_speed: 0.8, run_speed: 1.4, knockback_scale: 0.15),
+            attack: (windup: 0.9, strike: 0.1, recover: 1.0),
+            reach: 2.2,
+            slam_radius: 3.0,
+            quake_knockback: (4.0, 7.0),
+            quake_down: 0.5,
+            stop_distance: 0.3,
+            eat_reach: 0.2,
+            meal: 40.0,
+        ),
+    ),
+)

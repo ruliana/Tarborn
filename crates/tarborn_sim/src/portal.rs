@@ -13,35 +13,47 @@
 use glam::Vec2;
 
 use crate::controller::Event;
-use crate::enemy::{Enemy, EnemyKind};
+use crate::enemy::{Enemy, EnemyKind, EnemyParams};
 use crate::{Blob, Level};
 
-/// Tuning for one portal. Chunk files can set any of these per portal;
-/// whatever they leave out takes the default.
-#[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(default))]
+/// Tuning for one portal; the defaults are in `sim.ron`. Chunk files can set
+/// any of these per portal; whatever they leave out takes the default.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PortalParams {
     /// Seconds after its enemy dies before the portal starts to telegraph.
+    #[serde(default = "default_delay")]
     pub delay: f32,
     /// Seconds of telegraph before the spit.
+    #[serde(default = "default_telegraph")]
     pub telegraph: f32,
     /// Speed, in m/s, the enemy leaves the mouth at.
+    #[serde(default = "default_spit_speed")]
     pub spit_speed: f32,
     /// The blob's edge must be at least this far, in metres, from the edge of
     /// the enemy about to come out, or the portal keeps telegraphing.
+    #[serde(default = "default_clearance")]
     pub clearance: f32,
 }
 
 impl Default for PortalParams {
     fn default() -> Self {
-        Self {
-            delay: 2.0,
-            telegraph: 0.9,
-            spit_speed: 4.0,
-            clearance: 0.5,
-        }
+        crate::SimParams::built_in().portal.clone()
     }
+}
+
+// Field by field, so a chunk file can leave any of them out. (A missing
+// field reads the built-in `sim.ron`, which always has all of them.)
+fn default_delay() -> f32 {
+    PortalParams::default().delay
+}
+fn default_telegraph() -> f32 {
+    PortalParams::default().telegraph
+}
+fn default_spit_speed() -> f32 {
+    PortalParams::default().spit_speed
+}
+fn default_clearance() -> f32 {
+    PortalParams::default().clearance
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -112,14 +124,15 @@ impl Portal {
     }
 
     /// True while the blob is too close to the mouth to spit safely.
-    fn blocked(&self, blob: &Blob) -> bool {
-        let radius = Enemy::new(self.kind, self.at).radius;
+    fn blocked(&self, blob: &Blob, kinds: &EnemyParams) -> bool {
+        let radius = kinds.body(self.kind).radius;
         let blob_radius = blob.params.radius * blob.scale;
         blob.center().distance(self.at) < radius + blob_radius + self.params.clearance
             || blob.contains(self.at)
     }
 
     /// Advances one tick. `index` is this portal's place in `Sim::portals`.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn step(
         &mut self,
         index: usize,
@@ -127,6 +140,7 @@ impl Portal {
         blob: &Blob,
         level: &Level,
         dt: f32,
+        kinds: &EnemyParams,
         events: &mut Vec<Event>,
     ) {
         let alive = self.child.is_some_and(|i| enemies[i].alive());
@@ -144,9 +158,9 @@ impl Portal {
                 PortalPhase::Telegraph(self.params.telegraph)
             }
             PortalPhase::Telegraph(left) if left - dt > 0.0 => PortalPhase::Telegraph(left - dt),
-            PortalPhase::Telegraph(_) if self.blocked(blob) => PortalPhase::Telegraph(0.0),
+            PortalPhase::Telegraph(_) if self.blocked(blob, kinds) => PortalPhase::Telegraph(0.0),
             PortalPhase::Telegraph(_) => {
-                let enemy = self.spat();
+                let enemy = self.spat(kinds);
                 let i = match self.child {
                     Some(i) => {
                         enemies[i] = enemy;
@@ -157,7 +171,7 @@ impl Portal {
                         enemies.len() - 1
                     }
                 };
-                enemies[i].collide_with_level(level);
+                enemies[i].collide_with_level(level, kinds);
                 self.child = Some(i);
                 events.push(Event::PortalSpat {
                     portal: index,
@@ -169,10 +183,11 @@ impl Portal {
         };
     }
 
-    fn spat(&self) -> Enemy {
+    fn spat(&self, kinds: &EnemyParams) -> Enemy {
         let direction = self.spit.try_normalize().unwrap_or(Vec2::Y);
-        let mut enemy = Enemy::new(self.kind, self.at);
+        let mut enemy = Enemy::with_params(self.kind, self.at, kinds);
         enemy.velocity = direction * self.params.spit_speed;
+        // math: a float epsilon (not straight up or down).
         if direction.x.abs() > 1e-3 {
             enemy.facing = direction.x.signum();
         }

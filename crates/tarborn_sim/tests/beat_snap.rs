@@ -3,8 +3,7 @@
 
 use glam::Vec2;
 use tarborn_sim::{
-    AttackPhase, BeatClock, BeatSnap, DT, Enemy, Intent, Level, Portal, PortalParams, Sim, Solid,
-    State, TICKS_PER_SECOND,
+    AttackPhase, BeatClock, BeatSnap, DT, Enemy, Intent, Level, Sim, Solid, State, TICKS_PER_SECOND,
 };
 
 fn v(x: f32, y: f32) -> Vec2 {
@@ -50,13 +49,7 @@ fn fight(snap: BeatSnap, bpm: f32, seconds: f32) -> (Sim, Vec<Windup>) {
     let mut skitter = Enemy::skitter(v(5.0, 0.3));
     skitter.facing = -1.0;
     sim.enemies = vec![guard, spitter, brute, skitter];
-    // They hurt each other too: portals bring back any that die.
-    sim.portals = sim
-        .enemies
-        .iter()
-        .enumerate()
-        .map(|(i, e)| Portal::keeping(i, e, e.position, Vec2::Y, PortalParams::default()))
-        .collect();
+    // They hurt each other too, and wake up again.
     let mut started: Vec<Option<(u64, f32)>> = vec![None; sim.enemies.len()];
     let mut done = Vec::new();
     for _ in 0..(seconds / DT) as usize {

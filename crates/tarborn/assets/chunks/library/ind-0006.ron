@@ -56,7 +56,6 @@
             state: Unaware,
         ),
     ],
-    portals: [],
     sockets: [
         (
             side: Left,

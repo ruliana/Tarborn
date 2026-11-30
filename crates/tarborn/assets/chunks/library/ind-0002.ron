@@ -39,7 +39,6 @@
     pickups: [],
     overheal: [],
     enemies: [],
-    portals: [],
     sockets: [
         (
             side: Left,

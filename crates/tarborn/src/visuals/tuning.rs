@@ -35,7 +35,6 @@ pub struct VisualTuning {
     pub dressing: DressingLook,
     pub tar: TarLook,
     pub enemy: EnemyLook,
-    pub portal: PortalLook,
     pub face: FaceLook,
     pub organic: OrganicLook,
     pub baton: BatonLook,
@@ -149,6 +148,11 @@ pub struct EnemyLook {
     pub circle_points: usize,
     /// Every kind's body when knocked over.
     pub prone: BodyShape,
+    /// Every kind's body passed out: a slumped mound whose top is where the
+    /// blob stands on it (written in the radii of the collision circle).
+    pub out: BodyShape,
+    /// The clock over a passed-out body that shows when it wakes.
+    pub out_clock: OutClock,
     /// Each kind's own look, by name.
     pub kinds: BTreeMap<EnemyKind, KindLook>,
 }
@@ -177,6 +181,24 @@ pub struct KindLook {
     pub marks_searching: bool,
 }
 
+/// The clock over a body that is out: a ring whose wedge empties as the
+/// time runs out.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct OutClock {
+    /// Ring radius and the gap above the body's top, in pixels.
+    pub radius: f32,
+    pub lift: f32,
+    /// Segments around the ring.
+    pub segments: usize,
+    pub ring: Rgb,
+    /// The wedge of time left.
+    pub left: Rgb,
+    /// The wedge once it is nearly up.
+    pub waking: Rgb,
+    /// Below this share of the time left the wedge turns `waking`.
+    pub waking_share: f32,
+}
+
 /// A body outline in body radii, written facing right: x toward the facing
 /// side, y up.
 #[derive(Deserialize, Clone, Debug, PartialEq)]
@@ -184,46 +206,6 @@ pub enum BodyShape {
     Circle,
     /// Corners, counter-clockwise.
     Polygon(Vec<Vec2>),
-}
-
-/// Portals: a swirl of particles flowing into a mouth. While a portal
-/// telegraphs, the swirl speeds up, tightens, grows and turns to danger red,
-/// then a ring bursts out as it spits.
-#[derive(Deserialize, Clone, Debug, PartialEq)]
-pub struct PortalLook {
-    pub particles: usize,
-    /// Outer radius of the swirl, in metres.
-    pub radius: f32,
-    /// Share of `radius` where particles vanish into the mouth.
-    pub inner: f32,
-    /// Particle radius in pixels, idle and at full charge.
-    pub particle_size: f32,
-    pub charged_particle_size: f32,
-    /// Turns per second around the mouth, idle and at full charge.
-    pub swirl_hz: f32,
-    pub charged_swirl_hz: f32,
-    /// Trips per second from the edge into the mouth, idle and charged.
-    pub inflow_hz: f32,
-    pub charged_inflow_hz: f32,
-    /// How much the swirl tightens at full charge (share of `radius` kept).
-    pub charged_radius: f32,
-    /// Radians a particle turns per unit of the radius it travels in:
-    /// higher values curl the arms more.
-    pub curl: f32,
-    /// How many spiral arms the particles are spread over.
-    pub arms: f32,
-    /// Share of the trip (rim to mouth) spent fading in, and again fading out.
-    pub fade: f32,
-    pub color: Rgb,
-    pub charged_color: Rgb,
-    /// The dark mouth at full charge, as a share of `radius`.
-    pub mouth: f32,
-    pub mouth_color: Rgb,
-    /// Seconds the spit ring lasts, how far it grows (share of `radius`)
-    /// and its line width in pixels.
-    pub burst_time: f32,
-    pub burst_radius: f32,
-    pub burst_width: f32,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]

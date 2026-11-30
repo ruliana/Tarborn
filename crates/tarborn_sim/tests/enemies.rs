@@ -222,7 +222,7 @@ fn a_guard_winds_up_before_it_swings() {
     let hurt = hurt_at.expect("never hit the player");
     let warning = (hurt - windup) as f32 * DT;
     assert!(warning >= 0.4, "only {warning}s of warning");
-    assert_eq!(sim.health, sim.max_health - 1);
+    assert!(sim.stunned());
 }
 
 #[test]
@@ -245,7 +245,8 @@ fn a_guard_is_open_while_recovering_from_a_swing() {
     while sim.enemies[0].state != State::Attacking(AttackPhase::Recover) {
         sim.step(Intent::default());
     }
-    // The swing knocked the player back; come back in with a lunge from the front.
+    // The swing stunned the player; skip the stun to lunge back in from the front.
+    sim.stun_left = 0.0;
     sim.controller.refresh_lunge();
     let start = sim.blob.center();
     let toward = (sim.enemies[0].position - start).normalize();

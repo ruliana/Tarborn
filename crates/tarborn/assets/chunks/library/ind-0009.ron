@@ -40,7 +40,6 @@
             state: Unaware,
         ),
     ],
-    portals: [],
     sockets: [
         (
             side: Right,

@@ -23,22 +23,6 @@
     ],
     pickups: [],
     enemies: [],
-    portals: [
-        (
-            kind: Grub,
-            at: (-17.0, 0.6),
-            spit: (1.0, 1.0),
-            keeps: None,
-            params: (delay: 2.0, telegraph: 0.9, spit_speed: 4.0, clearance: 0.5),
-        ),
-        (
-            kind: Grub,
-            at: (17.0, 0.6),
-            spit: (-1.0, 1.0),
-            keeps: None,
-            params: (delay: 2.0, telegraph: 0.9, spit_speed: 4.0, clearance: 0.5),
-        ),
-    ],
     sockets: [],
     reward_slots: [],
     routes: [],

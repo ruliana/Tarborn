@@ -379,7 +379,6 @@ impl Realiser {
             pickups: Vec::new(),
             overheal: Vec::new(),
             enemies: Vec::new(),
-            portals: Vec::new(),
             sockets: Vec::new(),
             reward_slots: Vec::new(),
             routes: Vec::new(),

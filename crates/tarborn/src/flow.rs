@@ -343,11 +343,16 @@ impl Flow {
     /// none.
     pub fn menu(&self) -> Vec<Item> {
         match self.screen {
-            Screen::Start => [Item::Start, Item::Seed, Item::Chunks, Item::Editor]
-                .into_iter()
-                .chain((0..self.params.rooms.len()).map(Item::Room))
-                .chain([Item::Tutorial])
-                .collect(),
+            Screen::Start => [
+                Item::Tutorial,
+                Item::Start,
+                Item::Seed,
+                Item::Chunks,
+                Item::Editor,
+            ]
+            .into_iter()
+            .chain((0..self.params.rooms.len()).map(Item::Room))
+            .collect(),
             Screen::Chunks => (0..self.chunks.len())
                 .map(Item::Chunk)
                 .chain([Item::Quit])
@@ -664,7 +669,10 @@ mod tests {
             stages: vec!["a".into(), "b".into(), "c".into()],
             ..RunParams::default()
         };
-        Flow::new(params, 42)
+        let mut f = Flow::new(params, 42);
+        // The title opens on the tutorial; most tests want the run.
+        f.cursor = 1;
+        f
     }
 
     /// Runs `seconds` of ticks with no signals, collecting the orders.
@@ -783,7 +791,7 @@ mod tests {
         );
         f.update(TICK, &[Signal::Back]);
         assert_eq!(f.screen, Screen::Start, "Escape while loading");
-        let orders = f.update(TICK, &[Signal::Confirm]);
+        let orders = f.update(TICK, &[Signal::Down, Signal::Confirm]);
         assert_eq!(loads(&orders), [(0, None)]);
         assert_eq!(f.stats, RunStats::default());
     }
@@ -957,17 +965,18 @@ mod tests {
     #[test]
     fn menus_wrap_and_answer_the_pointer() {
         let mut f = flow();
+        f.cursor = 0;
         let n = f.menu().len();
         assert_eq!(n, 5 + f.params.rooms.len());
         f.update(TICK, &[Signal::Up]);
         assert_eq!(f.cursor, n - 1);
         f.update(TICK, &[Signal::Down]);
         assert_eq!(f.cursor, 0);
-        f.update(TICK, &[Signal::Hover(1)]);
+        f.update(TICK, &[Signal::Hover(2)]);
         assert_eq!(f.menu()[f.cursor], Item::Seed);
         f.update(TICK, &[Signal::Hover(99)]);
-        assert_eq!(f.cursor, 1, "off the menu is ignored");
-        let orders = f.update(TICK, &[Signal::Pick(0)]);
+        assert_eq!(f.cursor, 2, "off the menu is ignored");
+        let orders = f.update(TICK, &[Signal::Pick(1)]);
         assert_eq!(loads(&orders), [(0, None)]);
     }
 

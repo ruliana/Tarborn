@@ -1385,7 +1385,7 @@ pub fn notice(fill: &mut Fill, lines: &Lines, foot: Vec2, points: Vec2, number: 
         .chars()
         .filter_map(|c| c.to_digit(10).map(|d| d as usize))
         .collect();
-    let height = h * 2.0 * s.picture;
+    let height = h * 2.0 * s.number_size;
     let digit_w = height * 0.5;
     let gap = digit_w * 0.4;
     let total = digits.len() as f32 * (digit_w + gap) - gap;

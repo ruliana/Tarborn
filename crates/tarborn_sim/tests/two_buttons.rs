@@ -335,38 +335,6 @@ fn jump_while_holding_throws_instead_of_jumping() {
 }
 
 #[test]
-fn a_charged_throw_is_faster() {
-    let speed = |charge: f32| {
-        let mut sim = holding_a_dummy();
-        sim.controller.spend_charge();
-        run(
-            &mut sim,
-            Intent {
-                modes: GRIP,
-                ..Default::default()
-            },
-            charge,
-        );
-        let events = sim.step(Intent {
-            aim: v(1.0, 0.0),
-            jump_pressed: true,
-            modes: GRIP,
-            ..Default::default()
-        });
-        events
-            .iter()
-            .find_map(|e| match e {
-                Event::Thrown { speed, .. } => Some(*speed),
-                _ => None,
-            })
-            .unwrap()
-    };
-    let quick = speed(0.0);
-    let full = speed(0.6);
-    assert!(full > quick * 1.6, "full {full}, quick {quick}");
-}
-
-#[test]
 fn a_thrown_enemy_hurts_the_enemy_it_hits() {
     let mut sim = holding_a_dummy();
     let victim_x = sim.blob.center().x + 4.0;

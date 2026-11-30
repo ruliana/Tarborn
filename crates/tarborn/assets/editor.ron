@@ -54,18 +54,44 @@
         text: (0.92, 0.9, 0.86, 1.0),
         problem: (0.95, 0.35, 0.3, 1.0),
         ok: (0.5, 0.85, 0.5, 1.0),
+        pending: (0.75, 0.7, 0.5, 1.0),
     ),
     // Grid: every this many cells a stronger line, and the dots at corners.
     grid_major_every: 4,
     // The cursor cross's arm length in metres.
     cursor_arm: 0.35,
+    // The bots check the chunk this long after the last edit (seconds), on
+    // desktop. The browser has one thread and the bots take seconds, so
+    // there it waits for V instead.
+    check_debounce: 1.2,
+    auto_check_native: true,
+    auto_check_web: false,
+    // Rows in the verdict panel (a route is a row; four sockets make twelve).
+    check_lines: 12,
+    panel_size: 14.0,
+    // Names of the difficulty bands, easiest first (check.ron's band_limits).
+    band_names: ["easy", "medium", "hard"],
+    // After the bot reaches the exit it stays on screen this long (seconds).
+    watch_hold: 1.5,
     texts: (
-        hint: "Tab plays it   Ctrl+Z undo   Ctrl+Y redo   Ctrl+S save   Ctrl+N new   Ctrl+O open next   G grid   Esc leaves",
+        hint: "Tab plays it   Ctrl+Z undo   Ctrl+Y redo   Ctrl+S save   Ctrl+N new   Ctrl+O open next   V check   B watch Tar   G grid   Esc leaves",
         playing: "Playing: Tab or Esc goes back to editing",
         saved: "Saved",
         cant_save: "Can't save here",
         unsaved: "unsaved",
         valid: "Valid",
         problems: "problems",
+        checking: "checking",
+        proven: "Proven: the bots get through every route",
+        not_proven: "Not proven",
+        pass: "passes",
+        fail: "FAILS",
+        needs_combat: "needs combat",
+        combat_quicker: "combat is quicker",
+        no_combat_ok: "no combat needed",
+        sticky: "sticky",
+        run_check: "V checks it with the bots",
+        watching: "Tar is trying {route}: Tab or Esc stops",
+        watch_first: "Let the bots check it first (V), then B shows Tar trying it",
     ),
 )

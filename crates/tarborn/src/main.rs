@@ -309,7 +309,7 @@ fn tick(
     mut sound: ResMut<audio::SoundCues>,
     mut music: ResMut<music::MusicCues>,
     flow: Res<screens::RunFlow>,
-    mut signals: ResMut<screens::Signals>,
+    (mut signals, mut bot): (ResMut<screens::Signals>, ResMut<editor::BotDrive>),
     (feel, tuning, momentum): (
         Res<feel::FeelTuning>,
         Res<feel::SimTuning>,
@@ -322,13 +322,21 @@ fn tick(
         latch.jump_pressed = false;
         return;
     }
-    let intent = Intent {
-        roll: latch.roll,
-        aim: latch.aim,
-        jump_pressed: latch.jump_pressed,
-        jump_held: latch.jump_held,
-        lunge_pressed: false,
-        modes: latch.modes,
+    // In the chunk editor the bot may hold the controls: it plays its tape
+    // on the simulation exactly as the checker did, so no game tuning is
+    // applied, and the keys are ignored.
+    let driving = bot.0.is_some();
+    let intent = match bot.0.as_mut().map(|drive| drive.intent()) {
+        Some(Some(intent)) => intent,
+        Some(None) => return,
+        None => Intent {
+            roll: latch.roll,
+            aim: latch.aim,
+            jump_pressed: latch.jump_pressed,
+            jump_held: latch.jump_held,
+            lunge_pressed: false,
+            modes: latch.modes,
+        },
     };
     latch.jump_pressed = false;
     let game = &mut *game;
@@ -347,9 +355,11 @@ fn tick(
     if game.reported {
         return;
     }
-    game.sim.controller.params.clone_from(&feel.params);
-    game.sim.controller.params.momentum = momentum.dial(feel.params.momentum);
-    game.sim.apply(&tuning.params);
+    if !driving {
+        game.sim.controller.params.clone_from(&feel.params);
+        game.sim.controller.params.momentum = momentum.dial(feel.params.momentum);
+        game.sim.apply(&tuning.params);
+    }
     game.previous.clone_from(&game.sim.blob.positions);
     game.previous_enemies.clear();
     game.previous_enemies

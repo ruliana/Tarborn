@@ -142,3 +142,27 @@ fn a_generated_chunk_checked_without_its_derivation_still_passes() {
     assert_eq!(saved.routes.len(), 1);
     assert!(saved.routes[0].scores.is_some());
 }
+
+#[test]
+fn a_proven_route_replays_from_the_start_the_checker_gives() {
+    // What the editor shows when it lets Tar watch: the settled start, then
+    // the stored tape, one intent per tick, and Tar leaves through the exit.
+    let c = checker();
+    let chunk = hall(0.0);
+    let prepared = c.prepare(&chunk).unwrap();
+    let route = c.check_route(&prepared, 0, 1);
+    let RouteResult::Passed(p) = &route.result else {
+        panic!("{route:?}")
+    };
+    let mut sim = c.start(&prepared, 0);
+    for tick in 0..p.scores.length as u64 {
+        sim.step(p.tape.intent(tick));
+    }
+    assert!(!sim.dead);
+    assert!(
+        sim.blob.center().x > chunk.bounds.1.x,
+        "Tar ended at {}, short of the exit at {}",
+        sim.blob.center().x,
+        chunk.bounds.1.x
+    );
+}

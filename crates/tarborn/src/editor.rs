@@ -222,6 +222,7 @@ pub struct EditSession {
     watch: Option<Watch>,
     watch_serial: u64,
     watch_next: usize,
+    was_playtest: bool,
 }
 
 /// A route being replayed by the bot.
@@ -307,6 +308,7 @@ impl EditSession {
             watch: None,
             watch_serial: 0,
             watch_next: 0,
+            was_playtest: false,
         };
         session.refresh();
         session
@@ -841,10 +843,13 @@ fn editor_sync(
         s.frame(Vec2::new(window.width(), window.height()));
     }
     let playtest = flow.0.playtest;
-    if !playtest {
+    // The flow takes a frame to start a playtest after B asks for one, so
+    // the bot is let go only when a playtest has just ended.
+    if !playtest && s.was_playtest {
         s.watch = None;
         drive.0 = None;
     }
+    s.was_playtest = playtest;
     let watching = s.watch.is_some();
     if playtest && game.room == Room::Edit {
         if watching {

@@ -104,6 +104,31 @@ pub struct Metrics {
     pub beats: BeatParams,
 }
 
+/// What a change's buttons could be with less held, simplest first: no jump,
+/// no grip, the stick along the ground only, the stick let go.
+fn simplifications(b: Buttons) -> Vec<Buttons> {
+    let mut out = Vec::new();
+    if b.jump {
+        out.push(Buttons { jump: false, ..b });
+    }
+    if b.grip {
+        out.push(Buttons { grip: false, ..b });
+    }
+    if b.dir.y != 0.0 && b.dir.x != 0.0 {
+        out.push(Buttons {
+            dir: Vec2::new(b.dir.x.signum(), 0.0),
+            ..b
+        });
+    }
+    if b.dir != Vec2::ZERO {
+        out.push(Buttons {
+            dir: Vec2::ZERO,
+            ..b
+        });
+    }
+    out
+}
+
 impl Metrics {
     pub fn new(params: MetricParams, beats: BeatParams) -> Self {
         Self { params, beats }
@@ -196,15 +221,46 @@ impl Metrics {
         let limit = solution.ticks + p.replay_slack;
         let mut tape = solution.tape.clone();
         let mut ticks = self.reaches(start, goal, &tape, limit, last)?;
-        // Drop every change the route works without, last first.
-        let mut i = tape.changes.len();
-        while i > 0 {
-            i -= 1;
-            let mut shorter = tape.clone();
-            shorter.changes.remove(i);
-            if let Some(t) = self.reaches(start, goal, &shorter, limit, last) {
-                tape = shorter;
-                ticks = t;
+        // Strip it to what it needs: drop every change the route works
+        // without, then every button and stick direction a change holds that
+        // the route works without, until nothing more goes. Without the
+        // second step, the route a search happened to find (a charged burst
+        // that is only there because the search tried it) is measured, not
+        // the simple one it contains.
+        loop {
+            let before = tape.clone();
+            let mut i = tape.changes.len();
+            while i > 0 {
+                i -= 1;
+                let mut shorter = tape.clone();
+                shorter.changes.remove(i);
+                if let Some(t) = self.reaches(start, goal, &shorter, limit, last) {
+                    tape = shorter;
+                    ticks = t;
+                }
+            }
+            for i in 0..tape.changes.len() {
+                for simpler in simplifications(tape.changes[i].buttons) {
+                    let mut trial = tape.clone();
+                    trial.changes[i].buttons = simpler;
+                    if let Some(t) = self.reaches(start, goal, &trial, limit, last) {
+                        tape = trial;
+                        ticks = t;
+                        break;
+                    }
+                }
+            }
+            // A change that holds what was already held changes nothing. A
+            // tape holds nothing before its first change, whatever came
+            // before it.
+            let mut held = Buttons::NONE;
+            tape.changes.retain(|c| {
+                let new = c.buttons != held;
+                held = c.buttons;
+                new
+            });
+            if tape == before {
+                break;
             }
         }
         let windows: Vec<f32> = (0..tape.changes.len())

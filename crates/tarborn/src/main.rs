@@ -6,6 +6,7 @@ mod camera;
 mod editor;
 mod feel;
 mod flow;
+mod magnet;
 mod moment;
 mod music;
 mod rooms;
@@ -55,6 +56,7 @@ fn main() {
         .insert_resource(feel::feel())
         .insert_resource(feel::sim())
         .insert_resource(Rig(CameraRig::at(Room::Arena.spawn())))
+        .init_resource::<CameraField>()
         .init_resource::<InputLatch>()
         .add_plugins(toggles::TogglesPlugin)
         .add_toggle("camera_fx", "Camera effects")
@@ -389,6 +391,11 @@ fn tick(
 #[derive(Resource)]
 struct Rig(CameraRig);
 
+/// The level's solids as a grid for the camera's magnetic frame, rebuilt
+/// only when the level or the grid resolution changes.
+#[derive(Resource, Default)]
+struct CameraField(Option<magnet::SolidGrid>);
+
 /// Camera tuning, loaded from `camera.ron` (or `$TARBORN_CAMERA`) and
 /// reloaded whenever the file changes.
 #[derive(Resource)]
@@ -446,15 +453,26 @@ fn reload_camera(time: Res<Time>, mut toggles: ResMut<Toggles>, mut tuning: ResM
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn follow_camera(
     mut game: ResMut<Game>,
     mut rig: ResMut<Rig>,
     tuning: Res<CameraTuning>,
     fixed: Res<Time<Fixed>>,
     time: Res<Time>,
+    mut field: ResMut<CameraField>,
+    window: Single<&Window>,
     camera: Single<(&mut Transform, &mut Projection), With<Camera2d>>,
 ) {
     let params = &tuning.params;
+    let cell = params.magnet.cell;
+    if !field
+        .0
+        .as_ref()
+        .is_some_and(|g| g.matches(&game.sim.level, cell))
+    {
+        field.0 = magnet::SolidGrid::build(&game.sim.level, cell);
+    }
     let (mut camera, mut projection) = camera.into_inner();
     let outline = game.blob_outline(fixed.overstep_fraction());
     let center = outline.iter().copied().sum::<Vec2>() / outline.len() as f32 / PIXELS_PER_METER;
@@ -476,6 +494,8 @@ pub(crate) fn follow_camera(
         },
         gripping: game.sim.controller.is_shrunk(),
         base_zoom: game.room.zoom(params),
+        half_view: Vec2::new(window.width(), window.height()) / (2.0 * PIXELS_PER_METER),
+        field: field.0.as_ref(),
     };
     let pose = rig.0.update(subject, params, time.delta_secs());
     if let Projection::Orthographic(ortho) = &mut *projection {

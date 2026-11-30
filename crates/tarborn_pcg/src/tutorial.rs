@@ -318,6 +318,7 @@ impl Tutorial {
             sockets: Vec::new(),
             reward_slots: Vec::new(),
             routes: Vec::new(),
+            via: Vec::new(),
             spawn: first.spawn,
             view: None,
             waves: Vec::new(),

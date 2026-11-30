@@ -967,6 +967,7 @@ impl<'a> Assembler<'a> {
             waves: Vec::new(),
         };
         let mut placed_list = Vec::new();
+        let mut slanted: Vec<Shape> = Vec::new();
         for (pi, placed) in b.placed.iter().enumerate() {
             let chunk = &lib[placed.chunk];
             let shift = self.origin(placed.cell) - chunk.bounds.0;
@@ -977,19 +978,20 @@ impl<'a> Assembler<'a> {
                 chunk.bounds.1 - chunk.bounds.0,
                 r.grid,
             );
+            // Only boxes go through the grid. Inclined and curved solids
+            // stay as they are: a grid would turn them back into steps.
             let rects: Vec<Rect> = chunk
                 .solids
                 .iter()
-                .map(|s| match s {
-                    Shape::Rect(a, b) => Rect::new(*a + shift, *b + shift),
-                    Shape::Poly(v) => {
-                        let (a, b) = v
-                            .iter()
-                            .fold((v[0], v[0]), |(a, b), p| (a.min(*p), b.max(*p)));
-                        Rect::new(a + shift, b + shift)
-                    }
+                .filter_map(|s| match s {
+                    Shape::Rect(a, b) => Some(Rect::new(*a + shift, *b + shift)),
+                    Shape::Poly(_) => None,
                 })
                 .collect();
+            slanted.extend(chunk.solids.iter().filter_map(|s| match s {
+                Shape::Poly(v) => Some(Shape::Poly(v.iter().map(|q| *q + shift).collect())),
+                Shape::Rect(..) => None,
+            }));
             for y in 0..own.height {
                 for x in 0..own.width {
                     let c = own.origin + (Vec2::new(x as f32, y as f32) + 0.5) * r.grid;
@@ -1064,6 +1066,7 @@ impl<'a> Assembler<'a> {
             .rects(r.overlap)
             .into_iter()
             .map(|q| Shape::Rect(q.min, q.max))
+            .chain(slanted)
             .collect();
         Stage {
             chunk: stage,

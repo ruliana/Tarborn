@@ -62,6 +62,16 @@ pub struct RealiseParams {
     pub step_gap: Vec<f32>,
     pub column_width: f32,
     pub column_clearance: Vec<f32>,
+    pub hill_angle: Vec<f32>,
+    pub hill_height: Vec<f32>,
+    pub hill_top: f32,
+    pub hill_min_height: f32,
+    pub bowl_width: Vec<f32>,
+    pub bowl_depth: Vec<f32>,
+    pub bowl_segments: usize,
+    pub ramp_angle: Vec<f32>,
+    pub fillet_radius: f32,
+    pub fillet_segments: usize,
     pub bumps: usize,
     pub bump_height: f32,
     pub bump_width: (f32, f32),
@@ -435,14 +445,22 @@ impl Realiser {
                 _ => p.floor_low,
             };
             let at = o + Vec2::new(point.x, floor + p.reward_height) + inward * p.reward_inset;
-            if !raster.solid_at(at) {
+            let in_slanted = chunk.solids.iter().any(|s| match s {
+                Shape::Poly(_) => s.solid().penetration(at, 0.0).is_some(),
+                Shape::Rect(..) => false,
+            });
+            if !raster.solid_at(at) && !in_slanted {
                 chunk.reward_slots.push(RewardSlot { at, socket: i });
             }
         }
+        // The carved rectangles first, then the inclined and curved solids
+        // the cells added to sit on them.
+        let slanted = std::mem::take(&mut chunk.solids);
         chunk.solids = raster
             .rects(p.overlap)
             .into_iter()
             .map(|r| Shape::Rect(r.min, r.max))
+            .chain(slanted)
             .collect();
         chunk.hazards = hazards
             .into_iter()
@@ -543,6 +561,50 @@ impl Realiser {
             placed.keep_out.push(k);
         }
 
+        // Rounded corners: a quarter-circle arc where the floor meets a
+        // closed wall with nothing cut through it.
+        if plan.round && p.fillet_radius > 0.0 {
+            let r_ = p.fillet_radius;
+            for side in [Side::Left, Side::Right] {
+                let closed = if side == Side::Left { !open_l } else { !open_r };
+                if !closed || has(Opening::Low(side)) || has(Opening::High(side)) {
+                    continue;
+                }
+                let (corner, center, from, to) = if side == Side::Left {
+                    let c = v(x0, p.floor_low);
+                    (
+                        c,
+                        c + v(r_, r_),
+                        std::f32::consts::PI,
+                        1.5 * std::f32::consts::PI,
+                    )
+                } else {
+                    let c = v(x1, p.floor_low);
+                    (
+                        c,
+                        c + v(-r_, r_),
+                        1.5 * std::f32::consts::PI,
+                        std::f32::consts::TAU,
+                    )
+                };
+                let zone = Rect::new(corner.min(center), corner.max(center));
+                if !placed.clear(&zone) {
+                    continue;
+                }
+                for solid in tarborn_sim::level::fillet(
+                    corner + o,
+                    center + o,
+                    r_,
+                    from,
+                    to,
+                    p.fillet_segments,
+                ) {
+                    chunk.solids.push(Shape::from_solid(&solid));
+                }
+                placed.keep_out.push(zone);
+            }
+        }
+
         // Raised ledges at the sides, and how each is reached.
         let mut floor_l = x0;
         let mut floor_r = x1;
@@ -552,13 +614,50 @@ impl Realiser {
             }
             let access = access_of(plan, Opening::High(side));
             let (band, mut kind) = access.unwrap_or((plan.band, Access::Steps));
-            if kind == Access::Wall && has(Opening::Low(side)) {
+            if matches!(kind, Access::Wall | Access::Ramp) && has(Opening::Low(side)) {
                 kind = Access::Steps;
             }
             let (a, b) = landing_span(side, w, p.ledge_length);
             let (a, b) = (a.max(x0), b.min(x1));
+            // A ramp needs room along the floor; without it, steps.
+            if kind == Access::Ramp {
+                let face = if side == Side::Left { b } else { a };
+                let dir = if side == Side::Left { 1.0 } else { -1.0 };
+                let angle = RealiseParams::band(&p.ramp_angle, band).to_radians();
+                let run = (p.floor_high - p.floor_low) / angle.tan();
+                let foot = face + dir * run;
+                let zone = Rect::new(
+                    v(face.min(foot), p.floor_low),
+                    v(face.max(foot), p.floor_high + p.headroom),
+                );
+                if zone.min.x < p.wall || zone.max.x > w - p.wall || !placed.clear(&zone) {
+                    fallbacks.push(format!("cell {i}: ramp to {side:?} ledge didn't fit"));
+                    kind = Access::Steps;
+                } else {
+                    raster.fill(r(v(a, p.floor_low), v(b, p.floor_high)), true);
+                    placed.keep_out.push(zone);
+                    // The slope's face from the ledge's lip down to the floor,
+                    // sunk `overlap` into the solids it meets so the blob
+                    // rolls over the seams.
+                    let sink = p.overlap;
+                    let into = dir * sink;
+                    let lip = v(face, p.floor_high);
+                    let top = v(face - into, p.floor_high);
+                    let toe = v(foot + dir * sink / angle.tan(), p.floor_low - sink);
+                    let heel = v(face - into, p.floor_low - sink);
+                    chunk.solids.push(Shape::Poly(
+                        [top, heel, toe, lip].iter().map(|q| *q + o).collect(),
+                    ));
+                    if side == Side::Left {
+                        floor_l = foot;
+                    } else {
+                        floor_r = foot;
+                    }
+                    continue;
+                }
+            }
             match kind {
-                Access::Wall => {
+                Access::Wall | Access::Ramp => {
                     raster.fill(r(v(a, p.floor_low), v(b, p.floor_high)), true);
                     if side == Side::Left {
                         floor_l = b;
@@ -710,6 +809,33 @@ impl Realiser {
                     fallbacks.push(format!("cell {i}: tunnel didn't fit, traverse instead"));
                     section = Section::Traverse;
                 }
+            }
+        }
+        if section == Section::Hill {
+            if !self.hill(
+                chunk,
+                &mut placed,
+                o,
+                (floor_l, floor_r),
+                plan.band,
+                &mut rng,
+            ) {
+                fallbacks.push(format!("cell {i}: hill didn't fit, traverse instead"));
+                section = Section::Traverse;
+            }
+        }
+        if section == Section::Bowl {
+            if !self.bowl(
+                raster,
+                chunk,
+                &mut placed,
+                o,
+                (floor_l, floor_r),
+                plan.band,
+                &mut rng,
+            ) {
+                fallbacks.push(format!("cell {i}: bowl didn't fit, traverse instead"));
+                section = Section::Traverse;
             }
         }
         if section == Section::Traverse {
@@ -947,6 +1073,135 @@ impl Realiser {
             hazards.push(Rect::new(v(a, bottom), v(b, spikes)).shift(o));
         }
         v(middle, top + radius + 0.05)
+    }
+
+    /// A hill on the floor between `left` and `right`: an inclined face up
+    /// to a flat top and an inclined face down, at the band's angle. Too
+    /// little room shortens the hill; too short to count, it doesn't fit.
+    fn hill(
+        &self,
+        chunk: &mut Chunk,
+        placed: &mut Placed,
+        o: Vec2,
+        (left, right): (f32, f32),
+        band: usize,
+        rng: &mut Rng,
+    ) -> bool {
+        let p = &self.params;
+        let v = Vec2::new;
+        let angle = RealiseParams::band(&p.hill_angle, band).to_radians();
+        let room = right - left - 2.0 * p.landing;
+        // The hill's height at most what the room allows for this angle.
+        let fits = (room - p.hill_top) * 0.5 * angle.tan();
+        let height = RealiseParams::band(&p.hill_height, band).min(fits);
+        let height = (height / p.grid).floor() * p.grid;
+        if height < p.hill_min_height {
+            return false;
+        }
+        let run = height / angle.tan();
+        let total = 2.0 * run + p.hill_top;
+        let slack = (room - total).max(0.0);
+        for _ in 0..p.tries.max(1) {
+            let a = left + p.landing + (rng.unit() * slack / p.grid).round() * p.grid;
+            let space = Rect::new(
+                v(a, p.floor_low),
+                v(a + total, p.floor_low + height + p.headroom),
+            );
+            if !placed.clear(&space) {
+                continue;
+            }
+            // Sunk below the floor, along the slope's own line, so it
+            // overlaps the floor it stands on.
+            let (sink, lean) = (p.overlap, p.overlap / angle.tan());
+            let base = p.floor_low - sink;
+            let top = p.floor_low + height;
+            chunk.solids.push(Shape::Poly(
+                [
+                    v(a - lean, base),
+                    v(a + total + lean, base),
+                    v(a + total - run, top),
+                    v(a + run, top),
+                ]
+                .iter()
+                .map(|q| *q + o)
+                .collect(),
+            ));
+            placed.keep_out.push(space);
+            return true;
+        }
+        false
+    }
+
+    /// A bowl in the floor between `left` and `right`: a circular arc
+    /// from the floor level down to the band's depth and back up. The
+    /// rectangle cut for it is lined with fans of triangles so the surface
+    /// is the arc.
+    #[allow(clippy::too_many_arguments)]
+    fn bowl(
+        &self,
+        raster: &mut Raster,
+        chunk: &mut Chunk,
+        placed: &mut Placed,
+        o: Vec2,
+        (left, right): (f32, f32),
+        band: usize,
+        rng: &mut Rng,
+    ) -> bool {
+        let p = &self.params;
+        let v = Vec2::new;
+        let room = right - left - 2.0 * p.landing;
+        let width = (RealiseParams::band(&p.bowl_width, band).min(room) / p.grid).floor() * p.grid;
+        let depth = RealiseParams::band(&p.bowl_depth, band).min(p.pit_depth);
+        if width < p.min_gap || depth < p.grid {
+            return false;
+        }
+        let slack = (room - width).max(0.0);
+        // The circle through both rims and the bottom.
+        let radius = (width * width * 0.25 + depth * depth) / (2.0 * depth);
+        for _ in 0..p.tries.max(1) {
+            let a = left + p.landing + (rng.unit() * slack / p.grid).round() * p.grid;
+            let b = a + width;
+            let space = Rect::new(
+                v(a, p.floor_low - depth),
+                v(b, p.floor_low + p.headroom + depth),
+            );
+            if !placed.clear(&space) {
+                continue;
+            }
+            raster.fill(
+                Rect::new(v(a, p.floor_low - depth), v(b, p.floor_low)).shift(o),
+                false,
+            );
+            let mid = (a + b) * 0.5;
+            let center = v(mid, p.floor_low - depth + radius);
+            let rim = (p.floor_low - center.y).atan2(width * 0.5);
+            let down = -std::f32::consts::FRAC_PI_2;
+            let sink = p.overlap;
+            // Left half: from the left rim (angle pi - rim) to the bottom.
+            // Right half: from the bottom to the right rim.
+            for (corner, from, to) in [
+                (
+                    v(a - sink, p.floor_low - depth - sink),
+                    -std::f32::consts::PI - rim,
+                    down,
+                ),
+                (v(b + sink, p.floor_low - depth - sink), down, rim),
+            ] {
+                for solid in tarborn_sim::level::fillet(
+                    corner + o,
+                    center + o,
+                    radius,
+                    from,
+                    to,
+                    p.bowl_segments,
+                ) {
+                    chunk.solids.push(Shape::from_solid(&solid));
+                }
+            }
+            placed.keep_out.push(space);
+            return true;
+        }
+        false
     }
 
     /// Low bumps on a plain floor.

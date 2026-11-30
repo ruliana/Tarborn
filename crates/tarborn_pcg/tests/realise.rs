@@ -48,9 +48,10 @@ fn merged_solids_cover_the_raster_exactly() {
             .chunk
             .solids
             .iter()
-            .map(|s| match s {
-                Shape::Rect(a, b) => (*a, *b),
-                Shape::Poly(_) => panic!("realised solids are boxes"),
+            .filter_map(|s| match s {
+                Shape::Rect(a, b) => Some((*a, *b)),
+                // Inclined and curved solids sit on the boxes, not in them.
+                Shape::Poly(_) => None,
             })
             .collect();
         for y in 0..raster.height {
@@ -119,5 +120,96 @@ fn bots_pass_nearly_all_single_path_chunks() {
         "{passed}/{}:\n{}",
         ds.len(),
         report.join("\n")
+    );
+}
+
+/// A grammar that proposes one section everywhere.
+fn only(section: tarborn_pcg::Section) -> Grammar {
+    let mut grammar = Grammar::default();
+    grammar.round_chance = 0.0;
+    for rule in &mut grammar.sections {
+        rule.weight = if rule.pick == section { 1.0 } else { 0.0 };
+    }
+    grammar
+}
+
+fn slanted(chunk: &tarborn_pcg::Chunk) -> usize {
+    chunk
+        .solids
+        .iter()
+        .filter(|s| matches!(s, Shape::Poly(_)))
+        .count()
+}
+
+#[test]
+fn hills_and_bowls_are_inclined_and_curved_solids() {
+    let r = realiser();
+    let params = ChunkParams::default();
+    for section in [tarborn_pcg::Section::Hill, tarborn_pcg::Section::Bowl] {
+        let grammar = only(section);
+        let mut built = 0;
+        for (i, d) in derivations(&grammar, 21, 60, None).iter().enumerate() {
+            let out = r.realise(d, &format!("s{i}"));
+            out.chunk
+                .validate(&params)
+                .unwrap_or_else(|e| panic!("{d}: {e}"));
+            let asked = d.cells.iter().filter(|c| c.section == section).count();
+            let fell_back = out
+                .fallbacks
+                .iter()
+                .filter(|f| f.contains("didn't fit, traverse"))
+                .count();
+            built += asked - fell_back.min(asked);
+            assert!(slanted(&out.chunk) >= asked - fell_back.min(asked), "{d}");
+        }
+        assert!(built > 20, "{section:?} built only {built} times");
+    }
+}
+
+#[test]
+fn rounded_corners_and_ramps_come_from_the_grammar() {
+    let r = realiser();
+    let mut grammar = Grammar::default();
+    grammar.round_chance = 1.0;
+    for rule in &mut grammar.sections {
+        rule.weight = if rule.pick == tarborn_pcg::Section::Traverse {
+            1.0
+        } else {
+            0.0
+        };
+    }
+    for rule in &mut grammar.access {
+        rule.weight = match rule.pick {
+            tarborn_pcg::Access::Ramp => 5.0,
+            tarborn_pcg::Access::Steps => 1.0,
+            _ => 0.0,
+        };
+    }
+    let (mut round, mut ramps) = (0, 0);
+    for (i, d) in derivations(&grammar, 22, 80, None).iter().enumerate() {
+        assert!(d.cells.iter().all(|c| c.round));
+        let out = r.realise(d, &format!("r{i}"));
+        out.chunk
+            .validate(&ChunkParams::default())
+            .unwrap_or_else(|e| panic!("{d}: {e}"));
+        round += (slanted(&out.chunk) > 0) as usize;
+        ramps += d
+            .cells
+            .iter()
+            .flat_map(|c| &c.access)
+            .filter(|(_, a, _)| *a == tarborn_pcg::Access::Ramp)
+            .count();
+    }
+    assert!(round > 40 && ramps > 20, "{round} rounded, {ramps} ramps");
+}
+
+#[test]
+fn zero_round_chance_leaves_every_corner_square() {
+    let mut grammar = Grammar::default();
+    grammar.round_chance = 0.0;
+    assert!(
+        derivations(&grammar, 23, 60, None)
+            .iter()
+            .all(|d| d.cells.iter().all(|c| !c.round))
     );
 }

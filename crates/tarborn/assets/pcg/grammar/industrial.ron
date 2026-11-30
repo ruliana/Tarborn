@@ -40,12 +40,20 @@
         // A low tunnel enemies hold: fight through fast, or crawl the
         // ceiling over them slowly.
         (pick: Tunnel, weight: 2.0),
+        // Inclined and curved floors: a hill to roll over, a bowl to roll
+        // through. Their angles and depths come from the band.
+        (pick: Hill, weight: 2.0),
+        (pick: Bowl, weight: 1.5),
     ],
+    // Chance a cell's floor meets its closed walls in arcs.
+    round_chance: 0.35,
     // How a raised opening is reached. Wall is the sticky route.
     access: [
         (pick: Steps, weight: 2.0),
         (pick: Wall, weight: 2.5),
         (pick: Burst, weight: 1.0),
+        // An inclined ramp up to the ledge, steeper the harder the band.
+        (pick: Ramp, weight: 1.5),
     ],
     // Difficulty bands, by the bots' measured route difficulty (0 to 1).
     // Set from the tertiles in assets/pcg/library_report.md, so each band

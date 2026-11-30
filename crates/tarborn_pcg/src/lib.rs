@@ -9,6 +9,7 @@
 pub mod archive;
 pub mod assemble;
 pub mod beats;
+pub mod check;
 pub mod chunk;
 pub mod generate;
 pub mod grammar;
@@ -22,7 +23,7 @@ pub mod verify;
 
 pub use chunk::{
     Chunk, ChunkError, ChunkParams, EnemySlot, Meta, Pacifist, RewardSlot, Route, Scores, Shape,
-    Side, Socket, SocketKind, solid_bounds,
+    Side, Socket, SocketKind, Via, solid_bounds,
 };
 
 pub use assemble::{

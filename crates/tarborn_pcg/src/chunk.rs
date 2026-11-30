@@ -264,6 +264,18 @@ impl Route {
     }
 }
 
+/// A checkpoint the bots pass on the way along one route, placed by whoever
+/// made the chunk. Generated chunks know their own way (the derivation names
+/// every opening); a hand-made one can say where a long route should go so
+/// the bots search it leg by leg instead of all at once.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Via {
+    /// The route it belongs to, as socket indices.
+    pub from: usize,
+    pub to: usize,
+    pub at: Vec2,
+}
+
 /// Where a chunk came from.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Meta {
@@ -311,6 +323,9 @@ pub struct Chunk {
     pub reward_slots: Vec<RewardSlot>,
     #[serde(default)]
     pub routes: Vec<Route>,
+    /// Checkpoints for the bots, in the order a route passes them.
+    #[serde(default)]
+    pub via: Vec<Via>,
     /// Where the blob starts, for a room played on its own.
     #[serde(default)]
     pub spawn: Option<Vec2>,
@@ -466,6 +481,13 @@ impl Chunk {
                 problems.push(format!("socket {i} is blocked by a solid"));
             }
         }
+        for (i, via) in self.via.iter().enumerate() {
+            if via.from >= self.sockets.len() || via.to >= self.sockets.len() {
+                problems.push(format!("checkpoint {i} names a socket that doesn't exist"));
+            } else if !in_bounds(via.at) || inside_solid(via.at) {
+                problems.push(format!("checkpoint {i} at {} isn't in open space", via.at));
+            }
+        }
         for (i, route) in self.routes.iter().enumerate() {
             let n = self.sockets.len();
             if route.from >= n || route.to >= n {
@@ -586,6 +608,7 @@ impl Chunk {
             sockets: Vec::new(),
             reward_slots: Vec::new(),
             routes: Vec::new(),
+            via: Vec::new(),
             spawn: Some(spawn),
             view: (sim.view != sim.world.default_view).then_some(sim.view),
             waves,

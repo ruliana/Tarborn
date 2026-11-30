@@ -1,0 +1,17 @@
+// How the chunk editor checks a hand-made chunk. The bots, metrics and
+// parameters are the generator's own (verify.ron, planner.ron, metrics.ron);
+// this file only says how to cope with chunks nobody generated.
+(
+    // A hand-made route can be any length, so each leg of the bots' search
+    // grows with the distance to its goal: extra iterations and ticks per
+    // metre, added to verify.ron's leg_iterations and leg_budget.
+    leg_iterations_per_metre: 12.0,
+    leg_ticks_per_metre: 90.0,
+    // The pacifist (no-combat) check: a route "needs combat" when the
+    // pacifist bot can't get through, and "combat wins" when it is at
+    // least this many ticks slower (120 = 1 s). As in generate.ron.
+    combat_min_saves: 120.0,
+    // Difficulty bands: a route's band is the first whose limit its
+    // difficulty doesn't exceed (the grammar's own limits, grammar/industrial.ron).
+    band_limits: [0.6, 0.78, 1.0],
+)

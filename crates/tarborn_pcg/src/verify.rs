@@ -43,6 +43,14 @@ pub struct VerifyParams {
     pub waypoint_half: Vec2,
     pub all_pairs: bool,
     pub pass_target: f32,
+    /// Extra search per metre between where a leg starts and its goal, on
+    /// top of `leg_iterations` and `leg_budget`. Zero for generated chunks,
+    /// whose legs are about a screen long; hand-made chunks may have legs
+    /// of any length.
+    #[serde(default)]
+    pub leg_iterations_per_metre: f32,
+    #[serde(default)]
+    pub leg_ticks_per_metre: f32,
 }
 
 impl Default for VerifyParams {
@@ -102,10 +110,10 @@ pub struct Verifier {
 }
 
 /// Where a stub starts the blob, and the goal for leaving through it.
-struct Stub {
-    solids: Vec<Shape>,
-    spawn: Vec2,
-    exit: Goal,
+pub struct Stub {
+    pub solids: Vec<Shape>,
+    pub spawn: Vec2,
+    pub exit: Goal,
 }
 
 impl Verifier {
@@ -214,7 +222,7 @@ impl Verifier {
     }
 
     /// The chunk with every stub added, and each stub's spawn and exit goal.
-    fn with_stubs(&self, chunk: &Chunk) -> (Chunk, Vec<Stub>) {
+    pub fn with_stubs(&self, chunk: &Chunk) -> (Chunk, Vec<Stub>) {
         let stubs: Vec<Stub> = chunk
             .sockets
             .iter()
@@ -420,15 +428,11 @@ impl Verifier {
         time: bool,
         pacifist: bool,
     ) -> Result<(Tape, u64, Vec<f32>), (usize, f32)> {
-        let mut legs = self.planner.params.clone();
-        legs.iterations = self.params.leg_iterations;
-        legs.tick_budget = self.params.leg_budget;
-        legs.solutions = if time {
+        let solutions = if time {
             self.params.leg_solutions.max(1)
         } else {
             1
         };
-        let leg_planner = Planner::new(legs, self.planner.beats.clone()).with_pacifist(pacifist);
         let mut sim = start.clone();
         let mut tape = Tape::new();
         let mut windows = Vec::new();
@@ -438,6 +442,15 @@ impl Verifier {
             if goal.reached(&sim) {
                 continue;
             }
+            let mut legs = self.planner.params.clone();
+            let metres = (goal.at - sim.blob.center()).length();
+            legs.iterations = self.params.leg_iterations
+                + (metres * self.params.leg_iterations_per_metre) as usize;
+            legs.tick_budget =
+                self.params.leg_budget + (metres * self.params.leg_ticks_per_metre) as u64;
+            legs.solutions = solutions;
+            let leg_planner =
+                Planner::new(legs, self.planner.beats.clone()).with_pacifist(pacifist);
             let plan = leg_planner.search(&sim, *goal, last);
             if plan.solutions.is_empty() {
                 return Err((i, plan.closest));

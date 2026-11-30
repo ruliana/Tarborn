@@ -26,6 +26,7 @@ fn gap(landing: f32) -> (Chunk, Goal) {
         sockets: vec![],
         reward_slots: vec![],
         routes: vec![],
+        via: vec![],
         spawn: Some(v(2.0, 1.6)),
         view: None,
         waves: vec![],

@@ -30,8 +30,10 @@ fn main() {
     };
     let library = assets.join("chunks/library");
     let stages = assets.join("stages");
+    let tutorial = assets.join("tutorial");
     println!("cargo:rerun-if-changed={}", library.display());
     println!("cargo:rerun-if-changed={}", stages.display());
+    println!("cargo:rerun-if-changed={}", tutorial.display());
     let index = assets.join("pcg/library.ron");
     println!("cargo:rerun-if-changed={}", index.display());
     let _ = writeln!(out, "/// The library index, if one has been generated.");
@@ -44,7 +46,11 @@ fn main() {
     } else {
         let _ = writeln!(out, "pub const LIBRARY_INDEX: Option<&str> = None;");
     }
-    for (name, dir) in [("LIBRARY", &library), ("STAGES", &stages)] {
+    for (name, dir) in [
+        ("LIBRARY", &library),
+        ("STAGES", &stages),
+        ("TUTORIAL", &tutorial),
+    ] {
         let _ = writeln!(out, "pub const {name}: &[(&str, &str)] = &[");
         for (id, path) in list(dir) {
             println!("cargo:rerun-if-changed={path}");

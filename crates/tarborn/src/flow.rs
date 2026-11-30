@@ -47,6 +47,8 @@ pub struct RunParams {
     pub text_size: f32,
     /// The exit marker drawn in each stage's exit opening.
     pub exit_marker: ExitMarker,
+    /// The words of a tutorial sign, shown while the player is near it.
+    pub caption: Caption,
     pub texts: Texts,
 }
 
@@ -75,6 +77,25 @@ pub struct ExitMarker {
     pub strokes: u32,
 }
 
+/// How a tutorial sign's words are shown: a panel at the top of the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Caption {
+    /// Text sizes in logical pixels.
+    pub title_size: f32,
+    pub text_size: f32,
+    /// The panel's distance from the top of the screen, its widest, and the
+    /// space inside its edge, in logical pixels.
+    pub top: f32,
+    pub max_width: f32,
+    pub padding: f32,
+    /// Seconds the panel takes to fade in or out.
+    pub fade: f32,
+    /// sRGB colors: the panel (with alpha), the title, the words.
+    pub background: (f32, f32, f32, f32),
+    pub title: (f32, f32, f32),
+    pub words: (f32, f32, f32),
+}
+
 /// Every word the run screens show.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Texts {
@@ -88,6 +109,10 @@ pub struct Texts {
     pub restart_run: String,
     pub restart_room: String,
     pub restart_chunk: String,
+    pub tutorial: String,
+    pub restart_tutorial: String,
+    /// Shown on the loading screen.
+    pub loading_tutorial: String,
     pub chunks: String,
     pub chunk_list: String,
     pub editor: String,
@@ -133,6 +158,8 @@ pub enum Mode {
     /// One chunk file played on its own, to playtest it: entry `i` of
     /// [`Flow::chunks`].
     Chunk(usize),
+    /// The hand-made tutorial stage, outside any run.
+    Tutorial,
 }
 
 /// One line of a menu.
@@ -144,6 +171,8 @@ pub enum Item {
     Chunks,
     /// Open the chunk editor.
     Editor,
+    /// Play the tutorial stage.
+    Tutorial,
     /// Play entry `i` of [`Flow::chunks`].
     Chunk(usize),
     /// The seed: Left and Right step it, Confirm rolls a random one.
@@ -213,6 +242,8 @@ pub enum Order {
     /// Build the chunk file at this path (relative to `assets/chunks/`, no
     /// extension) to be played on its own.
     LoadChunk(String),
+    /// Build the tutorial stage to be played on its own.
+    LoadTutorial,
     /// Read the list of chunk files again into [`Flow::chunks`].
     ScanChunks,
     /// Open the chunk editor on a fresh or the last chunk.
@@ -315,6 +346,7 @@ impl Flow {
             Screen::Start => [Item::Start, Item::Seed, Item::Chunks, Item::Editor]
                 .into_iter()
                 .chain((0..self.params.rooms.len()).map(Item::Room))
+                .chain([Item::Tutorial])
                 .collect(),
             Screen::Chunks => (0..self.chunks.len())
                 .map(Item::Chunk)
@@ -365,12 +397,14 @@ impl Flow {
             Item::Resume => t.resume.clone(),
             Item::Chunks => t.chunks.clone(),
             Item::Editor => t.editor.clone(),
+            Item::Tutorial => t.tutorial.clone(),
             Item::Chunk(i) => self.chunks.get(i).cloned().unwrap_or_default(),
             Item::ChunkList => t.chunk_list.clone(),
             Item::Restart => match self.mode {
                 Mode::Run => t.restart_run.clone(),
                 Mode::Room(_) => t.restart_room.clone(),
                 Mode::Chunk(_) => t.restart_chunk.clone(),
+                Mode::Tutorial => t.restart_tutorial.clone(),
             },
             Item::Again => t.again.clone(),
             Item::Quit => t.quit.clone(),
@@ -434,6 +468,14 @@ impl Flow {
         orders.push(Order::LoadChunk(path));
     }
 
+    fn load_tutorial(&mut self, orders: &mut Vec<Order>) {
+        self.mode = Mode::Tutorial;
+        self.loaded = false;
+        self.dead = false;
+        self.enter(Screen::Loading, orders);
+        orders.push(Order::LoadTutorial);
+    }
+
     fn chunk_list(&mut self, orders: &mut Vec<Order>) {
         let at = match self.mode {
             Mode::Chunk(i) => i,
@@ -474,10 +516,15 @@ impl Flow {
             Screen::Playing if self.dead && self.timer >= p.death_delay => {
                 if let Mode::Chunk(i) = self.mode {
                     self.load_chunk(i, &mut orders);
+                } else if self.mode == Mode::Tutorial {
+                    self.load_tutorial(&mut orders);
                 } else {
                     self.stats.won = false;
                     self.enter(Screen::RunOver, &mut orders);
                 }
+            }
+            Screen::Transition if self.timer >= p.fade_out && self.mode == Mode::Tutorial => {
+                self.quit(&mut orders);
             }
             Screen::Transition if self.timer >= p.fade_out && self.mode != Mode::Run => {
                 self.chunk_list(&mut orders);
@@ -537,7 +584,7 @@ impl Flow {
                 self.stats.best_combo = self.stats.best_combo.max(*c);
             }
             (Screen::Playing, Signal::Exit { .. })
-                if matches!(self.mode, Mode::Chunk(_)) && !self.dead =>
+                if matches!(self.mode, Mode::Chunk(_) | Mode::Tutorial) && !self.dead =>
             {
                 self.enter(Screen::Transition, orders);
             }
@@ -580,6 +627,7 @@ impl Flow {
                 self.enter(Screen::Editor, orders);
                 orders.push(Order::OpenEditor);
             }
+            Item::Tutorial => self.load_tutorial(orders),
             Item::Chunk(i) => self.load_chunk(i, orders),
             Item::ChunkList => self.chunk_list(orders),
             Item::Room(i) => {
@@ -591,6 +639,7 @@ impl Flow {
                 Mode::Run => self.start_run(orders),
                 Mode::Room(id) => self.open_room(id, orders),
                 Mode::Chunk(i) => self.load_chunk(i, orders),
+                Mode::Tutorial => self.load_tutorial(orders),
             },
             Item::Quit => self.quit(orders),
             Item::RateMusic(rating) => {
@@ -885,10 +934,31 @@ mod tests {
     }
 
     #[test]
+    fn the_tutorial_opens_from_the_start_menu_and_ends_back_there() {
+        let mut f = flow();
+        let at = f.menu().iter().position(|i| *i == Item::Tutorial).unwrap();
+        let orders = f.update(TICK, &[Signal::Pick(at)]);
+        assert_eq!(f.mode, Mode::Tutorial);
+        assert!(orders.contains(&Order::LoadTutorial));
+        f.update(TICK, &[Signal::Loaded]);
+        f.update(1.0, &[]);
+        assert_eq!(f.screen, Screen::Playing);
+        // Dying reloads it; reaching the exit goes back to the title.
+        f.update(TICK, &[Signal::Died]);
+        let orders = f.update(f.params.death_delay + 0.1, &[]);
+        assert!(orders.contains(&Order::LoadTutorial));
+        f.update(TICK, &[Signal::Loaded]);
+        f.update(1.0, &[]);
+        f.update(TICK, &[Signal::Exit { health: 3 }]);
+        f.update(f.params.fade_out + 0.1, &[]);
+        assert_eq!(f.screen, Screen::Start);
+    }
+
+    #[test]
     fn menus_wrap_and_answer_the_pointer() {
         let mut f = flow();
         let n = f.menu().len();
-        assert_eq!(n, 4 + f.params.rooms.len());
+        assert_eq!(n, 5 + f.params.rooms.len());
         f.update(TICK, &[Signal::Up]);
         assert_eq!(f.cursor, n - 1);
         f.update(TICK, &[Signal::Down]);

@@ -7,7 +7,9 @@ use std::path::PathBuf;
 use bevy::log::{info, warn};
 use bevy::math::Vec2;
 use tarborn_pcg::library::Library;
-use tarborn_pcg::{Assembler, Chunk, ChunkParams, Goal, RealiseParams, Sign, StageParams};
+use tarborn_pcg::{
+    Assembler, Chunk, ChunkParams, Goal, Notice, RealiseParams, Sign, StageParams, Tutorial,
+};
 use tarborn_sim::Sim;
 
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets");
@@ -72,6 +74,8 @@ pub struct Exit {
     pub doors: Vec<ExitDoor>,
     /// Signs where fighting through is the quick way (assembled stages).
     pub signs: Vec<Sign>,
+    /// The tutorial's signs, numbered in order along the stage.
+    pub notices: Vec<(usize, Notice)>,
 }
 
 /// One way out of a stage.
@@ -198,8 +202,54 @@ fn assemble(stage: &StageParams, seed: u64) -> Result<(Sim, Exit), String> {
             })
             .collect(),
         signs: built.signs.clone(),
+        notices: Vec::new(),
     };
     Ok((built.chunk.sim(), exit))
+}
+
+/// The hand-made tutorial stage, joined from the pieces in `assets/tutorial/`
+/// (on disk when they're there, else baked into the game): its simulation
+/// with the way in walled off, and its exit and signs.
+pub fn load_tutorial(exit_depth: f32, seal: f32) -> Result<(Sim, Exit), String> {
+    let params = params();
+    let dir = PathBuf::from(DIR).join("tutorial");
+    let tutorial = Tutorial::load(&dir, &params).or_else(|e| {
+        warn!("{e}; using the tutorial built into the game");
+        let list = baked::TUTORIAL
+            .iter()
+            .find(|(name, _)| *name == "tutorial")
+            .map(|(_, text)| *text)
+            .ok_or_else(|| e.to_string())?;
+        Tutorial::from_texts(
+            list,
+            |name| {
+                baked::TUTORIAL
+                    .iter()
+                    .find(|(piece, _)| *piece == name)
+                    .map(|(_, text)| (*text).to_string())
+            },
+            &params,
+        )
+        .map_err(|e| e.to_string())
+    })?;
+    let chunk = &tutorial.chunk;
+    // Its last socket is the way out; the first, the way in, is sealed.
+    let socket = chunk.sockets.last().ok_or("the tutorial has no way out")?;
+    let (at, half) = socket.region(chunk.bounds, exit_depth);
+    let exit = Exit {
+        doors: vec![ExitDoor {
+            goal: Goal {
+                at,
+                half,
+                contact: false,
+                max_speed: f32::INFINITY,
+            },
+            outward: -socket.inward(),
+        }],
+        signs: Vec::new(),
+        notices: tutorial.notices.clone(),
+    };
+    Ok((chunk.sealed(seal).sim(), exit))
 }
 
 /// Any chunk file, `assets/chunks/<path>.ron`, played on its own: its
@@ -233,6 +283,7 @@ pub fn load_chunk(path: &str, exit_depth: f32, seal: f32) -> Result<(Sim, Option
                 outward: -socket.inward(),
             }],
             signs: Vec::new(),
+            notices: Vec::new(),
         }
     });
     // A chunk on its own joins onto nothing, so its entrance is sealed. The

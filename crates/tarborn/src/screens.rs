@@ -60,10 +60,16 @@ impl Plugin for ScreensPlugin {
         app.insert_resource(RunFlow(Flow::new(load_params(), random_seed())))
             .init_resource::<Signals>()
             .init_resource::<Loading>()
-            .add_systems(Startup, spawn_ui)
+            .add_systems(Startup, (spawn_ui, spawn_caption))
             .add_systems(
                 Update,
-                (screen_input, run_flow, poll_loading, update_ui)
+                (
+                    screen_input,
+                    run_flow,
+                    poll_loading,
+                    update_ui,
+                    update_caption,
+                )
                     .chain()
                     .before(crate::follow_camera),
             );
@@ -236,6 +242,16 @@ fn run_flow(
                 });
                 loading.0 = Some(task);
             }
+            Order::LoadTutorial => {
+                info!("loading the tutorial");
+                let params = flow.0.params.clone();
+                let task = AsyncComputeTaskPool::get().spawn(async move {
+                    let (sim, exit) =
+                        rooms::load_tutorial(params.exit_depth, params.seal_thickness)?;
+                    Ok((sim, Some(exit)))
+                });
+                loading.0 = Some(task);
+            }
             Order::ScanChunks => flow.0.chunks = rooms::chunk_files(),
             Order::OpenEditor => crate::editor::open(&mut editing),
             Order::OpenRoom(id) => *game = Game::new(Room::from_id(&id)),
@@ -398,6 +414,7 @@ fn update_ui(
                     t.loading,
                     flow.chunks.get(i).map_or("", String::as_str)
                 ),
+                Mode::Tutorial => t.loading_tutorial.clone(),
                 _ => format!(
                     "{} {} / {}",
                     t.loading,
@@ -477,4 +494,123 @@ fn set(text: &mut Mut<Text>, new: String) {
 /// True when the game is in a debug room rather than a run.
 pub fn in_room(flow: &Flow) -> bool {
     matches!(flow.mode, Mode::Room(_))
+}
+
+/// The panel that shows a tutorial sign's words.
+#[derive(Component)]
+struct CaptionPanel;
+
+/// The panel's title and words.
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+enum CaptionText {
+    Title,
+    Words,
+}
+
+fn spawn_caption(mut commands: Commands, flow: Res<RunFlow>) {
+    let c = flow.0.params.caption;
+    let (r, g, b) = c.title;
+    let (wr, wg, wb) = c.words;
+    let (br, bg, bb, ba) = c.background;
+    let font = |size: f32| TextFont {
+        font_size: bevy::text::FontSize::Px(size),
+        ..default()
+    };
+    commands
+        .spawn((
+            CaptionPanel,
+            Node {
+                position_type: PositionType::Absolute,
+                top: Val::Px(c.top),
+                left: Val::Percent(50.0),
+                max_width: Val::Px(c.max_width),
+                // Centered on the middle of the screen.
+                margin: UiRect::left(Val::Px(-c.max_width * 0.5)),
+                width: Val::Px(c.max_width),
+                padding: UiRect::all(Val::Px(c.padding)),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: Val::Px(c.padding * 0.5),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(br, bg, bb, 0.0)),
+            Visibility::Hidden,
+            GlobalZIndex(5),
+        ))
+        .with_children(|p| {
+            p.spawn((
+                CaptionText::Title,
+                Text::new(""),
+                font(c.title_size),
+                TextColor(Color::srgb(r, g, b)),
+            ));
+            p.spawn((
+                CaptionText::Words,
+                Text::new(""),
+                font(c.text_size),
+                TextColor(Color::srgb(wr, wg, wb)),
+                TextLayout::justify(Justify::Center),
+            ));
+        });
+    let _ = ba;
+}
+
+/// Shows the words of the tutorial sign the blob is nearest to, while it is
+/// within the sign's reach, and fades the panel out otherwise.
+fn update_caption(
+    time: Res<Time>,
+    flow: Res<RunFlow>,
+    game: Res<Game>,
+    mut shown: Local<f32>,
+    mut last: Local<usize>,
+    mut panel: Query<(&mut BackgroundColor, &mut Visibility), With<CaptionPanel>>,
+    mut texts: Query<(&CaptionText, &mut Text, &mut TextColor)>,
+) {
+    let c = flow.0.params.caption;
+    let near = (flow.0.screen == Screen::Playing)
+        .then(|| {
+            let at = game.sim.blob.center();
+            game.exit.as_ref().and_then(|exit| {
+                exit.notices
+                    .iter()
+                    .map(|(n, notice)| (*n, notice, notice.at.distance(at)))
+                    .filter(|(_, notice, d)| *d <= notice.reach)
+                    .min_by(|a, b| a.2.total_cmp(&b.2))
+            })
+        })
+        .flatten();
+    if let (Some((number, notice, _)), Some(exit)) = (near, game.exit.as_ref()) {
+        *last = number;
+        for (kind, mut text, _) in &mut texts {
+            let new = match kind {
+                CaptionText::Title => format!("{number}. {}", notice.title),
+                CaptionText::Words => notice.text.clone(),
+            };
+            set(&mut text, new);
+        }
+        let _ = exit;
+    }
+    let target = if near.is_some() { 1.0 } else { 0.0 };
+    let step = time.delta_secs() / c.fade.max(1e-3);
+    *shown = if *shown < target {
+        (*shown + step).min(target)
+    } else {
+        (*shown - step).max(target)
+    };
+    let (br, bg, bb, ba) = c.background;
+    for (mut background, mut visibility) in &mut panel {
+        background.0 = Color::srgba(br, bg, bb, ba * *shown);
+        visibility.set_if_neq(if *shown > 0.0 {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+    }
+    for (kind, _, mut color) in &mut texts {
+        let (r, g, b) = match kind {
+            CaptionText::Title => c.title,
+            CaptionText::Words => c.words,
+        };
+        color.0 = Color::srgba(r, g, b, *shown);
+    }
 }

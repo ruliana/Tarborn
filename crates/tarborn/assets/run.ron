@@ -49,6 +49,19 @@
         stroke: 0.15,
         strokes: 6,
     ),
+    // A tutorial sign's words, on a panel at the top of the screen while the
+    // player is near the sign. Sizes and distances in logical pixels.
+    caption: (
+        title_size: 30.0,
+        text_size: 21.0,
+        top: 36.0,
+        max_width: 780.0,
+        padding: 16.0,
+        fade: 0.25,
+        background: (0.05, 0.05, 0.07, 0.82),
+        title: (1.0, 0.82, 0.4),
+        words: (0.93, 0.91, 0.87),
+    ),
     texts: (
         title: "TARBORN",
         start: "Start run",
@@ -60,6 +73,9 @@
         restart_run: "Restart run",
         restart_room: "Restart room",
         restart_chunk: "Restart chunk",
+        tutorial: "Tutorial",
+        restart_tutorial: "Restart tutorial",
+        loading_tutorial: "Loading the tutorial",
         chunks: "Play a chunk",
         chunk_list: "Back to chunks",
         editor: "Chunk editor",

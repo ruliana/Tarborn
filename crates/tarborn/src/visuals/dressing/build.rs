@@ -1207,12 +1207,24 @@ pub fn skyline(shape: &Shape, layer: &SkyLayer, rng: &mut Rng) -> Fill {
 
 // ------------------------------------------------------------------ signs
 
-/// A sign standing with its foot at `foot` (px), marking a way where
-/// fighting through is quicker: a board on a post with a knocked-out enemy
-/// in a burst, and an arrow toward `points` (snapped to eight directions).
-pub fn sign(fill: &mut Fill, lines: &Lines, foot: Vec2, points: Vec2, s: &Sign) {
+/// Where a sign's board is: its middle, the sign's up and right, half its
+/// size, and which side the arrow goes on.
+struct Board {
+    middle: Vec2,
+    up: Vec2,
+    side: Vec2,
+    w: f32,
+    h: f32,
+    dir: Vec2,
+    toward: f32,
+}
+
+/// Draws a sign's post and empty board, standing with its foot at `foot`
+/// (px) and an arrow toward `points` (snapped to eight directions) still to
+/// come.
+fn board(fill: &mut Fill, lines: &Lines, foot: Vec2, points: Vec2, s: &Sign) -> Board {
     use crate::visuals::ink;
-    use std::f32::consts::{FRAC_PI_4, TAU};
+    use std::f32::consts::FRAC_PI_4;
     // The way, snapped to eight directions; the arrow goes on that side of
     // the board and the picture on the other.
     let angle = (points.to_angle() / FRAC_PI_4).round() * FRAC_PI_4;
@@ -1263,6 +1275,31 @@ pub fn sign(fill: &mut Fill, lines: &Lines, foot: Vec2, points: Vec2, s: &Sign) 
         let at = middle + side * x * (w - s.fixing_inset) + up * y * (h - s.fixing_inset);
         dot(fill, at, s.fixings.radius.0, 0.0, &s.fixings);
     }
+    Board {
+        middle,
+        up,
+        side,
+        w,
+        h,
+        dir,
+        toward,
+    }
+}
+
+/// A sign standing with its foot at `foot` (px), marking a way where
+/// fighting through is quicker: a board on a post with a knocked-out enemy
+/// in a burst, and an arrow toward `points` (snapped to eight directions).
+pub fn sign(fill: &mut Fill, lines: &Lines, foot: Vec2, points: Vec2, s: &Sign) {
+    use crate::visuals::ink;
+    use std::f32::consts::TAU;
+    let Board {
+        middle,
+        side,
+        w,
+        dir,
+        toward,
+        ..
+    } = board(fill, lines, foot, points, s);
     // The picture: a burst, and a head with crossed eyes.
     let size = s.board.1 * s.picture * 0.5;
     let pic = middle - side * (w * 0.38 * toward);
@@ -1297,7 +1334,11 @@ pub fn sign(fill: &mut Fill, lines: &Lines, foot: Vec2, points: Vec2, s: &Sign) 
             lines.color(),
         );
     }
-    // The arrow, pointing down the way.
+    arrow(fill, middle, side, w, dir, toward, s);
+}
+
+/// The arrow on a board, pointing down the way.
+fn arrow(fill: &mut Fill, middle: Vec2, side: Vec2, w: f32, dir: Vec2, toward: f32, s: &Sign) {
     let across = dir.perp();
     let len = s.board.1 * s.arrow_size;
     let at = middle + side * (w * 0.42 * toward);
@@ -1324,3 +1365,59 @@ pub fn sign(fill: &mut Fill, lines: &Lines, foot: Vec2, points: Vec2, s: &Sign) 
         srgb(s.arrow),
     );
 }
+
+/// A tutorial sign standing with its foot at `foot` (px): a board on a post
+/// with the lesson's `number` in big seven-segment digits and an arrow
+/// toward `points`. The words show on screen when the player is near.
+pub fn notice(fill: &mut Fill, lines: &Lines, foot: Vec2, points: Vec2, number: usize, s: &Sign) {
+    let Board {
+        middle,
+        side,
+        up,
+        w,
+        h,
+        dir,
+        toward,
+    } = board(fill, lines, foot, points, s);
+    // The number on the side away from the arrow.
+    let digits: Vec<usize> = number
+        .to_string()
+        .chars()
+        .filter_map(|c| c.to_digit(10).map(|d| d as usize))
+        .collect();
+    let height = h * 2.0 * s.picture;
+    let digit_w = height * 0.5;
+    let gap = digit_w * 0.4;
+    let total = digits.len() as f32 * (digit_w + gap) - gap;
+    let centre = middle - side * (w * 0.38 * toward);
+    let stroke = (height * 0.14).max(1.5);
+    for (i, digit) in digits.iter().enumerate() {
+        let left = -total * 0.5 + i as f32 * (digit_w + gap);
+        let at = |x: f32, y: f32| centre + side * (left + x * digit_w) + up * (y * height * 0.5);
+        for (k, (a, b)) in DIGIT_LINES.iter().enumerate() {
+            if SEGMENTS[*digit] & (1 << k) != 0 {
+                fill.segment(at(a.0, a.1), at(b.0, b.1), stroke, srgb(s.burst));
+            }
+        }
+    }
+    arrow(fill, middle, side, w, dir, toward, s);
+}
+
+/// Seven-segment digits: which of [`DIGIT_LINES`] each digit lights.
+const SEGMENTS: [u8; 10] = [
+    0b0111111, 0b0000110, 0b1011011, 0b1001111, 0b1100110, 0b1101101, 0b1111101, 0b0000111,
+    0b1111111, 0b1101111,
+];
+
+/// The seven segments as (x, y) pairs, x from 0 to 1 across a digit and y
+/// from -1 to 1 up it: top, top right, bottom right, bottom, bottom left,
+/// top left, middle.
+const DIGIT_LINES: [((f32, f32), (f32, f32)); 7] = [
+    ((0.0, 1.0), (1.0, 1.0)),
+    ((1.0, 1.0), (1.0, 0.0)),
+    ((1.0, 0.0), (1.0, -1.0)),
+    ((0.0, -1.0), (1.0, -1.0)),
+    ((0.0, 0.0), (0.0, -1.0)),
+    ((0.0, 1.0), (0.0, 0.0)),
+    ((0.0, 0.0), (1.0, 0.0)),
+];

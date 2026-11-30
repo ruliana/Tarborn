@@ -24,6 +24,7 @@
 use glam::Vec2;
 
 use crate::blob::{Blob, TarModes};
+use crate::hitbox::Attacker;
 use crate::level::Level;
 
 /// What the player wants this tick, already sampled from the input devices.
@@ -223,9 +224,11 @@ pub enum Event {
     Bounced {
         normal: Vec2,
     },
-    /// The player hit enemy number `enemy`.
+    /// Enemy number `enemy` took damage from `by`: the player, another
+    /// enemy (its attack, spit, or its body thrown), or a wall.
     Hit {
         enemy: usize,
+        by: Attacker,
         kind: HitKind,
         damage: f32,
         at: Vec2,
@@ -245,13 +248,6 @@ pub enum Event {
     },
     Dropped {
         enemy: usize,
-    },
-    /// Something other than the player hurt enemy number `enemy`: a thrown
-    /// body, spit, or another enemy's swing.
-    Struck {
-        enemy: usize,
-        damage: f32,
-        at: Vec2,
     },
     /// An enemy attack passed through the blob while it was shrinking.
     Dodged {

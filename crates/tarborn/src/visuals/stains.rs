@@ -4,7 +4,7 @@
 
 use bevy::prelude::*;
 use serde::Deserialize;
-use tarborn_sim::{Event, Sim};
+use tarborn_sim::{Attacker, Event, Sim};
 
 use super::face::{Pose, hash};
 use super::fill::Fill;
@@ -95,16 +95,16 @@ impl Stains {
                 // The blob's own hits, and hits by a body it threw (coated in
                 // tar). Other enemies' swings leave nothing.
                 Event::Hit {
-                    enemy, damage, at, ..
-                }
-                | Event::Struck { enemy, damage, at }
-                    if matches!(event, Event::Hit { .. })
-                        || thrown_body_near(sim, at).is_some() =>
-                {
+                    enemy,
+                    by,
+                    damage,
+                    at,
+                    ..
+                } if by == Attacker::Player || thrown_body_near(sim, at).is_some() => {
                     tarred.push(enemy);
                     // The splat lands on the side the tar came from.
-                    let from = match event {
-                        Event::Hit { .. } => sim.blob.center(),
+                    let from = match by {
+                        Attacker::Player => sim.blob.center(),
                         _ => thrown_body_near(sim, at).unwrap_or(at),
                     };
                     self.splat_enemy(sim, enemy, from, damage, look);
@@ -300,6 +300,7 @@ mod tests {
         let mut stains = Stains::default();
         let hit = Event::Hit {
             enemy: 0,
+            by: Attacker::Player,
             kind: HitKind::Lunge,
             damage: 25.0,
             at: enemy.position,
@@ -317,8 +318,10 @@ mod tests {
     fn other_enemies_swings_leave_no_tar() {
         let sim = Sim::training_room(Vec2::new(0.0, 2.0));
         let mut stains = Stains::default();
-        let struck = Event::Struck {
+        let struck = Event::Hit {
             enemy: 0,
+            by: Attacker::Enemy(1),
+            kind: HitKind::Impact,
             damage: 25.0,
             at: sim.enemies[0].position,
         };

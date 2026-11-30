@@ -7,7 +7,7 @@ use std::path::Path;
 
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
-use tarborn_sim::{EnemyKind, Event, HitKind, Intent, Sim};
+use tarborn_sim::{Attacker, EnemyKind, Event, HitKind, Intent, Sim};
 
 use crate::ChunkError;
 
@@ -227,7 +227,12 @@ impl BeatDetector {
                     self.last_bounce = Some(tick);
                     self.last_launch = Some(tick);
                 }
-                Event::Hit { enemy, kind, .. } => {
+                Event::Hit {
+                    enemy,
+                    by: Attacker::Player,
+                    kind,
+                    ..
+                } => {
                     if kind == HitKind::Pogo {
                         self.push(
                             tick,
@@ -240,7 +245,7 @@ impl BeatDetector {
                     self.fight_hit(tick, at, kind_of(enemy), false);
                 }
                 // A body the player threw hitting another enemy is the player's hit.
-                Event::Struck { enemy, .. } if sim.enemies.iter().any(|e| e.thrown) => {
+                Event::Hit { enemy, .. } if sim.enemies.iter().any(|e| e.thrown) => {
                     self.touch(enemy, tick);
                     self.fight_hit(tick, at, kind_of(enemy), false);
                 }

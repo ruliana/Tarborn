@@ -4,7 +4,9 @@
 //! (Jump held) or a grab (Grip held).
 
 use glam::Vec2;
-use tarborn_sim::{DT, Enemy, Event, HitKind, Intent, Level, Projectile, Sim, Solid, TarModes};
+use tarborn_sim::{
+    Attacker, DT, Enemy, Event, HitKind, Intent, Level, Projectile, Sim, Solid, TarModes,
+};
 
 fn v(x: f32, y: f32) -> Vec2 {
     Vec2::new(x, y)
@@ -168,6 +170,7 @@ fn a_tapped_lunge_hits() {
         events.iter().any(|e| matches!(
             e,
             Event::Hit {
+                by: Attacker::Player,
                 kind: HitKind::Lunge,
                 ..
             }
@@ -186,6 +189,7 @@ fn a_lunge_with_jump_held_bounces_off() {
         events.iter().any(|e| matches!(
             e,
             Event::Hit {
+                by: Attacker::Player,
                 kind: HitKind::Pogo,
                 ..
             }
@@ -207,7 +211,13 @@ fn a_lunge_with_grip_held_grabs() {
             .any(|e| matches!(e, Event::Grabbed { enemy: 0 })),
         "{events:?}"
     );
-    assert!(!events.iter().any(|e| matches!(e, Event::Hit { .. })));
+    assert!(!events.iter().any(|e| matches!(
+        e,
+        Event::Hit {
+            by: Attacker::Player,
+            ..
+        }
+    )));
     assert_eq!(sim.held, Some(0));
     // The held enemy rides along with the blob.
     let gap = sim.enemies[0].position.distance(sim.blob.center());
@@ -237,6 +247,7 @@ fn a_shrunk_burst_near_an_enemy_lunges_at_it() {
     );
     let damage = events.iter().find_map(|e| match e {
         Event::Hit {
+            by: Attacker::Player,
             kind: HitKind::Lunge,
             damage,
             ..
@@ -369,9 +380,14 @@ fn a_thrown_enemy_hurts_the_enemy_it_hits() {
     });
     events.extend(run(&mut sim, Intent::default(), 0.6));
     assert!(
-        events
-            .iter()
-            .any(|e| matches!(e, Event::Struck { enemy: 1, .. } | Event::Killed { .. })),
+        events.iter().any(|e| matches!(
+            e,
+            Event::Hit {
+                enemy: 1,
+                by: Attacker::Enemy(_) | Attacker::World,
+                ..
+            } | Event::Killed { .. }
+        )),
         "{events:?}"
     );
     assert!(sim.enemies[1].health < before || !sim.enemies[1].alive());
@@ -390,9 +406,14 @@ fn spit_hits_any_enemy_in_its_way() {
     });
     let events = run(&mut sim, Intent::default(), 0.4);
     assert!(
-        events
-            .iter()
-            .any(|e| matches!(e, Event::Struck { enemy: 1, .. })),
+        events.iter().any(|e| matches!(
+            e,
+            Event::Hit {
+                enemy: 1,
+                by: Attacker::Enemy(_) | Attacker::World,
+                ..
+            }
+        )),
         "{events:?}"
     );
     assert!(sim.enemies[1].health < 1000.0);

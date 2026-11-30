@@ -24,7 +24,9 @@ use bevy::render::extract_component::ExtractComponent;
 use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
 use bevy::sprite_render::{AlphaMode2d, Material2d, Material2dPlugin};
-use tarborn_sim::{AttackPhase, Enemy, EnemyKind, Event, HitKind, Portal, PortalPhase, Sim, State};
+use tarborn_sim::{
+    AttackPhase, Attacker, Enemy, EnemyKind, Event, HitKind, Portal, PortalPhase, Sim, State,
+};
 
 use crate::toggles::{AddToggle, Toggles};
 use crate::{Game, InputLatch, PIXELS_PER_METER, Room};
@@ -452,6 +454,7 @@ fn observe_events(
         matches!(
             e,
             Event::Hit {
+                by: Attacker::Player,
                 kind: HitKind::Pogo | HitKind::Lunge,
                 ..
             } | Event::Bounced { .. }

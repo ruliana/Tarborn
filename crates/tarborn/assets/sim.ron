@@ -238,7 +238,6 @@
             reach: 2.2,
             slam_radius: 3.0,
             quake_knockback: (4.0, 7.0),
-            quake_down: 0.5,
             stop_distance: 0.3,
             eat_reach: 0.2,
             meal: 40.0,

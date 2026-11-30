@@ -3,7 +3,8 @@
 
 use glam::Vec2;
 use tarborn_sim::{
-    AttackPhase, DT, Enemy, EnemyKind, Event, HitKind, Intent, Level, Sim, Solid, State, TarModes,
+    AttackPhase, Attacker, DT, Enemy, EnemyKind, Event, HitKind, Intent, Level, Sim, Solid, State,
+    TarModes,
 };
 
 fn v(x: f32, y: f32) -> Vec2 {
@@ -76,7 +77,12 @@ fn lunge(sim: &mut Sim, hold: Intent) -> Vec<Event> {
 
 fn hit_on(events: &[Event], enemy: usize) -> Option<HitKind> {
     events.iter().find_map(|e| match e {
-        Event::Hit { enemy: i, kind, .. } if *i == enemy => Some(*kind),
+        Event::Hit {
+            by: Attacker::Player,
+            enemy: i,
+            kind,
+            ..
+        } if *i == enemy => Some(*kind),
         _ => None,
     })
 }
@@ -157,9 +163,14 @@ fn a_skitter_hunts_grubs() {
     ]);
     let events = run(&mut sim, Intent::default(), 3.0);
     assert!(
-        events
-            .iter()
-            .any(|e| matches!(e, Event::Struck { enemy: 1, .. })),
+        events.iter().any(|e| matches!(
+            e,
+            Event::Hit {
+                enemy: 1,
+                by: Attacker::Enemy(_) | Attacker::World,
+                ..
+            }
+        )),
         "{events:?}"
     );
 }
@@ -185,9 +196,14 @@ fn guards_attack_skitters_on_sight() {
     ]);
     let events = run(&mut sim, Intent::default(), 3.0);
     assert!(
-        events
-            .iter()
-            .any(|e| matches!(e, Event::Struck { enemy: 1, .. })),
+        events.iter().any(|e| matches!(
+            e,
+            Event::Hit {
+                enemy: 1,
+                by: Attacker::Enemy(_) | Attacker::World,
+                ..
+            }
+        )),
         "{events:?}"
     );
 }
@@ -243,9 +259,14 @@ fn a_brute_quake_hurts_other_enemies() {
     sim.enemies.push(Enemy::dummy(v(4.0, 0.6)));
     let events = run(&mut sim, Intent::default(), 1.5);
     assert!(
-        events
-            .iter()
-            .any(|e| matches!(e, Event::Struck { enemy: 2, .. })),
+        events.iter().any(|e| matches!(
+            e,
+            Event::Hit {
+                enemy: 2,
+                by: Attacker::Enemy(_) | Attacker::World,
+                ..
+            }
+        )),
         "{events:?}"
     );
 }

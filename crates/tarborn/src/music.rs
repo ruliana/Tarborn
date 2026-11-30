@@ -39,7 +39,7 @@ use tarborn_music::telemetry::{BarLog, HitLog, MuteLog, Rating, RunLog};
 use tarborn_music::{MusicFile, PatchBank, from_ron};
 use tarborn_sfx::soft_limit;
 use tarborn_sim::{
-    AttackPhase, BeatClock, BeatSnap, DT, Event, HitKind, Sim, State, TICKS_PER_SECOND,
+    AttackPhase, Attacker, BeatClock, BeatSnap, DT, Event, HitKind, Sim, State, TICKS_PER_SECOND,
 };
 // The wall and monotonic clocks: std's panic in the browser, these don't.
 use web_time::{Instant, SystemTime as WallClock};
@@ -160,10 +160,14 @@ pub fn move_of(event: &Event) -> Option<(&'static str, Strength)> {
         Event::Slammed { speed, .. } => ("slam", Strength::Speed(speed)),
         Event::Bounced { .. } => ("bounce", Strength::Full),
         Event::Hit {
+            by: Attacker::Player,
             kind: HitKind::Pogo,
             ..
         } => ("pogo", Strength::Full),
-        Event::Hit { .. } => ("hit", Strength::Full),
+        Event::Hit {
+            by: Attacker::Player,
+            ..
+        } => ("hit", Strength::Full),
         Event::Killed { .. } => ("kill", Strength::Full),
         Event::Grabbed { .. } => ("grab", Strength::Full),
         Event::Thrown { speed, .. } => ("throw", Strength::Speed(speed)),

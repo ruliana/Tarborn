@@ -24,7 +24,7 @@ use bevy::render::extract_component::ExtractComponent;
 use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
 use bevy::sprite_render::{AlphaMode2d, Material2d, Material2dPlugin};
-use tarborn_sim::{AttackPhase, Attacker, Enemy, Event, HitKind, Portal, PortalPhase, Sim, State};
+use tarborn_sim::{AttackPhase, Attacker, Enemy, Event, HitKind, Sim, State};
 
 use crate::toggles::{AddToggle, Toggles};
 use crate::{Game, InputLatch, PIXELS_PER_METER, Room};
@@ -552,18 +552,6 @@ fn build_actors(
     let dt = time.delta_secs();
     let player = sim.blob.center() * PIXELS_PER_METER;
 
-    // Portals sit behind everything that comes out of them.
-    for (i, portal) in sim.portals.iter().enumerate() {
-        draw_portal(
-            &mut fill,
-            portal,
-            &tuning.portal,
-            now,
-            i as f32 * 2.1,
-            &shade,
-        );
-    }
-
     for (i, enemy) in sim.enemies.iter().enumerate() {
         if !enemy.alive() {
             faces.enemies[i] = f.moods.unaware;
@@ -827,61 +815,6 @@ fn build_actors(
         if let Some(mut handle) = meshes.get_mut(layer) {
             *handle = mesh.into_mesh();
         }
-    }
-}
-
-/// A portal: particles spiralling into its mouth. Telegraphing speeds the
-/// swirl up, tightens and reddens it and opens a dark mouth; a spit bursts a
-/// ring out.
-fn draw_portal(
-    fill: &mut Fill,
-    portal: &Portal,
-    t: &tuning::PortalLook,
-    now: f32,
-    phase: f32,
-    shade: &impl Fn(Color) -> Color,
-) {
-    use std::f32::consts::TAU;
-    let k = portal.charge();
-    let lerp = |a: f32, b: f32| a + (b - a) * k;
-    let at = portal.at * PIXELS_PER_METER;
-    let outer = t.radius * lerp(1.0, t.charged_radius) * PIXELS_PER_METER;
-    let color = shade(srgb(t.color).mix(&srgb(t.charged_color), k));
-    let size = lerp(t.particle_size, t.charged_particle_size);
-    let n = t.particles.max(1);
-    // Integrating the speed would be smoother, but a telegraph is short and
-    // the jump in angle reads as the swirl "catching".
-    let swirl = now * lerp(t.swirl_hz, t.charged_swirl_hz);
-    let inflow = now * lerp(t.inflow_hz, t.charged_inflow_hz);
-    for p in 0..n {
-        let share = p as f32 / n as f32;
-        // 1 at the rim, 0 at the mouth: each particle flows inward and wraps.
-        // Particles fade in at the rim and out at the mouth.
-        let depth = 1.0 - (share * t.arms + inflow + phase).fract();
-        let radius = outer * (t.inner + (1.0 - t.inner) * depth);
-        let angle = (share + swirl) * TAU + (1.0 - depth) * t.curl + phase;
-        let fade = depth.min(1.0 - depth) / t.fade.max(f32::EPSILON);
-        fill.circle(
-            at + Vec2::from_angle(angle) * radius,
-            size * fade.min(1.0),
-            8,
-            color,
-        );
-    }
-    if k > 0.0 {
-        fill.circle(at, t.mouth * k * outer, 20, shade(srgb(t.mouth_color)));
-    }
-    if let PortalPhase::Open(since) = portal.phase
-        && since < t.burst_time
-    {
-        let b = since / t.burst_time;
-        face::ring(
-            fill,
-            at,
-            outer * (1.0 + (t.burst_radius - 1.0) * b),
-            t.burst_width * (1.0 - b),
-            shade(srgb(t.charged_color)),
-        );
     }
 }
 

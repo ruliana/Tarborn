@@ -11,7 +11,7 @@
 //!   the rest eats into the shape, so outlines don't change sizes much.
 //! - **Small things** never get a line wider than `max_share` of their
 //!   smallest radius.
-//! - Effects (portals, rings, stains) and the distance (hanging parts,
+//! - Effects (rings, stains) and the distance (hanging parts,
 //!   skyline) get no ink, so the playfield reads first.
 //!
 //! The toggle menu's "Ink lines" scales every weight at once.

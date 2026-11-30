@@ -334,7 +334,11 @@ fn spikes_hurt_once_then_grant_invulnerability() {
         .filter(|e| matches!(e, Event::PlayerHurt { .. }))
         .count();
     assert_eq!(hurts, 1);
-    assert_eq!(sim.health, sim.max_health - 1);
+    assert_eq!(
+        sim.health, sim.max_health,
+        "a hit stuns, it never costs health"
+    );
+    assert!(sim.stunned());
     assert!(sim.player_invulnerable());
 }
 
@@ -352,13 +356,34 @@ fn lunging_through_spikes_is_safe() {
 }
 
 #[test]
-fn running_out_of_health_kills_the_player() {
+fn tar_never_dies_it_is_stunned_then_protected_after_waking() {
     let mut sim = Sim::new(flat_floor(), v(0.0, 0.6));
     sim.hazards.push(Solid::rect(v(-100.0, 0.0), v(100.0, 0.3)));
-    let events = run(&mut sim, Intent::default(), 10.0);
-    assert!(events.contains(&Event::PlayerDied));
-    assert!(sim.dead);
-    assert_eq!(sim.health, 0);
+    let stun = sim.combat.stun_time;
+    let grace = sim.combat.hurt_invulnerability;
+    let mut stunned_for = 0.0;
+    let mut hurts = Vec::new();
+    for tick in 0..ticks(10.0) {
+        let events = sim.step(Intent {
+            roll: 1.0,
+            ..Default::default()
+        });
+        if sim.stunned() {
+            stunned_for += DT;
+        }
+        for e in events {
+            if matches!(e, Event::PlayerHurt { .. }) {
+                hurts.push(tick as f32 * DT);
+            }
+        }
+    }
+    assert!(!sim.dead && sim.health == sim.max_health);
+    assert!((stunned_for - hurts.len() as f32 * stun).abs() < 0.1);
+    // Never hurt again until the stun and the grace after waking have passed.
+    for pair in hurts.windows(2) {
+        assert!(pair[1] - pair[0] >= stun + grace - 0.05, "{hurts:?}");
+    }
+    assert!(hurts.len() >= 3);
 }
 
 #[test]
@@ -385,4 +410,65 @@ fn training_room_is_deterministic() {
     script(&mut b);
     assert_eq!(a.blob.positions, b.blob.positions);
     assert_eq!(a.enemies, b.enemies);
+}
+
+/// Holds a dummy, throws it with `aim`, and lets it fly to a stop.
+fn thrown_dummy(aim: Vec2, walls: bool) -> (Sim, f32) {
+    let mut level = flat_floor();
+    if walls {
+        level.solids.push(Solid::rect(v(5.0, 0.0), v(6.0, 10.0)));
+    }
+    let mut sim = Sim::new(level, v(0.0, 0.6));
+    sim.enemies.push(Enemy::dummy(v(1.5, 0.6)));
+    run(&mut sim, Intent::default(), 1.0);
+    sim.enemies[0].held = true;
+    sim.held = Some(0);
+    let start = sim.enemies[0].position.x;
+    sim.step(Intent {
+        jump_pressed: true,
+        aim,
+        modes: TarModes {
+            sticky: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    run(&mut sim, Intent::default(), 3.0);
+    let went = sim.enemies[0].position.x - start;
+    (sim, went)
+}
+
+#[test]
+fn a_throw_is_a_short_low_push() {
+    let (sim, went) = thrown_dummy(v(1.0, 5.0), false);
+    let screen = 2.0 * sim.view.x;
+    // However steeply it was aimed, it carries about half a screen.
+    assert!(went > 0.3 * screen && went < 0.7 * screen, "went {went}");
+}
+
+#[test]
+fn a_thrown_body_hitting_a_wall_is_not_hurt() {
+    let (sim, _) = thrown_dummy(v(1.0, 0.0), true);
+    let e = &sim.enemies[0];
+    assert_eq!(e.health, e.max_health, "a wall isn't a hit");
+    assert!(e.awake());
+}
+
+#[test]
+fn a_thrown_body_that_hits_another_enemy_is_hit_back() {
+    let mut sim = Sim::new(flat_floor(), v(0.0, 0.6));
+    sim.enemies.push(Enemy::dummy(v(1.5, 0.6)));
+    sim.enemies.push(Enemy::dummy(v(5.0, 0.6)));
+    run(&mut sim, Intent::default(), 1.0);
+    sim.enemies[0].held = true;
+    sim.held = Some(0);
+    sim.step(Intent {
+        jump_pressed: true,
+        aim: v(1.0, 0.0),
+        ..Default::default()
+    });
+    run(&mut sim, Intent::default(), 1.0);
+    let (a, b) = (&sim.enemies[0], &sim.enemies[1]);
+    assert!(b.health < b.max_health, "the one it hit took damage");
+    assert!(a.health < a.max_health, "and so did the thrown one");
 }

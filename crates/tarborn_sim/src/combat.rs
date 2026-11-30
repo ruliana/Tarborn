@@ -37,16 +37,24 @@ pub struct CombatParams {
     pub hitstop: f32,
     pub kill_hitstop: f32,
     pub hit_cooldown: f32,
+    /// Tar never dies: a hit stuns it for this long, controls dead.
+    pub stun_time: f32,
+    /// Invulnerable for the whole stun and this long after waking, so
+    /// enemies can't stun-lock it.
     pub hurt_invulnerability: f32,
     pub hurt_knockback: Vec2,
     pub pickup_radius: f32,
-    /// Speed of a thrown enemy, multiplied up to 2x by the shrink charge.
-    pub throw_speed: f32,
+    /// How far a throw carries on level ground, as a share of the screen's
+    /// width: a push, not a toss.
+    pub throw_range: f32,
+    /// The throw's upward share is kept within this (a low push hits
+    /// whoever stands in front), and speed is worked out as if it were at
+    /// least `throw_min_lift` up so a flat throw isn't infinitely fast.
+    pub throw_max_lift: f32,
+    pub throw_min_lift: f32,
     /// Damage a thrown body does: this plus `thrown_damage_per_speed` per m/s.
     pub thrown_damage: f32,
     pub thrown_damage_per_speed: f32,
-    /// A thrown body hitting a wall faster than this hurts itself.
-    pub splat_speed: f32,
 
     // The player's hits.
     /// A hit whose direction points down more than this lands from above
@@ -88,8 +96,6 @@ pub struct CombatParams {
     pub throw_gap: f32,
     /// Speed the blob is pushed back by a throw.
     pub throw_recoil: f32,
-    /// Upward knockback of a thrown body that splats on a wall.
-    pub splat_lift: f32,
     /// A thrown body on the ground slower than this stops being a projectile.
     pub thrown_stop_speed: f32,
     /// A thrown body's knockback on what it hits: share of its speed, and lift.
@@ -575,17 +581,13 @@ pub(crate) fn hurt_player(sim: &mut Sim, away: f32, events: &mut Vec<Event>) {
     if sim.player_invulnerable() || sim.dead {
         return;
     }
-    sim.health = sim.health.saturating_sub(1);
-    sim.hurt_left = sim.combat.hurt_invulnerability;
+    sim.stun_left = sim.combat.stun_time;
+    sim.hurt_left = sim.combat.stun_time + sim.combat.hurt_invulnerability;
     let k = sim.combat.hurt_knockback;
     sim.controller.cancel_moves(&mut sim.blob);
     sim.blob.unstick();
     sim.blob.set_velocity(Vec2::new(k.x * away, k.y));
     events.push(Event::PlayerHurt { health: sim.health });
-    if sim.health == 0 {
-        sim.dead = true;
-        events.push(Event::PlayerDied);
-    }
 }
 
 fn pickups(sim: &mut Sim, events: &mut Vec<Event>) {
@@ -743,14 +745,21 @@ pub(crate) fn throw(sim: &mut Sim, aim: Vec2, events: &mut Vec<Event>) {
         return;
     };
     let facing = sim.controller.facing();
-    let direction = aim
+    let c = &sim.combat;
+    let mut direction = aim
         .try_normalize()
         .filter(|_| aim.length() > sim.controller.params.aim_deadzone)
-        .unwrap_or(Vec2::new(facing, sim.combat.throw_default_lift).normalize());
-    let power = sim.controller.charge();
+        .unwrap_or(Vec2::new(facing, c.throw_default_lift).normalize());
+    // A low push: never steeper than `throw_max_lift`.
+    direction.y = direction.y.clamp(-c.throw_max_lift, c.throw_max_lift);
+    direction = direction.normalize_or(Vec2::X * facing);
     sim.controller.spend_charge();
-    let max = sim.controller.params.coil_max_power;
-    let speed = sim.combat.throw_speed * (1.0 + (max - 1.0) * power);
+    // The speed that carries it `throw_range` of a screen over level ground.
+    // math: the view is half the screen's size.
+    let range = c.throw_range * 2.0 * sim.view.x;
+    let angle = direction.y.abs().max(c.throw_min_lift).asin();
+    // math: range of a ballistic arc is v² sin(2θ) / g.
+    let speed = (range * sim.enemy_params.gravity.abs() / (2.0 * angle).sin()).sqrt();
     let reach = sim.blob.params.radius * sim.blob.scale;
     let c = &sim.combat;
     let enemy = &mut sim.enemies[i];
@@ -775,23 +784,6 @@ fn thrown_bodies(sim: &mut Sim, events: &mut Vec<Event>) {
         }
         let c = &sim.combat;
         let speed = body.velocity.length();
-        if body.impact > c.splat_speed {
-            let damage = body.impact * c.thrown_damage_per_speed;
-            let direction = -body.velocity.normalize_or(Vec2::Y);
-            let knockback = Vec2::Y * c.splat_lift;
-            sim.enemies[i].thrown = false;
-            receive(
-                sim,
-                i,
-                Attacker::World,
-                HitKind::Impact,
-                direction,
-                damage,
-                knockback,
-                events,
-            );
-            continue;
-        }
         if speed < c.thrown_stop_speed && body.on_ground {
             sim.enemies[i].thrown = false;
             continue;

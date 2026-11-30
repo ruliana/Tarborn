@@ -100,8 +100,6 @@
             "hurt": (sound: "hurt", intensity: (base: 1.0), heard_at: false, landing: false),
             "death": (sound: "death", intensity: (base: 1.0), heard_at: false, landing: false),
             "heal": (sound: "heal", intensity: (base: 1.0), heard_at: false, landing: false),
-            "portal_charge": (sound: "portal_charge", intensity: (base: 1.0), heard_at: true, landing: false),
-            "portal_spit": (sound: "portal_spit", intensity: (base: 1.0), heard_at: true, landing: false),
         },
     ),
 
@@ -504,29 +502,6 @@
                 (wave: Square, freq: 660, duty: 0.25, lowpass: 3500, decay: 0.05),
                 (wave: Square, freq: 990, duty: 0.25, lowpass: 3500, delay: 0.05,
                  decay: 0.08),
-            ],
-        ),
-
-        // A portal swirling up before it spits an enemy out: a rising,
-        // whirling tone as long as the default telegraph (0.9 s).
-        "portal_charge": (
-            volume: 0.45,
-            layers: [
-                (wave: Saw, freq: 70, freq_end: 260, lowpass: 400, lowpass_end: 2400,
-                 resonance: 0.7, attack: 0.6, hold: 0.25, decay: 0.08,
-                 vibrato_depth: 3.0, vibrato_rate: 11),
-                (wave: Noise, freq: 4000, gain: 0.35, lowpass: 600, lowpass_end: 3500,
-                 resonance: 0.85, attack: 0.7, hold: 0.15, decay: 0.08, seed: 40),
-            ],
-        ),
-        // The portal spitting: a wet pop and a gulp.
-        "portal_spit": (
-            volume: 0.55,
-            layers: [
-                (wave: Sine, freq: 140, freq_end: 520, slide_time: 0.06,
-                 decay: 0.18, punch: 0.8, drive: 1.2),
-                (wave: Noise, freq: 6000, gain: 0.5, lowpass: 2500, lowpass_end: 400,
-                 resonance: 0.6, decay: 0.15, seed: 41),
             ],
         ),
 

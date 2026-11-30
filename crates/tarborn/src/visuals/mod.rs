@@ -24,7 +24,6 @@ use bevy::render::extract_component::ExtractComponent;
 use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
 use bevy::sprite_render::{AlphaMode2d, Material2d, Material2dPlugin};
-use tarborn_sim::combat::SPIT_RADIUS;
 use tarborn_sim::{AttackPhase, Enemy, EnemyKind, Event, HitKind, Portal, PortalPhase, Sim, State};
 
 use crate::toggles::{AddToggle, Toggles};
@@ -601,7 +600,7 @@ fn build_actors(
         if carried {
             fill.circle(pose.apply(at), r + t.coat_width, 20, srgb(t.coat));
         }
-        let body = enemy_body(enemy, at);
+        let body = enemy_body(enemy, at, &sim.enemy_params);
         let body = match variant {
             Some(v) => organic::shape(v, body, at, r, enemy.velocity.length(), now, phase),
             None => body,
@@ -630,7 +629,7 @@ fn build_actors(
 
         // Where it looks.
         let set = f.eyes(enemy.kind);
-        let head = at + Vec2::Y * body_lift(enemy, r);
+        let head = at + Vec2::Y * body_lift(enemy, r, &sim.enemy_params);
         let to_player = (player - head).normalize_or_zero();
         let gaze = match enemy.state {
             _ if carried => Vec2::from_angle(now * f.spin_hz * std::f32::consts::TAU + phase),
@@ -770,7 +769,7 @@ fn build_actors(
     }
 
     let danger = srgb(t.danger);
-    let shot_r = SPIT_RADIUS * PIXELS_PER_METER * t.spit_radius_scale;
+    let shot_r = sim.enemy_params.spitter.shot_radius * PIXELS_PER_METER * t.spit_radius_scale;
     for shot in &sim.projectiles {
         let at = shot.position * PIXELS_PER_METER;
         ink::circle(&mut fill, &lines, at, shot_r, 14, danger);
@@ -1040,9 +1039,9 @@ fn blob_eyes(
 }
 
 /// How far a brute's body rises as it winds up its slam, px.
-fn body_lift(enemy: &Enemy, r: f32) -> f32 {
+fn body_lift(enemy: &Enemy, r: f32, kinds: &tarborn_sim::EnemyParams) -> f32 {
     if enemy.kind == EnemyKind::Brute && enemy.state == State::Attacking(AttackPhase::Windup) {
-        (enemy.state_time / tarborn_sim::enemy::BRUTE_WINDUP).min(1.0) * r * 0.4
+        (enemy.state_time / kinds.brute.attack.windup).min(1.0) * r * 0.4
     } else {
         0.0
     }
@@ -1058,7 +1057,7 @@ fn enemy_fill(enemy: &Enemy, t: &tuning::EnemyLook) -> Color {
 }
 
 /// The body outline the line look draws, as a filled polygon (world pixels).
-fn enemy_body(enemy: &Enemy, at: Vec2) -> Vec<Vec2> {
+fn enemy_body(enemy: &Enemy, at: Vec2, kinds: &tarborn_sim::EnemyParams) -> Vec<Vec2> {
     let r = enemy.radius * PIXELS_PER_METER;
     let facing = Vec2::X * enemy.facing;
     let rect = |c: Vec2, size: Vec2| {
@@ -1094,7 +1093,10 @@ fn enemy_body(enemy: &Enemy, at: Vec2) -> Vec<Vec2> {
                 vec![up, tip, down]
             }
         }
-        (EnemyKind::Brute, _) => rect(at + Vec2::Y * body_lift(enemy, r), Vec2::splat(r * 2.0)),
+        (EnemyKind::Brute, _) => rect(
+            at + Vec2::Y * body_lift(enemy, r, kinds),
+            Vec2::splat(r * 2.0),
+        ),
     }
 }
 

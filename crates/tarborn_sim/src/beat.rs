@@ -31,6 +31,7 @@ pub struct BeatClock {
 
 impl Default for BeatClock {
     fn default() -> Self {
+        // fixed: a placeholder tempo until the music sets one.
         Self::new(120.0, 4)
     }
 }
@@ -56,6 +57,7 @@ impl BeatClock {
 
     /// Beats per tick at the current tempo.
     fn rate(&self) -> f64 {
+        // math: 60 seconds a minute.
         self.bpm as f64 / 60.0 / TICKS_PER_SECOND as f64
     }
 
@@ -192,9 +194,8 @@ mod tests {
 /// Enemy windups stretch a little so their strikes land on the beat. A
 /// windup is only ever lengthened, by at most `max_shift` seconds, so the
 /// player always gets at least the enemy's normal time to react.
-#[derive(Clone, Copy, Debug, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(default))]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct BeatSnap {
     pub enabled: bool,
     /// Most seconds a windup may grow.

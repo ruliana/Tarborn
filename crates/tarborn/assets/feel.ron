@@ -1,7 +1,7 @@
 // How the controls feel: timings, speeds and forgiveness windows. Re-read
 // while the game runs, so edits take effect within half a second. Times are
-// seconds, speeds metres per second, angles radians. A missing field keeps
-// its built-in value.
+// seconds, speeds metres per second, angles radians. Every field must be
+// present (a broken or partial file keeps the last good tuning).
 (
     // A jump pressed this long before landing still happens on landing.
     jump_buffer: 0.12,
@@ -75,4 +75,25 @@
     grab_reach: 0.15,
     enemy_footing_normal_y: 0.5,
     enemy_footing_memory: 0.15,
+
+    // STICK. Roll or stick input weaker than stick_deadzone doesn't count
+    // (no turning, no climbing direction); the stick aims a lunge, launch or
+    // throw once pushed past aim_deadzone.
+    stick_deadzone: 0.1,
+    aim_deadzone: 0.3,
+    // SHRINK SIZE. Grip shrinks this share of the way to coil_min_scale at
+    // once, and shrink_per_charge more by full charge.
+    shrink_start: 0.4,
+    shrink_per_charge: 0.6,
+    // LAUNCH. Aimed into the surface more than launch_into_dot, a launch
+    // leaps straight off it instead, lifted by launch_lift.
+    launch_into_dot: 0.2,
+    launch_lift: 0.5,
+    // Share of sideways speed kept as a slam starts.
+    slam_keep_x: 0.2,
+    // Added to the time a lunge needs to reach its target.
+    lunge_time_pad: 0.06,
+    // On a surface, a scripted dash only snaps to targets less than this far
+    // below level.
+    assist_floor_y: 0.05,
 )

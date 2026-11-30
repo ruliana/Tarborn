@@ -125,7 +125,7 @@ fn no_windup_is_ever_shorter_than_its_minimum() {
         assert!(windups.len() > 10, "{bpm}: only {} windups", windups.len());
         for w in &windups {
             let kind = sim.enemies[w.enemy].kind;
-            let min = Enemy::windup_min(kind).unwrap();
+            let min = Enemy::windup_min(kind, &tarborn_sim::EnemyParams::default()).unwrap();
             let took = w.active;
             assert!(w.strike > w.start);
             assert!(

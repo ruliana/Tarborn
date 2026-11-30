@@ -2,11 +2,15 @@
 
 use glam::Vec2;
 use tarborn_sim::{
-    ARENA_SPAWN, DT, Enemy, EnemyKind, Event, Intent, Level, Phase, Sim, Solid, arena::WAVE_BREAK,
+    ARENA_SPAWN, DT, Enemy, EnemyKind, Event, Intent, Level, Phase, Sim, SimParams, Solid,
 };
 
 fn v(x: f32, y: f32) -> Vec2 {
     Vec2::new(x, y)
+}
+
+fn wave_break() -> f32 {
+    SimParams::built_in().arena.wave_break
 }
 
 fn ticks(seconds: f32) -> usize {
@@ -85,7 +89,7 @@ fn every_wave_lands_on_solid_ground() {
             );
         }
         kill_wave(&mut sim);
-        run(&mut sim, Intent::default(), WAVE_BREAK + 0.1);
+        run(&mut sim, Intent::default(), wave_break() + 0.1);
     }
 }
 
@@ -93,7 +97,7 @@ fn every_wave_lands_on_solid_ground() {
 fn clearing_a_wave_brings_the_next_after_a_break() {
     let (mut sim, _) = arena_at_wave_one();
     kill_wave(&mut sim);
-    let early = run(&mut sim, Intent::default(), WAVE_BREAK - 0.3);
+    let early = run(&mut sim, Intent::default(), wave_break() - 0.3);
     assert_eq!(wave_started(&early), None);
     assert!(matches!(sim.arena.as_ref().unwrap().phase, Phase::Break(_)));
     let events = run(&mut sim, Intent::default(), 0.5);
@@ -121,7 +125,7 @@ fn clearing_every_wave_clears_the_arena() {
     let mut cleared = false;
     for _ in 0..waves {
         kill_wave(&mut sim);
-        let events = run(&mut sim, Intent::default(), WAVE_BREAK + 0.2);
+        let events = run(&mut sim, Intent::default(), wave_break() + 0.2);
         cleared |= events.contains(&Event::ArenaCleared);
     }
     assert!(cleared);

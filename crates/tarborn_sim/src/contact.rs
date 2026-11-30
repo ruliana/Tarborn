@@ -32,8 +32,8 @@ use glam::Vec2;
 use crate::Sim;
 use crate::enemy::State;
 
-/// Tuning for blob-enemy contact.
-#[derive(Clone, Debug, PartialEq)]
+/// Tuning for blob-enemy contact, from `sim.ron`.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ContactParams {
     /// 0..1 share of a deep separation the enemy takes; the blob takes the
     /// rest. Either body's share moves to the other if the level blocks it.
@@ -48,11 +48,7 @@ pub struct ContactParams {
 
 impl Default for ContactParams {
     fn default() -> Self {
-        Self {
-            enemy_share: 0.5,
-            separation_gap: 0.01,
-            separation_damping: 1.0,
-        }
+        crate::SimParams::built_in().contact.clone()
     }
 }
 
@@ -144,7 +140,7 @@ fn separate(sim: &mut Sim, i: usize, axis: Vec2) {
 fn move_enemy(sim: &mut Sim, i: usize, by: Vec2) {
     let enemy = &mut sim.enemies[i];
     enemy.position += by;
-    enemy.collide_with_level(&sim.level);
+    enemy.collide_with_level(&sim.level, &sim.enemy_params);
 }
 
 /// Enemies are solid to the blob: push any point inside one back out.

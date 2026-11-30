@@ -49,6 +49,7 @@ impl Solid {
         (0..n)
             .map(|i| self.vertices[i].perp_dot(self.vertices[(i + 1) % n]))
             .sum::<f32>()
+            // math: the shoelace formula halves the sum.
             * 0.5
     }
 
@@ -123,13 +124,16 @@ pub fn arch(
     let slab = crown_depth.min(end_depth);
     let mut solids = vec![Solid::rect(v(left, top - slab), v(right, top))];
     // Circle through both lower ends and the crown.
+    // math: the half-width.
     let half = (right - left) * 0.5;
     let mid = left + half;
     let (end_y, crown_y) = (top - end_depth, top - crown_depth);
     let rise = crown_y - end_y;
+    // math: a float epsilon (flat enough to be no arch).
     if rise <= 1e-4 {
         return solids;
     }
+    // math: the circle through both ends and the crown.
     let radius = (half * half + rise * rise) / (2.0 * rise);
     let center = v(mid, crown_y - radius);
     let half_angle = (half / radius).asin();
@@ -143,6 +147,7 @@ pub fn arch(
     let base = top - slab;
     for w in arc.windows(2) {
         let (a, b) = (w[0], w[1]);
+        // math: a float epsilon (skip slices with no height).
         if base - a.y.max(b.y) > 1e-4 || base - a.y.min(b.y) > 1e-4 {
             solids.push(Solid::convex(vec![a, b, v(b.x, base), v(a.x, base)]));
         }
@@ -154,67 +159,6 @@ pub fn arch(
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Level {
     pub solids: Vec<Solid>,
-}
-
-impl Level {
-    /// A small hand-built test room: floor, walls, a ceiling, a slope and a ledge.
-    /// Units are metres; the blob is about one metre across.
-    pub fn test_room() -> Self {
-        let v = Vec2::new;
-        Self {
-            solids: vec![
-                Solid::rect(v(-20.0, -2.0), v(20.0, 0.0)),   // floor
-                Solid::rect(v(-21.0, -2.0), v(-20.0, 12.0)), // left wall
-                Solid::rect(v(20.0, -2.0), v(21.0, 12.0)),   // right wall
-                Solid::rect(v(-21.0, 12.0), v(21.0, 13.0)),  // ceiling
-                Solid::new(vec![v(4.0, 0.0), v(12.0, 0.0), v(12.0, 4.0)]), // slope
-                Solid::rect(v(12.0, 0.0), v(20.0, 4.0)),     // plateau after the slope
-                Solid::rect(v(-12.0, 5.0), v(-6.0, 5.5)),    // floating ledge
-                Solid::rect(v(-4.0, 0.0), v(-3.0, 8.0)),     // tall pillar to climb
-            ],
-        }
-    }
-}
-
-impl Level {
-    /// A room for trying the level dressing: a ramp, quarter-pipe corners, an
-    /// arched bridge, a dome and a ledge. Units are metres.
-    pub fn dressing_room() -> Self {
-        use std::f32::consts::PI;
-        let v = Vec2::new;
-        let mut solids = vec![
-            Solid::rect(v(-20.0, -2.0), v(20.0, 0.0)),   // floor
-            Solid::rect(v(-21.0, -2.0), v(-20.0, 15.0)), // left wall
-            Solid::rect(v(20.0, -2.0), v(21.0, 15.0)),   // right wall
-            Solid::rect(v(-21.0, 14.0), v(21.0, 15.0)),  // ceiling
-            Solid::new(vec![v(2.0, 0.0), v(8.0, 0.0), v(8.0, 2.5)]), // ramp
-            Solid::rect(v(8.0, 0.0), v(20.0, 2.5)),      // plateau
-            Solid::rect(v(-14.0, 4.5), v(-9.0, 4.9)),    // ledge
-        ];
-        // Quarter-pipes where the floor meets the left wall and the plateau the right.
-        solids.extend(fillet(v(-20.0, 0.0), v(-17.5, 2.5), 2.5, PI, 1.5 * PI, 10));
-        solids.extend(fillet(
-            v(20.0, 2.5),
-            v(18.5, 4.0),
-            1.5,
-            1.5 * PI,
-            2.0 * PI,
-            8,
-        ));
-        // A rounded corner where the ceiling meets the left wall.
-        solids.extend(fillet(
-            v(-20.0, 14.0),
-            v(-17.0, 11.0),
-            3.0,
-            0.5 * PI,
-            PI,
-            12,
-        ));
-        // An arched bridge and a dome on the plateau.
-        solids.extend(arch(-4.0, 4.0, 7.5, 1.6, 0.5, 12));
-        solids.push(Solid::convex(arc_points(v(14.0, 2.5), 1.6, 0.0, PI, 14)));
-        Self { solids }
-    }
 }
 
 #[cfg(test)]

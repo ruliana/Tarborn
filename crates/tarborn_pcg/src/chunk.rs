@@ -625,7 +625,7 @@ impl Chunk {
             reward_slots: Vec::new(),
             routes: Vec::new(),
             spawn: Some(spawn),
-            view: (sim.view != tarborn_sim::TRAINING_VIEW).then_some(sim.view),
+            view: (sim.view != sim.world.default_view).then_some(sim.view),
             waves,
         }
     }

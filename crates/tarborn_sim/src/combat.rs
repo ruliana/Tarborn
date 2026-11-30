@@ -755,8 +755,10 @@ pub(crate) fn throw(sim: &mut Sim, aim: Vec2, events: &mut Vec<Event>) {
     direction = direction.normalize_or(Vec2::X * facing);
     sim.controller.spend_charge();
     // The speed that carries it `throw_range` of a screen over level ground.
+    // math: the view is half the screen's size.
     let range = c.throw_range * 2.0 * sim.view.x;
     let angle = direction.y.abs().max(c.throw_min_lift).asin();
+    // math: range of a ballistic arc is v² sin(2θ) / g.
     let speed = (range * sim.enemy_params.gravity.abs() / (2.0 * angle).sin()).sqrt();
     let reach = sim.blob.params.radius * sim.blob.scale;
     let c = &sim.combat;

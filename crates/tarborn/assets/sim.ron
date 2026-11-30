@@ -136,14 +136,6 @@
         separation_damping: 1.0,
     ),
 
-    // Portal defaults; chunk files can override any of them per portal.
-    portal: (
-        delay: 2.0,
-        telegraph: 0.9,
-        spit_speed: 4.0,
-        clearance: 0.5,
-    ),
-
     arena: (
         first_break: 1.5,
         wave_break: 2.5,

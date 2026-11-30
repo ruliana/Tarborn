@@ -21,8 +21,8 @@ pub mod tape;
 pub mod verify;
 
 pub use chunk::{
-    Chunk, ChunkError, ChunkParams, EnemySlot, Meta, PortalSlot, RewardSlot, Route, Scores, Shape,
-    Side, Socket, SocketKind, solid_bounds,
+    Chunk, ChunkError, ChunkParams, EnemySlot, Meta, RewardSlot, Route, Scores, Shape, Side,
+    Socket, SocketKind, solid_bounds,
 };
 
 pub use assemble::{Assembler, Stage, StageParams, StageReport};

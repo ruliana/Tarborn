@@ -12,7 +12,7 @@ use std::path::Path;
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tarborn_sim::arena::{Arena, Drop};
-use tarborn_sim::{Enemy, EnemyKind, Level, Portal, PortalParams, Sim, Solid, State};
+use tarborn_sim::{Enemy, EnemyKind, Level, Sim, Solid, State};
 
 /// The built-in chunk parameters, used when the file on disk can't be read.
 const BUILT_IN_PARAMS: &str = include_str!("../../tarborn/assets/pcg/chunk.ron");
@@ -202,37 +202,6 @@ impl EnemySlot {
     }
 }
 
-/// A portal placed in a chunk: the only way an enemy comes back. It keeps
-/// one enemy of its kind in the world, telegraphing before it spits a new
-/// one out of its mouth at `at`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct PortalSlot {
-    pub kind: EnemyKind,
-    pub at: Vec2,
-    /// The way enemies come out.
-    #[serde(default = "up")]
-    pub spit: Vec2,
-    /// Index into the chunk's enemies of the one it starts out keeping.
-    /// Without one, the portal spits its first enemy as the chunk starts.
-    #[serde(default)]
-    pub keeps: Option<usize>,
-    #[serde(default)]
-    pub params: PortalParams,
-}
-
-fn up() -> Vec2 {
-    Vec2::Y
-}
-
-impl PortalSlot {
-    pub fn portal(&self, enemies: &[Enemy]) -> Portal {
-        match self.keeps.and_then(|i| enemies.get(i).map(|e| (i, e))) {
-            Some((i, enemy)) => Portal::keeping(i, enemy, self.at, self.spit, self.params.clone()),
-            None => Portal::new(self.kind, self.at, self.spit, self.params.clone()),
-        }
-    }
-}
-
 /// What the bots measured on one route. Filled in by the metrics step.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Scores {
@@ -305,9 +274,6 @@ pub struct Chunk {
     pub overheal: Vec<Vec2>,
     #[serde(default)]
     pub enemies: Vec<EnemySlot>,
-    /// Where enemies come back from. Dead enemies otherwise stay dead.
-    #[serde(default)]
-    pub portals: Vec<PortalSlot>,
     #[serde(default)]
     pub sockets: Vec<Socket>,
     /// Points where assembly may place a reward.
@@ -421,24 +387,6 @@ impl Chunk {
                 .enumerate()
                 .map(|(i, e)| (format!("enemy {i}"), e.at, false)),
         );
-        points.extend(
-            self.portals
-                .iter()
-                .enumerate()
-                .map(|(i, p)| (format!("portal {i}"), p.at, false)),
-        );
-        for (i, portal) in self.portals.iter().enumerate() {
-            if let Some(k) = portal.keeps {
-                match self.enemies.get(k) {
-                    None => problems.push(format!("portal {i} keeps enemy {k}, which isn't there")),
-                    Some(e) if e.kind != portal.kind => problems.push(format!(
-                        "portal {i} spits {:?} but keeps enemy {k}, a {:?}",
-                        portal.kind, e.kind
-                    )),
-                    Some(_) => {}
-                }
-            }
-        }
         for (w, wave) in self.waves.iter().enumerate() {
             points.extend(
                 wave.iter()
@@ -540,11 +488,6 @@ impl Chunk {
     pub fn sim_at(&self, spawn: Vec2) -> Sim {
         let mut sim = Sim::new(self.level(), spawn);
         sim.enemies = self.enemies.iter().map(EnemySlot::enemy).collect();
-        sim.portals = self
-            .portals
-            .iter()
-            .map(|slot| slot.portal(&sim.enemies))
-            .collect();
         sim.hazards = self.hazards.iter().map(Shape::solid).collect();
         sim.pickups = self.pickups.clone();
         sim.overheal = self.overheal.clone();
@@ -610,17 +553,6 @@ impl Chunk {
             pickups: sim.pickups.clone(),
             overheal: sim.overheal.clone(),
             enemies: sim.enemies.iter().map(slot).collect(),
-            portals: sim
-                .portals
-                .iter()
-                .map(|p| PortalSlot {
-                    kind: p.kind,
-                    at: p.at,
-                    spit: p.spit,
-                    keeps: p.child,
-                    params: p.params.clone(),
-                })
-                .collect(),
             sockets: Vec::new(),
             reward_slots: Vec::new(),
             routes: Vec::new(),

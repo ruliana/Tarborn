@@ -273,7 +273,6 @@ fn the_training_room_replays_identically() {
             "Grabbed",
             "Thrown",
             "Quake",
-            "PortalSpat",
         ],
     );
 }

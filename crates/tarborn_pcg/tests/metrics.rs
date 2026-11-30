@@ -23,7 +23,6 @@ fn gap(landing: f32) -> (Chunk, Goal) {
         pickups: vec![],
         overheal: vec![],
         enemies: vec![],
-        portals: vec![],
         sockets: vec![],
         reward_slots: vec![],
         routes: vec![],

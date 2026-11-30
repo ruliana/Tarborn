@@ -1,7 +1,7 @@
 //! Every number the simulation plays by, read from RON.
 //!
 //! `crates/tarborn/assets/sim.ron` holds the world, combat, blob, contact,
-//! portal and enemy numbers; `feel.ron` holds the controls. The copies built
+//! arena and enemy numbers; `feel.ron` holds the controls. The copies built
 //! into the binary are the defaults, so the code itself carries no tuning
 //! numbers: change the file, not the code. The game re-reads both while it
 //! runs (see the game crate).
@@ -16,7 +16,6 @@ use crate::combat::CombatParams;
 use crate::contact::ContactParams;
 use crate::controller::FeelParams;
 use crate::enemy::EnemyParams;
-use crate::portal::PortalParams;
 
 const BUILT_IN_SIM: &str = include_str!("../../tarborn/assets/sim.ron");
 const BUILT_IN_FEEL: &str = include_str!("../../tarborn/assets/feel.ron");
@@ -28,7 +27,6 @@ pub struct SimParams {
     pub combat: CombatParams,
     pub blob: BlobParams,
     pub contact: ContactParams,
-    pub portal: PortalParams,
     pub arena: ArenaParams,
     pub enemies: EnemyParams,
 }

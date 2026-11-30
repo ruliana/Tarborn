@@ -811,21 +811,21 @@ impl Realiser {
                 }
             }
         }
-        if section == Section::Hill {
-            if !self.hill(
+        if section == Section::Hill
+            && !self.hill(
                 chunk,
                 &mut placed,
                 o,
                 (floor_l, floor_r),
                 plan.band,
                 &mut rng,
-            ) {
-                fallbacks.push(format!("cell {i}: hill didn't fit, traverse instead"));
-                section = Section::Traverse;
-            }
+            )
+        {
+            fallbacks.push(format!("cell {i}: hill didn't fit, traverse instead"));
+            section = Section::Traverse;
         }
-        if section == Section::Bowl {
-            if !self.bowl(
+        if section == Section::Bowl
+            && !self.bowl(
                 raster,
                 chunk,
                 &mut placed,
@@ -833,10 +833,10 @@ impl Realiser {
                 (floor_l, floor_r),
                 plan.band,
                 &mut rng,
-            ) {
-                fallbacks.push(format!("cell {i}: bowl didn't fit, traverse instead"));
-                section = Section::Traverse;
-            }
+            )
+        {
+            fallbacks.push(format!("cell {i}: bowl didn't fit, traverse instead"));
+            section = Section::Traverse;
         }
         if section == Section::Traverse {
             self.bumps(raster, &mut placed, o, floor_l, floor_r, &mut rng);

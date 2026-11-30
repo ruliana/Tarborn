@@ -125,8 +125,10 @@ fn bots_pass_nearly_all_single_path_chunks() {
 
 /// A grammar that proposes one section everywhere.
 fn only(section: tarborn_pcg::Section) -> Grammar {
-    let mut grammar = Grammar::default();
-    grammar.round_chance = 0.0;
+    let mut grammar = Grammar {
+        round_chance: 0.0,
+        ..Grammar::default()
+    };
     for rule in &mut grammar.sections {
         rule.weight = if rule.pick == section { 1.0 } else { 0.0 };
     }
@@ -169,8 +171,10 @@ fn hills_and_bowls_are_inclined_and_curved_solids() {
 #[test]
 fn rounded_corners_and_ramps_come_from_the_grammar() {
     let r = realiser();
-    let mut grammar = Grammar::default();
-    grammar.round_chance = 1.0;
+    let mut grammar = Grammar {
+        round_chance: 1.0,
+        ..Grammar::default()
+    };
     for rule in &mut grammar.sections {
         rule.weight = if rule.pick == tarborn_pcg::Section::Traverse {
             1.0
@@ -205,8 +209,10 @@ fn rounded_corners_and_ramps_come_from_the_grammar() {
 
 #[test]
 fn zero_round_chance_leaves_every_corner_square() {
-    let mut grammar = Grammar::default();
-    grammar.round_chance = 0.0;
+    let grammar = Grammar {
+        round_chance: 0.0,
+        ..Grammar::default()
+    };
     assert!(
         derivations(&grammar, 23, 60, None)
             .iter()

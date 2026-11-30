@@ -1330,9 +1330,7 @@ impl Enemy {
             self.state,
             State::Surprised | State::Dizzy | State::Prone | State::Attacking(_) | State::Dodging
         );
-        if self.thrown {
-            // A thrown body slides freely until it slows down or hits something.
-        } else if self.on_ground && can_move {
+        if self.on_ground && can_move {
             let change = (self.walk - self.velocity.x).clamp(-p.walk_accel * dt, p.walk_accel * dt);
             self.velocity.x += change;
         } else if self.on_ground {

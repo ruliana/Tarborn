@@ -38,12 +38,15 @@
         hurt_invulnerability: 1.0,
         hurt_knockback: (6.0, 10.0),
         pickup_radius: 0.4,
-        // Thrown enemies: speed (up to coil_max_power times with charge),
-        // damage plus damage per m/s, and the wall speed that hurts them.
-        throw_speed: 13.0,
+        // Thrown enemies: damage to what they hit is the first number plus
+        // the second per m/s. A throw is a low push: it carries this share of the screen's width
+        // on level ground, never aimed steeper than max_lift (min_lift keeps
+        // a flat throw's speed finite).
+        throw_range: 0.5,
+        throw_max_lift: 0.3,
+        throw_min_lift: 0.2,
         thrown_damage: 10.0,
         thrown_damage_per_speed: 2.0,
-        splat_speed: 8.0,
 
         // A hit pointing down more than this lands from above.
         from_above_y: 0.5,
@@ -73,12 +76,10 @@
         carry_ahead: 0.8,
         carry_lift: 0.25,
         // A throw with no aim goes forward and this much up.
-        throw_default_lift: 0.4,
+        throw_default_lift: 0.15,
         thrown_hit_cooldown: 0.3,
         throw_gap: 0.05,
         throw_recoil: 2.0,
-        // Upward knockback of a thrown body splatting on a wall.
-        splat_lift: 2.0,
         // A thrown body on the ground slower than this stops flying.
         thrown_stop_speed: 4.0,
         // What a thrown body does to what it hits (share of its speed, lift),

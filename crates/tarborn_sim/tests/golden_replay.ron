@@ -1,4 +1,4 @@
 // Fingerprints of the golden replays (tests/golden_replay.rs).
 // Re-record only when gameplay is meant to change.
-arena: 4674fef365102c3f
-training: a94cdb956ecb598a
+arena: af1384fa9b6a6368
+training: 2a684bf085f471f3

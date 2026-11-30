@@ -386,3 +386,64 @@ fn training_room_is_deterministic() {
     assert_eq!(a.blob.positions, b.blob.positions);
     assert_eq!(a.enemies, b.enemies);
 }
+
+/// Holds a dummy, throws it with `aim`, and lets it fly to a stop.
+fn thrown_dummy(aim: Vec2, walls: bool) -> (Sim, f32) {
+    let mut level = flat_floor();
+    if walls {
+        level.solids.push(Solid::rect(v(5.0, 0.0), v(6.0, 10.0)));
+    }
+    let mut sim = Sim::new(level, v(0.0, 0.6));
+    sim.enemies.push(Enemy::dummy(v(1.5, 0.6)));
+    run(&mut sim, Intent::default(), 1.0);
+    sim.enemies[0].held = true;
+    sim.held = Some(0);
+    let start = sim.enemies[0].position.x;
+    sim.step(Intent {
+        jump_pressed: true,
+        aim,
+        modes: TarModes {
+            sticky: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    run(&mut sim, Intent::default(), 3.0);
+    let went = sim.enemies[0].position.x - start;
+    (sim, went)
+}
+
+#[test]
+fn a_throw_is_a_short_low_push() {
+    let (sim, went) = thrown_dummy(v(1.0, 5.0), false);
+    let screen = 2.0 * sim.view.x;
+    // However steeply it was aimed, it carries about half a screen.
+    assert!(went > 0.3 * screen && went < 0.7 * screen, "went {went}");
+}
+
+#[test]
+fn a_thrown_body_hitting_a_wall_is_not_hurt() {
+    let (sim, _) = thrown_dummy(v(1.0, 0.0), true);
+    let e = &sim.enemies[0];
+    assert_eq!(e.health, e.max_health, "a wall isn't a hit");
+    assert!(e.awake());
+}
+
+#[test]
+fn a_thrown_body_that_hits_another_enemy_is_hit_back() {
+    let mut sim = Sim::new(flat_floor(), v(0.0, 0.6));
+    sim.enemies.push(Enemy::dummy(v(1.5, 0.6)));
+    sim.enemies.push(Enemy::dummy(v(5.0, 0.6)));
+    run(&mut sim, Intent::default(), 1.0);
+    sim.enemies[0].held = true;
+    sim.held = Some(0);
+    sim.step(Intent {
+        jump_pressed: true,
+        aim: v(1.0, 0.0),
+        ..Default::default()
+    });
+    run(&mut sim, Intent::default(), 1.0);
+    let (a, b) = (&sim.enemies[0], &sim.enemies[1]);
+    assert!(b.health < b.max_health, "the one it hit took damage");
+    assert!(a.health < a.max_health, "and so did the thrown one");
+}

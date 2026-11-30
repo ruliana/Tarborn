@@ -82,7 +82,9 @@ pub fn moment(event: &Event, sim: &Sim) -> Moment {
             damage,
             ..m(hit_name(by, kind)).at(at)
         },
-        Event::Killed { at, .. } => m("kill").at(at),
+        // Passing out and dying in a hazard are both a knockout to hear.
+        Event::PassedOut { at, .. } | Event::Killed { at, .. } => m("kill").at(at),
+        Event::WokeUp { at, .. } => m("wake").at(at),
         Event::Grabbed { .. } => m("grab"),
         Event::Thrown { speed, .. } => Moment {
             speed: Some(speed),
@@ -149,6 +151,7 @@ pub const NAMES: &[&str] = &[
     "hit_impact",
     "struck",
     "kill",
+    "wake",
     "grab",
     "throw",
     "drop",

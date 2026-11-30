@@ -296,7 +296,7 @@ fn a_brute_eats_grubs_to_heal() {
             .any(|e| matches!(e, Event::Eaten { enemy: 0, prey: 1 })),
         "{events:?}"
     );
-    assert!(!sim.enemies[1].alive());
+    assert!(!sim.enemies[1].awake(), "the grub was eaten: it passes out");
     assert!(sim.enemies[0].health > 100.0);
     assert_eq!(sim.enemies[0].kind, EnemyKind::Brute);
 }

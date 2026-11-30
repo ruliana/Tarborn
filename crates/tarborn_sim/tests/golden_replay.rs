@@ -246,11 +246,10 @@ fn the_arena_replays_identically() {
         300,
         &[
             "Hit by Player",
-            "Hit by Enemy",
-            "Killed",
+            "PassedOut",
+            "WokeUp",
             "Grabbed",
             "Thrown",
-            "Quake",
             "Blocked",
             "PlayerHurt",
             "WaveStarted",
@@ -268,6 +267,8 @@ fn the_training_room_replays_identically() {
         &[
             "Hit by Player",
             "Hit by Enemy",
+            "PassedOut",
+            "WokeUp",
             "Killed",
             "Grabbed",
             "Thrown",

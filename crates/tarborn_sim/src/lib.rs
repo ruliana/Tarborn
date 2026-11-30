@@ -234,7 +234,7 @@ impl Sim {
         let targets: Vec<Vec2> = self
             .enemies
             .iter()
-            .filter(|e| e.alive() && !e.held && !e.thrown)
+            .filter(|e| e.awake() && !e.held && !e.thrown)
             .map(|e| e.position)
             .collect();
         events.extend(

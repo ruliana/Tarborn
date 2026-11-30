@@ -84,6 +84,8 @@
             "hit_shockwave": (sound: "impact", intensity: (per_damage: 0.1333333), heard_at: true, landing: false),
             "struck": (sound: "impact", intensity: (per_damage: 0.2), heard_at: true, landing: false),
             "kill": (sound: "kill", intensity: (base: 1.0), heard_at: true, landing: false),
+            // A passed-out enemy coming round.
+            "wake": (sound: "surprised", intensity: (base: 0.6), heard_at: true, landing: false),
             "block": (sound: "block", intensity: (base: 1.0), heard_at: true, landing: false),
             "grab": (sound: "grab", intensity: (base: 1.0), heard_at: false, landing: false),
             // Full at 20 m/s.

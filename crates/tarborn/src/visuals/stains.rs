@@ -112,7 +112,9 @@ impl Stains {
                         (look.wall_size + look.wall_per_damage * damage).min(look.wall_max_size);
                     self.splat_wall(sim, at, size, now, look);
                 }
-                Event::Killed { enemy, at } if tarred.contains(&enemy) => {
+                Event::PassedOut { enemy, at } | Event::Killed { enemy, at }
+                    if tarred.contains(&enemy) =>
+                {
                     for k in 0..look.kill_burst {
                         let dir = Vec2::from_angle(
                             hash(self.next_seed() + k as f32) * std::f32::consts::TAU,

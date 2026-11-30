@@ -95,7 +95,8 @@ pub enum HitOutcome {
     Blocked,
     Hurt {
         damage: f32,
-        killed: bool,
+        /// The hit took the last of its health: it passes out.
+        downed: bool,
     },
 }
 
@@ -117,9 +118,16 @@ pub struct Enemy {
     pub max_health: f32,
     /// Time left before it can be hit again, so one lunge is one hit.
     pub hit_cooldown: f32,
-    /// Dead enemies stay dead. Anything that should come back comes out of
-    /// a [`crate::Portal`].
+    /// Dead for good: only a hazard kills. A hit that takes the last of its
+    /// health makes an enemy pass out instead (see `out`).
     pub dead: bool,
+    /// Seconds left passed out, lying down with no health; zero when awake.
+    /// A body that is out stays in the world, solid, and wakes when it runs
+    /// out.
+    pub out: f32,
+    /// Its tar drop was already given, so waking and passing out again
+    /// doesn't pay twice.
+    pub looted: bool,
     pub home: Vec2,
     pub on_ground: bool,
     /// Where it last saw its target.
@@ -425,6 +433,10 @@ pub struct EnemyParams {
     pub surprise_time: f32,
     pub dizzy_time: f32,
     pub prone_time: f32,
+    /// How long an enemy lies passed out after its health runs out, seconds.
+    pub pass_out_time: f32,
+    /// Share of its full health it wakes up with.
+    pub wake_health: f32,
     pub search_time: f32,
     /// Searching, it walks to within this of where it last saw the target,
     /// then looks each way at this rate (turns per second / 2).
@@ -478,6 +490,9 @@ impl EnemyParams {
 
     /// Problems the file's shape doesn't rule out.
     pub fn validate(&self) -> Result<(), String> {
+        if self.pass_out_time <= 0.0 || !(0.0..=1.0).contains(&self.wake_health) {
+            return Err("enemies: pass_out_time must be positive and wake_health 0..1".into());
+        }
         for kind in EnemyKind::ALL {
             let Some(a) = self.kinds.get(&kind) else {
                 return Err(format!("enemies.kinds: {kind:?} is missing"));
@@ -549,6 +564,8 @@ impl Enemy {
             max_health: stats.health,
             hit_cooldown: 0.0,
             dead: false,
+            out: 0.0,
+            looted: false,
             home: position,
             on_ground: false,
             target: None,
@@ -589,8 +606,37 @@ impl Enemy {
         Self::new(EnemyKind::Brute, position)
     }
 
+    /// Still in the world, awake or passed out.
     pub fn alive(&self) -> bool {
         !self.dead
+    }
+
+    /// Awake: it thinks, acts, can be hit and is a target.
+    pub fn awake(&self) -> bool {
+        !self.dead && self.out <= 0.0
+    }
+
+    /// Passes out where it is, for `p.pass_out_time`.
+    pub fn pass_out(&mut self, p: &EnemyParams) {
+        self.health = 0.0;
+        self.out = p.pass_out_time;
+        self.walk = 0.0;
+        self.struck = false;
+        self.fire = None;
+        self.set_state(State::Prone);
+    }
+
+    /// Share of the time it has left passed out, 1 just after it dropped
+    /// and 0 as it wakes; None when awake.
+    pub fn out_share(&self, p: &EnemyParams) -> Option<f32> {
+        (self.alive() && self.out > 0.0).then(|| self.out / p.pass_out_time)
+    }
+
+    /// Wakes up groggy, with the health the wake-up gives.
+    fn wake(&mut self, p: &EnemyParams) {
+        self.out = 0.0;
+        self.health = self.max_health * p.wake_health;
+        self.set_state(State::Dizzy);
     }
 
     /// Whether a grab from `direction` (the way the lunge travels) can latch
@@ -653,7 +699,7 @@ impl Enemy {
     /// or committed to its own pounce.
     pub fn can_evade(&self, p: &EnemyParams) -> bool {
         p.kind(self.kind).evade.is_some()
-            && self.alive()
+            && self.awake()
             && !self.held
             && !self.thrown
             && !matches!(
@@ -679,7 +725,7 @@ impl Enemy {
         self.hit_cooldown = evade.time;
     }
 
-    /// Dies on the spot, with no hit (eaten).
+    /// Dies for good on the spot, with no hit (a hazard).
     pub fn die(&mut self) {
         self.health = 0.0;
         self.held = false;
@@ -721,10 +767,11 @@ impl Enemy {
         knockback: Vec2,
         p: &EnemyParams,
     ) -> HitOutcome {
-        if !self.alive() {
+        // A body that is out can't be hurt: it only lies there.
+        if !self.awake() {
             return HitOutcome::Hurt {
                 damage: 0.0,
-                killed: false,
+                downed: false,
             };
         }
         let (multiplier, next) = match self.reaction(kind, direction, p) {
@@ -742,11 +789,10 @@ impl Enemy {
         self.health -= damage;
         self.velocity = knockback * p.body(self.kind).knockback_scale;
         if self.health <= 0.0 {
-            self.health = 0.0;
-            self.dead = true;
+            self.pass_out(p);
             return HitOutcome::Hurt {
                 damage,
-                killed: true,
+                downed: true,
             };
         }
         // Being hit always tells it where you are.
@@ -760,7 +806,7 @@ impl Enemy {
         }
         HitOutcome::Hurt {
             damage,
-            killed: false,
+            downed: false,
         }
     }
 
@@ -790,6 +836,15 @@ impl Enemy {
     /// Decides what to do this tick.
     pub fn think(&mut self, senses: Senses, level: &Level, dt: f32, p: &EnemyParams) {
         if !self.alive() {
+            return;
+        }
+        if self.out > 0.0 {
+            // Passed out: lies there until the time is up.
+            self.out -= dt;
+            self.walk = 0.0;
+            if self.out <= 0.0 {
+                self.wake(p);
+            }
             return;
         }
         if self.held || self.thrown {

@@ -233,6 +233,18 @@ pub enum Event {
         damage: f32,
         at: Vec2,
     },
+    /// An enemy ran out of health and passed out: it lies where it is until
+    /// it wakes.
+    PassedOut {
+        enemy: usize,
+        at: Vec2,
+    },
+    /// An enemy woke up after being out.
+    WokeUp {
+        enemy: usize,
+        at: Vec2,
+    },
+    /// An enemy touched a hazard and died for good. Nothing else kills.
     Killed {
         enemy: usize,
         at: Vec2,

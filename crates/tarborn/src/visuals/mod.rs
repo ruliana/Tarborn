@@ -958,7 +958,7 @@ fn blob_eyes(
     let nearest = sim
         .enemies
         .iter()
-        .filter(|e| e.alive() && !e.held)
+        .filter(|e| e.awake() && !e.held)
         .map(|e| e.position * PIXELS_PER_METER - center)
         .filter(|d| d.length() <= range)
         .min_by(|a, b| a.length().total_cmp(&b.length()));
@@ -1072,6 +1072,7 @@ pub fn enemy_body(
     let r = enemy.radius * PIXELS_PER_METER;
     let look = t.kind(enemy.kind);
     let (shape, lift) = match enemy.state {
+        _ if enemy.out > 0.0 => (&t.out, 0.0),
         State::Prone => (&t.prone, 0.0),
         _ => (&look.shape, body_lift(enemy, r, look.rise, kinds)),
     };

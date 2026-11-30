@@ -300,7 +300,7 @@ pub enum Event {
 }
 
 /// How the player hit something. Each has its own damage and rebound.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum HitKind {
     Lunge,
     /// A slam landing directly on an enemy.

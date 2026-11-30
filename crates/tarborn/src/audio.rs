@@ -684,11 +684,12 @@ mod tests {
         let library = Library::from_ron(BUILT_IN).unwrap();
         let kinds = &tarborn_sim::SimParams::built_in().enemies;
         for (name, windup) in [
-            ("guard_windup", kinds.guard.attack.windup),
-            ("spitter_windup", kinds.spitter.attack.windup),
-            ("skitter_windup", kinds.skitter.attack.windup),
-            ("brute_windup", kinds.brute.attack.windup),
+            ("guard_windup", tarborn_sim::EnemyKind::Guard),
+            ("spitter_windup", tarborn_sim::EnemyKind::Spitter),
+            ("skitter_windup", tarborn_sim::EnemyKind::Skitter),
+            ("brute_windup", tarborn_sim::EnemyKind::Brute),
         ] {
+            let windup = kinds.attack(windup).unwrap().windup;
             let len = library.sounds[name].length();
             assert!(
                 (len - windup).abs() < 0.1,

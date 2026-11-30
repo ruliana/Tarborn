@@ -127,8 +127,8 @@ fn shrinking_as_a_guard_swings_dodges_it() {
         && sim.enemies[0].state_time
             > tarborn_sim::SimParams::built_in()
                 .enemies
-                .guard
-                .attack
+                .attack(tarborn_sim::EnemyKind::Guard)
+                .unwrap()
                 .windup
                 - 0.05)
     {

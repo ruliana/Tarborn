@@ -2,7 +2,8 @@
 
 use glam::Vec2;
 use tarborn_sim::{
-    AttackPhase, Attacker, DT, Enemy, Event, HitKind, Intent, Level, Sim, Solid, State, TarModes,
+    AttackPhase, Attacker, DT, Enemy, EnemyKind, Event, HitKind, Intent, Level, Sim, Solid, State,
+    TarModes,
 };
 
 fn v(x: f32, y: f32) -> Vec2 {
@@ -360,4 +361,29 @@ fn a_raised_baton_blocks_a_slam() {
     );
     assert!(hits(&events).is_empty());
     assert_eq!(sim.enemies[0].health, sim.enemies[0].max_health);
+}
+
+#[test]
+fn a_kind_is_nothing_but_its_archetype() {
+    // Give the dummy a guard's reactions: it blocks from the front like one.
+    let mut p = tarborn_sim::EnemyParams::default();
+    let reactions = p.kind(EnemyKind::Guard).reactions.clone();
+    p.kinds.get_mut(&EnemyKind::Dummy).unwrap().reactions = reactions;
+    let mut dummy = Enemy::with_params(EnemyKind::Dummy, Vec2::ZERO, &p);
+    dummy.state = State::Defending;
+    dummy.facing = 1.0;
+    let toward_its_front = Vec2::NEG_X;
+    let outcome = dummy.take_hit(HitKind::Lunge, toward_its_front, 10.0, Vec2::ZERO, &p);
+    assert_eq!(outcome, tarborn_sim::enemy::HitOutcome::Blocked);
+    // And a dummy that may not be grabbed can't be.
+    p.kinds.get_mut(&EnemyKind::Dummy).unwrap().grabbable = false;
+    dummy.state = State::Unaware;
+    assert!(!dummy.grabbable(Vec2::X, &p));
+}
+
+#[test]
+fn every_kind_needs_an_archetype() {
+    let mut params = tarborn_sim::SimParams::built_in().clone();
+    params.enemies.kinds.remove(&EnemyKind::Brute);
+    assert!(params.validate().is_err());
 }

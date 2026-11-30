@@ -232,6 +232,9 @@ fn spit_arriving_in(sim: &mut Sim, seconds: f32) {
         life: 2.0,
         dodged: false,
         owner: usize::MAX,
+        radius: 0.15,
+        damage: 15.0,
+        knockback: v(4.0, 2.0),
     });
 }
 

@@ -403,6 +403,9 @@ fn spit_hits_any_enemy_in_its_way() {
         life: 2.0,
         dodged: false,
         owner: 0,
+        radius: 0.15,
+        damage: 15.0,
+        knockback: v(4.0, 2.0),
     });
     let events = run(&mut sim, Intent::default(), 0.4);
     assert!(

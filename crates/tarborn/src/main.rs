@@ -88,6 +88,8 @@ enum Room {
     Training,
     /// Slopes, arcs, an arch and ledges, to see the level dressing on.
     Dressing,
+    /// Oil, cushions and spikes along floors, walls and blocks.
+    Surfaces,
     /// The training room with the lights out: only eyes show.
     Dark,
     /// A stage of a run.
@@ -100,7 +102,12 @@ impl Room {
     fn spawn(self) -> Vec2 {
         match self {
             Room::Arena => ARENA_SPAWN,
-            Room::Training | Room::Dressing | Room::Dark | Room::Stage | Room::Edit => SPAWN,
+            Room::Training
+            | Room::Dressing
+            | Room::Surfaces
+            | Room::Dark
+            | Room::Stage
+            | Room::Edit => SPAWN,
         }
     }
 
@@ -108,9 +115,12 @@ impl Room {
     fn zoom(self, params: &CameraParams) -> f32 {
         match self {
             Room::Arena => params.zoom.arena,
-            Room::Training | Room::Dressing | Room::Dark | Room::Stage | Room::Edit => {
-                params.zoom.training
-            }
+            Room::Training
+            | Room::Dressing
+            | Room::Surfaces
+            | Room::Dark
+            | Room::Stage
+            | Room::Edit => params.zoom.training,
         }
     }
 
@@ -119,6 +129,7 @@ impl Room {
         match id {
             "arena" => Room::Arena,
             "dressing" => Room::Dressing,
+            "surfaces" => Room::Surfaces,
             "dark" => Room::Dark,
             _ => Room::Training,
         }
@@ -153,6 +164,7 @@ impl Game {
             Room::Arena => rooms::load("arena"),
             Room::Training | Room::Dark | Room::Stage | Room::Edit => rooms::load("training"),
             Room::Dressing => rooms::load("dressing"),
+            Room::Surfaces => rooms::load("surfaces"),
         };
         Self::with(room, sim, None)
     }
@@ -294,7 +306,8 @@ fn read_input(
         let other = match game.room {
             Room::Arena => Room::Training,
             Room::Training => Room::Dressing,
-            Room::Dressing => Room::Dark,
+            Room::Dressing => Room::Surfaces,
+            Room::Surfaces => Room::Dark,
             Room::Dark | Room::Stage | Room::Edit => Room::Arena,
         };
         *game = Game::new(other);
@@ -569,6 +582,28 @@ fn draw(
             .flat_map(|t| [t[0], t[2]])
             .chain(teeth.last().map(|t| t[1]));
         gizmos.linestrip_2d(points, spike);
+    }
+
+    // Oil and cushions: the outline of each coat.
+    for solid in sim
+        .level
+        .solids
+        .iter()
+        .filter(|s| s.surface != tarborn_sim::SurfaceKind::Plain && lines)
+    {
+        let color = match solid.surface {
+            tarborn_sim::SurfaceKind::Slippery => Color::srgb(0.3, 0.8, 0.5),
+            _ => Color::srgb(0.4, 0.5, 0.95),
+        };
+        let first = solid.vertices[0];
+        gizmos.linestrip_2d(
+            solid
+                .vertices
+                .iter()
+                .chain(std::iter::once(&first))
+                .map(|v| *v * PIXELS_PER_METER),
+            color,
+        );
     }
 
     for (i, enemy) in sim.enemies.iter().enumerate() {

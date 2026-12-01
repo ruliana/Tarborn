@@ -20,9 +20,9 @@ use std::path::Path;
 
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
-use tarborn_sim::EnemyKind;
+use tarborn_sim::{EnemyKind, SurfaceKind};
 
-use crate::chunk::{Chunk, EnemySlot, Meta, RewardSlot, Shape, Side, Socket, SocketKind};
+use crate::chunk::{Chunk, Coat, EnemySlot, Meta, RewardSlot, Shape, Side, Socket, SocketKind};
 use crate::grammar::{Access, CellPlan, Derivation, Opening, Section};
 use crate::reach::ReachModel;
 use crate::{ChunkError, Rng};
@@ -47,8 +47,11 @@ pub struct RealiseParams {
     pub run_up: f32,
     pub pit_depth: f32,
     pub spike_height: f32,
+    pub coat_height: f32,
     pub ceiling_share: Vec<f32>,
     pub pogo_gap_share: Vec<f32>,
+    pub spring_gap_share: Vec<f32>,
+    pub ice_length: f32,
     pub tunnel_length: Vec<f32>,
     pub tunnel_gap: Vec<f32>,
     pub tunnel_inset: f32,
@@ -393,6 +396,7 @@ impl Realiser {
             features: Vec::new(),
             solids: Vec::new(),
             hazards: Vec::new(),
+            coats: Vec::new(),
             enemies: Vec::new(),
             sockets: Vec::new(),
             reward_slots: Vec::new(),
@@ -755,10 +759,11 @@ impl Realiser {
         // The enemy standing on a Pogo pit's pillar.
         let mut pillar_enemy = None;
         match section {
-            Section::Gap | Section::Ceiling | Section::Pogo => {
+            Section::Gap | Section::Ceiling | Section::Pogo | Section::Ice | Section::Spring => {
                 if let Some(l) = self.pit(
                     raster,
                     hazards,
+                    &mut chunk.coats,
                     &mut placed,
                     o,
                     floor_l,
@@ -767,6 +772,9 @@ impl Realiser {
                     &mut rng,
                 ) {
                     landing = Some(l);
+                    if section == Section::Ice {
+                        self.oil(&mut chunk.coats, o, (floor_l, floor_r), l);
+                    }
                     if section == Section::Pogo
                         && let Some(&kind) = plan.enemies.first()
                     {
@@ -933,6 +941,24 @@ impl Realiser {
         ok
     }
 
+    /// Oil on the floor of an Ice section: along the approach before the run
+    /// up to the pit, and after the pit. The run up itself stays plain, so
+    /// there is somewhere to build speed.
+    fn oil(&self, coats: &mut Vec<Coat>, o: Vec2, floor: (f32, f32), pit: (f32, f32)) {
+        let p = &self.params;
+        let v = Vec2::new;
+        let strip = |from: f32, to: f32| {
+            (to - from >= p.grid).then(|| {
+                let slab = Rect::new(v(from, p.floor_low), v(to, p.floor_low + p.coat_height));
+                coat(SurfaceKind::Slippery, slab.shift(o))
+            })
+        };
+        let approach_end = pit.0 - p.run_up;
+        let before = strip(floor.0.max(approach_end - p.ice_length), approach_end);
+        let after = strip(pit.1, floor.1.min(pit.1 + p.ice_length));
+        coats.extend(before.into_iter().chain(after));
+    }
+
     /// A spiked pit (and for a ceiling crawl, a low ceiling over it) between
     /// `left` and `right`. Returns its span across x.
     #[allow(clippy::too_many_arguments)]
@@ -940,6 +966,7 @@ impl Realiser {
         &self,
         raster: &mut Raster,
         hazards: &mut Vec<Rect>,
+        coats: &mut Vec<Coat>,
         placed: &mut Placed,
         o: Vec2,
         left: f32,
@@ -958,6 +985,14 @@ impl Realiser {
             // Wider than any move crosses, or it isn't a Pogo pit at all.
             Section::Pogo => {
                 let width = RealiseParams::band(&p.pogo_gap_share, band) * self.reach.furthest(0.0);
+                if width > room {
+                    return None;
+                }
+                width
+            }
+            // Wider than a jump too: the cushion is the way over.
+            Section::Spring => {
+                let width = RealiseParams::band(&p.spring_gap_share, band) * jump;
                 if width > room {
                     return None;
                 }
@@ -983,7 +1018,13 @@ impl Realiser {
                 Rect::new(v(a, pit_floor), v(b, p.floor_low)).shift(o),
                 false,
             );
-            hazards.push(Rect::new(v(a, pit_floor), v(b, pit_floor + p.spike_height)).shift(o));
+            // Spikes on the pit's floor, or a cushion for a Spring.
+            if plan.section == Section::Spring {
+                let pad = Rect::new(v(a, pit_floor), v(b, pit_floor + p.coat_height));
+                coats.push(coat(SurfaceKind::Bouncy, pad.shift(o)));
+            } else {
+                hazards.push(Rect::new(v(a, pit_floor), v(b, pit_floor + p.spike_height)).shift(o));
+            }
             placed.keep_out.push(space);
             if ceiling {
                 let c0 = a - p.ceiling_overhang;
@@ -1279,4 +1320,12 @@ fn landing_span(side: Side, w: f32, len: f32) -> (f32, f32) {
 
 fn enemy_radius(kind: EnemyKind) -> f32 {
     tarborn_sim::Enemy::new(kind, Vec2::ZERO).radius
+}
+
+/// A box of coated surface.
+fn coat(kind: SurfaceKind, r: Rect) -> Coat {
+    Coat {
+        kind,
+        shape: Shape::Rect(r.min, r.max),
+    }
 }

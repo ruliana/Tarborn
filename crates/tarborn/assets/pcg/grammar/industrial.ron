@@ -44,6 +44,12 @@
         // through. Their angles and depths come from the band.
         (pick: Hill, weight: 2.0),
         (pick: Bowl, weight: 1.5),
+        // A spiked pit with oil before and after: jump with the speed you
+        // came with, and slide on the far side.
+        (pick: Ice, weight: 1.5),
+        // A pit with a cushion for a floor, too wide to jump: fall in and
+        // be thrown across.
+        (pick: Spring, weight: 1.5),
     ],
     // Chance a cell's floor meets its closed walls in arcs.
     round_chance: 0.35,

@@ -219,3 +219,41 @@ fn zero_round_chance_leaves_every_corner_square() {
             .all(|d| d.cells.iter().all(|c| !c.round))
     );
 }
+
+#[test]
+fn ice_lays_oil_and_spring_a_cushion_in_the_pit() {
+    use tarborn_pcg::Section;
+    use tarborn_sim::SurfaceKind;
+    let r = realiser();
+    let params = ChunkParams::default();
+    for (section, kind, spikes) in [
+        (Section::Ice, SurfaceKind::Slippery, true),
+        (Section::Spring, SurfaceKind::Bouncy, false),
+    ] {
+        let grammar = only(section);
+        let mut built = 0;
+        for (i, d) in derivations(&grammar, 31, 60, None).iter().enumerate() {
+            let out = r.realise(d, &format!("s{i}"));
+            out.chunk
+                .validate(&params)
+                .unwrap_or_else(|e| panic!("{d}: {e}"));
+            let asked = d.cells.iter().filter(|c| c.section == section).count();
+            let fell_back = out
+                .fallbacks
+                .iter()
+                .filter(|f| f.contains("didn't fit, traverse"))
+                .count();
+            let made = asked - fell_back.min(asked);
+            built += made;
+            let coats = out.chunk.coats.iter().filter(|c| c.kind == kind).count();
+            assert!(
+                made == 0 || coats > 0,
+                "{section:?} has no {kind:?} coat: {d}"
+            );
+            if made > 0 {
+                assert_eq!(!out.chunk.hazards.is_empty(), spikes, "{section:?}: {d}");
+            }
+        }
+        assert!(built > 10, "{section:?} built only {built} times");
+    }
+}

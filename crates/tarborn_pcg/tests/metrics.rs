@@ -21,6 +21,7 @@ fn gap(landing: f32) -> (Chunk, Goal) {
             Shape::Rect(v(land, 0.0), v(land + landing, top)),
         ],
         hazards: vec![],
+        coats: Vec::new(),
         enemies: vec![],
         sockets: vec![],
         reward_slots: vec![],

@@ -14,7 +14,7 @@ use tarborn_sim::Sim;
 
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets");
 
-const BUILT_IN: [(&str, &str); 3] = [
+const BUILT_IN: [(&str, &str); 4] = [
     (
         "training",
         include_str!("../assets/chunks/rooms/training.ron"),
@@ -23,6 +23,10 @@ const BUILT_IN: [(&str, &str); 3] = [
     (
         "dressing",
         include_str!("../assets/chunks/rooms/dressing.ron"),
+    ),
+    (
+        "surfaces",
+        include_str!("../assets/chunks/rooms/surfaces.ron"),
     ),
 ];
 

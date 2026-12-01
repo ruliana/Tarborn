@@ -18,14 +18,14 @@ pub mod params;
 
 pub use arena::{Arena, Phase};
 pub use beat::{BeatClock, BeatPosition, BeatSnap};
-pub use blob::{Blob, BlobParams, TarModes};
+pub use blob::{Blob, BlobParams, Rebound, SurfaceTable, SurfaceTraits, TarModes};
 pub use combat::{CombatParams, Projectile};
 pub use contact::ContactParams;
 pub use controller::{Controller, Event, FeelParams, HitKind, Intent};
 pub use enemy::{AttackPhase, Enemy, EnemyKind, EnemyParams, State};
 pub use fixtures::{ARENA_SPAWN, ARENA_VIEW};
 pub use hitbox::{Aim, Attacker, Hitbox, Push};
-pub use level::{Level, Solid};
+pub use level::{Level, Solid, SurfaceKind};
 pub use params::{ArenaParams, SimParams, WorldParams};
 
 use glam::Vec2;

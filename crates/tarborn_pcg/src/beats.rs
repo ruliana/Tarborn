@@ -18,6 +18,8 @@ const BUILT_IN_PARAMS: &str = include_str!("../../tarborn/assets/pcg/beats.ron")
 pub struct BeatParams {
     pub roll_min_speed: f32,
     pub roll_min_time: f32,
+    pub slide_min_speed: f32,
+    pub slide_min_time: f32,
     pub floor_normal_y: f32,
     pub ceiling_normal_y: f32,
     pub wall_normal_x: f32,
@@ -57,6 +59,10 @@ pub enum BeatKind {
     Drop,
     /// Rebounding with Jump held in the air.
     Bounce,
+    /// Thrown by a cushion.
+    Spring,
+    /// Carried along oil with nothing to push off.
+    Slide,
     Lunge,
     Pogo,
     Slam,
@@ -66,7 +72,7 @@ pub enum BeatKind {
 }
 
 impl BeatKind {
-    pub const ALL: [BeatKind; 12] = [
+    pub const ALL: [BeatKind; 14] = [
         BeatKind::Roll,
         BeatKind::Jump,
         BeatKind::Burst,
@@ -74,6 +80,8 @@ impl BeatKind {
         BeatKind::StickCeiling,
         BeatKind::Drop,
         BeatKind::Bounce,
+        BeatKind::Spring,
+        BeatKind::Slide,
         BeatKind::Lunge,
         BeatKind::Pogo,
         BeatKind::Slam,
@@ -140,6 +148,7 @@ pub struct BeatDetector {
     params: BeatParams,
     beats: Vec<Beat>,
     roll: Stretch,
+    slide: Stretch,
     wall: Stretch,
     ceiling: Stretch,
     air: Option<Air>,
@@ -163,6 +172,7 @@ impl BeatDetector {
             params,
             beats: Vec::new(),
             roll: Stretch::default(),
+            slide: Stretch::default(),
             wall: Stretch::default(),
             ceiling: Stretch::default(),
             air: None,
@@ -219,10 +229,15 @@ impl BeatDetector {
                 }
                 Event::SlamStarted => self.last_launch = Some(tick),
                 Event::Slammed { .. } => self.push(tick, BeatKind::Slam, vec![], at),
-                Event::Bounced { .. } => {
+                Event::Bounced { sprung, .. } => {
                     let gap = ticks(p.bounce_min_gap);
                     if self.last_bounce.is_none_or(|t| tick >= t + gap) {
-                        self.push(tick, BeatKind::Bounce, vec![], at);
+                        let kind = if sprung {
+                            BeatKind::Spring
+                        } else {
+                            BeatKind::Bounce
+                        };
+                        self.push(tick, kind, vec![], at);
                     }
                     self.last_bounce = Some(tick);
                     self.last_launch = Some(tick);
@@ -295,6 +310,19 @@ impl BeatDetector {
             ticks(p.roll_min_time),
         ) {
             self.push(since, BeatKind::Roll, vec![], at);
+        }
+        let oil = sim
+            .blob
+            .kinds
+            .iter()
+            .zip(&sim.blob.contacts)
+            .any(|(k, c)| c.is_some() && *k == tarborn_sim::SurfaceKind::Slippery);
+        if let Some(since) = self.slide.update(
+            floor && oil && speed >= p.slide_min_speed,
+            tick,
+            ticks(p.slide_min_time),
+        ) {
+            self.push(since, BeatKind::Slide, vec![], at);
         }
         let stick = ticks(p.stick_min_time);
         if let Some(since) = self.wall.update(sticky && wall && !floor, tick, stick) {

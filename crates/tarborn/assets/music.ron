@@ -238,6 +238,7 @@
         "lunge": (hit: "lunge", strength: Full),
         "slam": (hit: "slam", strength: Speed),
         "bounce": (hit: "bounce", strength: Full),
+        "spring": (hit: "bounce", strength: Full),
         "hit_lunge": (hit: "hit", strength: Full),
         "hit_slam": (hit: "hit", strength: Full),
         "hit_shockwave": (hit: "hit", strength: Full),

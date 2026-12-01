@@ -25,9 +25,10 @@ pub mod tutorial;
 pub mod verify;
 
 pub use chunk::{
-    Chunk, ChunkError, ChunkParams, EnemySlot, Meta, Pacifist, RewardSlot, Route, Scores, Shape,
-    Side, Socket, SocketKind, Via, solid_bounds,
+    Chunk, ChunkError, ChunkParams, Coat, EnemySlot, Meta, Pacifist, RewardSlot, Route, Scores,
+    Shape, Side, Socket, SocketKind, Via, solid_bounds,
 };
+pub use feature::SurfaceProperty;
 
 pub use assemble::{
     Assembler, FightShortcut, FightSigns, Sign, Stage, StageExit, StageParams, StageReport,

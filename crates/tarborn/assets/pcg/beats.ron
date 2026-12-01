@@ -4,6 +4,10 @@
     // Rolling: on the ground, moving at least this fast, for at least this long.
     roll_min_speed: 2.0,
     roll_min_time: 0.15,
+    // Sliding: carried along oil (nothing under the blob grips) at least
+    // this fast, for at least this long.
+    slide_min_speed: 3.0,
+    slide_min_time: 0.2,
     // A contact normal with y above this is a floor, below the ceiling
     // value a ceiling, and with |x| above the wall value a wall.
     floor_normal_y: 0.5,

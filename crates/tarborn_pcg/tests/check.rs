@@ -51,6 +51,7 @@ fn hall(wall: f32) -> Chunk {
         features: vec![],
         solids,
         hazards: vec![],
+        coats: Vec::new(),
         enemies: vec![],
         sockets: vec![walk(Side::Left, 3.0), walk(Side::Right, 3.0)],
         reward_slots: vec![],

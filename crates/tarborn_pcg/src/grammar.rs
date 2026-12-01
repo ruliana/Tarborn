@@ -137,10 +137,17 @@ pub enum Section {
     /// A bowl in the floor, a circular arc: roll down it and use the speed
     /// to come up the far side.
     Bowl,
+    /// A spiked pit like a Gap, but oil lies before it and after it: Tar
+    /// can't brake or steer on the oil, so the jump has to be made with the
+    /// speed it came with, and what it lands on carries it on.
+    Ice,
+    /// A pit too wide to jump with a cushion for a floor: fall in and be
+    /// thrown out the far side. No spikes; it is the bounce that matters.
+    Spring,
 }
 
 impl Section {
-    pub const ALL: [Section; 8] = [
+    pub const ALL: [Section; 10] = [
         Section::Traverse,
         Section::Gap,
         Section::Ceiling,
@@ -149,6 +156,8 @@ impl Section {
         Section::Tunnel,
         Section::Hill,
         Section::Bowl,
+        Section::Ice,
+        Section::Spring,
     ];
 
     /// Whether the section digs a pit into the floor (so it can't share the
@@ -156,7 +165,12 @@ impl Section {
     pub fn pit(self) -> bool {
         matches!(
             self,
-            Section::Gap | Section::Ceiling | Section::Pogo | Section::Bowl
+            Section::Gap
+                | Section::Ceiling
+                | Section::Pogo
+                | Section::Bowl
+                | Section::Ice
+                | Section::Spring
         )
     }
 
@@ -170,6 +184,8 @@ impl Section {
             Section::Pogo => &[BeatKind::Jump, BeatKind::Lunge, BeatKind::Pogo],
             Section::Tunnel => &[BeatKind::Fight],
             Section::Hill | Section::Bowl => &[BeatKind::Roll],
+            Section::Ice => &[BeatKind::Jump, BeatKind::Slide],
+            Section::Spring => &[BeatKind::Spring],
         }
     }
 }

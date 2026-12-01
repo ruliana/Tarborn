@@ -3,6 +3,7 @@
 //! in play. Every number comes from `visuals.ron` (see [`tuning`]).
 
 pub mod baton;
+mod coats;
 mod dressing;
 mod face;
 mod fill;
@@ -45,6 +46,8 @@ const MAX_TAR_POINTS: usize = 32;
 const LEVEL_Z: f32 = -10.0;
 /// Above the dressing's hanging parts, below the actors.
 const STAINS_Z: f32 = -8.5;
+/// Oil and cushions: over the dressing's ground, under the stains.
+const COATS_Z: f32 = -8.75;
 const ACTORS_Z: f32 = 1.0;
 const TAR_Z: f32 = 2.0;
 /// Covers everything in the dark room, except the eyes above it.
@@ -86,6 +89,7 @@ impl Plugin for VisualsPlugin {
                 apply_look,
                 dressing::systems(),
                 build_level,
+                coats::update,
                 observe_events,
                 build_actors,
                 update_dark,
@@ -209,6 +213,7 @@ fn cycle_look(mut toggles: ResMut<Toggles>, mut look: ResMut<Look>) {
 
 type AnyLayer = Or<(
     With<LevelLayer>,
+    With<coats::CoatLayer>,
     With<ActorsLayer>,
     With<TarLayer>,
     With<StainsLayer>,
@@ -261,6 +266,12 @@ fn spawn_layers(
         })),
         Transform::from_xyz(0.0, 0.0, DARK_Z),
         Visibility::Hidden,
+    ));
+    commands.spawn((
+        coats::CoatLayer,
+        Mesh2d(meshes.add(Fill::default().into_mesh())),
+        MeshMaterial2d(plain.clone()),
+        Transform::from_xyz(0.0, 0.0, COATS_Z),
     ));
     commands.spawn((
         LevelLayer,

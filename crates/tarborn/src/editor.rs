@@ -17,7 +17,7 @@ use tarborn_pcg::metrics::{MetricParams, Metrics};
 use tarborn_pcg::tape::Tape;
 use tarborn_pcg::{
     BeatParams, Chunk, ChunkParams, Feature, Pacifist, Planner, PlannerParams, RealiseParams,
-    Shape, SocketKind, Verifier, VerifyParams, assets_dir,
+    Shape, SocketKind, SurfaceProperty, Verifier, VerifyParams, assets_dir,
 };
 use tarborn_sim::{EnemyKind, Intent};
 
@@ -37,10 +37,24 @@ pub enum Tool {
     Slope,
     Arc,
     Spikes,
+    Oil,
+    Cushion,
     Enemy,
     Socket,
     Spawn,
     Sign,
+}
+
+impl Tool {
+    /// The surface property a tool lays along a surface, if it does.
+    fn property(self) -> Option<SurfaceProperty> {
+        match self {
+            Tool::Spikes => Some(SurfaceProperty::Spikes),
+            Tool::Oil => Some(SurfaceProperty::Slippery),
+            Tool::Cushion => Some(SurfaceProperty::Bouncy),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -938,16 +952,19 @@ fn editor_input(
                     s.arc_pts.clear();
                 }
             }
-            // Spikes: one click covers the whole surface; Shift-click, then
-            // click, covers just the stretch between.
-            (Tool::Spikes, None) if shift => s.drag = Some(Drag { world }),
-            (Tool::Spikes, None) => {
-                if !s.editor.add_spikes(world, None) {
+            // Spikes, oil, cushions: one click covers the whole surface;
+            // Shift-click, then click, covers just the stretch between.
+            (tool, None) if tool.property().is_some() && shift => s.drag = Some(Drag { world }),
+            (tool, None) if tool.property().is_some() => {
+                if !s.editor.add_surface(tool.property().unwrap(), world, None) {
                     s.status = s.no_surface();
                 }
             }
-            (Tool::Spikes, Some(a)) => {
-                if !s.editor.add_spikes(a.world, Some(world)) {
+            (tool @ (Tool::Spikes | Tool::Oil | Tool::Cushion), Some(a)) => {
+                if !s
+                    .editor
+                    .add_surface(tool.property().unwrap(), a.world, Some(world))
+                {
                     s.status = s.no_surface();
                 }
             }
@@ -1285,6 +1302,9 @@ fn editor_draw(
                 {
                     outline(&mut gizmos, &shape_vertices(shape), faint);
                 }
+                for (_, _, shape) in s.editor.built.coats.iter().filter(|(f, ..)| *f == i) {
+                    outline(&mut gizmos, &shape_vertices(shape), faint);
+                }
             }
             Some(tarborn_pcg::editor::Picked::Enemy(i)) => {
                 gizmos.circle_2d(px(chunk.enemies[i].at), 0.6 * PIXELS_PER_METER, faint);
@@ -1338,7 +1358,7 @@ fn editor_draw(
         }
     }
     // Spikes: the surface they would cover, lit before the click.
-    if s.tool == Tool::Spikes && s.drag.is_none() {
+    if s.tool.property().is_some() && s.drag.is_none() {
         for (a, b) in s.editor.surface_at(world).unwrap_or_default() {
             gizmos.line_2d(px(a), px(b), preview);
         }
@@ -1348,7 +1368,7 @@ fn editor_draw(
             Tool::Ground => {
                 boxed(&mut gizmos, s.editor.snap(drag.world), at, preview);
             }
-            Tool::Spikes => {
+            tool if tool.property().is_some() => {
                 gizmos.line_2d(px(drag.world), px(world), preview);
             }
             Tool::Slope => {

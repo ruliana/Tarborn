@@ -10,6 +10,7 @@
         ("training", "Training room"),
         ("arena", "Arena"),
         ("dressing", "Dressing room"),
+        ("surfaces", "Surfaces room"),
         ("dark", "Dark room"),
     ],
     // A stage ends when the blob's centre is this far (metres) inside its

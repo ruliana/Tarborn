@@ -387,11 +387,9 @@ impl Editor {
         self.edit(|e| e.chunk.features.push(arc))
     }
 
-    /// The ground surface under `at` as a chain of edges, each running with
-    /// open air on its right. It follows the surface round slight bends
-    /// (arc pieces, ground made of several boxes) and stops at the first
-    /// angle sharper than `spike_corner_degrees`.
-    pub fn surface_at(&self, at: Vec2) -> Option<Vec<(Vec2, Vec2)>> {
+    /// Every stretch of ground edge with open air in front of it, as
+    /// `(from, to)` with the air on the right.
+    fn open_edges(&self) -> Vec<(Vec2, Vec2)> {
         let p = &self.params;
         let mut edges: Vec<(Vec2, Vec2)> = Vec::new();
         for solid in &self.chunk.solids {
@@ -428,6 +426,16 @@ impl Editor {
                 }
             }
         }
+        edges
+    }
+
+    /// The ground surface under `at` as a chain of edges, each running with
+    /// open air on its right. It follows the surface round slight bends
+    /// (arc pieces, ground made of several boxes) and stops at the first
+    /// angle sharper than `spike_corner_degrees`.
+    pub fn surface_at(&self, at: Vec2) -> Option<Vec<(Vec2, Vec2)>> {
+        let p = &self.params;
+        let edges = self.open_edges();
         let start = edges
             .iter()
             .map(|&e| (e, distance_to_segment(at, e.0, e.1)))

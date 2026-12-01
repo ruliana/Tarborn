@@ -1,18 +1,8 @@
 // The chunk editor's rules. Units are metres. Everything the editor snaps,
 // sizes or limits is here, so it can be tuned without touching code.
 (
-    // The editor snaps to chunk.ron's cell divided by this.
-    grid_divisions: 1,
     // Undo steps kept.
     history_limit: 200,
-    // Arcs are built from convex pieces (the simulation's solids are convex):
-    // one piece per this many degrees of arc, at most.
-    arc_segment_degrees: 15.0,
-    // Neighbouring arc pieces overlap by this much so the blob rolls over the
-    // seams without catching (as the realiser's merged solids do).
-    arc_overlap: 0.02,
-    // Pieces thinner than this are dropped when erasing cuts a box.
-    min_extent: 0.25,
     // How close a click must be to pick a point object (enemy, pickup, spawn).
     pick_radius: 0.6,
     // Width of a socket made by dragging along a border, before snapping.
@@ -21,13 +11,12 @@
     // sockets, in metres. Size comes from the realiser's screen size.
     blank_wall: 1.0,
     blank_opening: 3.0,
-    // Spikes stand this deep on the surface they cover, in metres.
-    spike_height: 0.3,
+    // Arc angles snap to a multiple of this many degrees, so a curve ends
+    // square with the grid and meets walls and floors.
+    arc_angle_snap: 15.0,
     // Spikes follow a surface round bends up to this many degrees (above
     // the arc piece step, so a curve is one surface); a sharper corner ends them.
     spike_corner_degrees: 20.0,
-    // How far outside an edge to look to tell open air from buried ground.
-    surface_probe: 0.05,
     // Edges whose ends are this close count as joined.
     join_tolerance: 0.05,
     // How near (metres) the blob must be for a sign's words to show.

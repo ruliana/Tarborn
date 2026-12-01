@@ -12,6 +12,7 @@ pub mod beats;
 pub mod check;
 pub mod chunk;
 pub mod editor;
+pub mod feature;
 pub mod generate;
 pub mod grammar;
 pub mod library;
@@ -32,6 +33,7 @@ pub use assemble::{
     Assembler, FightShortcut, FightSigns, Sign, Stage, StageExit, StageParams, StageReport,
 };
 pub use beats::{Beat, BeatDetector, BeatKind, BeatParams};
+pub use feature::Feature;
 pub use generate::{Accepted, GenerateParams, Generator, Outcome};
 pub use grammar::{
     Access, CellPlan, Derivation, Grammar, Opening, Proposer, Section, WeightedProposer,
@@ -40,7 +42,7 @@ pub use planner::{Goal, Plan, Planner, PlannerParams, Solution, vary_enemies};
 pub use reach::{MoveReach, ReachModel, ReachParams};
 pub use realise::{Raster, RealiseParams, Realised, Realiser, Rect};
 pub use tape::{Buttons, Change, Run, Tape, play, play_until};
-pub use tutorial::{Notice, Part, Piece, Skill, Span, Tutorial};
+pub use tutorial::{Notice, Piece, Skill, Span, Tutorial};
 pub use verify::{Tried, Verifier, VerifyParams};
 
 use std::path::PathBuf;

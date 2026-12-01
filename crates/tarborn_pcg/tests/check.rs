@@ -48,6 +48,7 @@ fn hall(wall: f32) -> Chunk {
         id: "hall".into(),
         meta: Default::default(),
         bounds: (v(0.0, 0.0), v(16.0, 8.0)),
+        features: vec![],
         solids,
         hazards: vec![],
         enemies: vec![],

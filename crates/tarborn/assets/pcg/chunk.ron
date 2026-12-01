@@ -12,4 +12,16 @@
     socket_clear_samples: 9,
     // How far inside the chunk that check looks.
     socket_clear_inset: 0.25,
+    // Curves (arcs, hills, bowls) are cut into convex pieces: fine enough that
+    // a piece's chord stays within this many metres of the circle...
+    arc_tolerance: 0.02,
+    // ...and never wider than this many degrees, however small the circle.
+    arc_max_step_degrees: 15.0,
+    // Neighbouring pieces overlap by this much so the blob rolls over the
+    // seams without catching.
+    arc_overlap: 0.02,
+    // Spikes stand this deep on the surface they cover, in metres.
+    spike_height: 0.3,
+    // How far behind a surface to look to tell ground from open air.
+    surface_probe: 0.05,
 )

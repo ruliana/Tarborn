@@ -16,8 +16,8 @@ use tarborn_pcg::editor::{Editor, EditorParams, Hang};
 use tarborn_pcg::metrics::{MetricParams, Metrics};
 use tarborn_pcg::tape::Tape;
 use tarborn_pcg::{
-    BeatParams, Chunk, ChunkParams, Pacifist, Planner, PlannerParams, RealiseParams, Shape,
-    SocketKind, Verifier, VerifyParams, assets_dir,
+    BeatParams, Chunk, ChunkParams, Feature, Pacifist, Planner, PlannerParams, RealiseParams,
+    Shape, SocketKind, Verifier, VerifyParams, assets_dir,
 };
 use tarborn_sim::{EnemyKind, Intent};
 
@@ -377,30 +377,15 @@ impl EditSession {
         self.refresh();
     }
 
-    /// Cell-aligned box covering every grid cell between two points.
-    fn cells(&self, a: Vec2, b: Vec2) -> (Vec2, Vec2) {
-        let s = self.step();
-        let lo = a.min(b);
-        let hi = a.max(b);
-        ((lo / s).floor() * s, ((hi / s).floor() + Vec2::ONE) * s)
-    }
-
     /// The arc being placed, as far as the clicks and the pointer define
-    /// it: centre, inner and outer radius, start and end angles in degrees.
-    fn arc_of(&self, pointer: Vec2) -> Option<(Vec2, f32, f32, f32, f32)> {
+    /// it: the same feature the last click will add.
+    fn arc_of(&self, pointer: Vec2) -> Option<Feature> {
         let [center, start] = self.arc_pts[..] else {
             return None;
         };
-        let (c, radius, from, to) =
-            self.editor
-                .arc_points(center, start, pointer, self.arc_flip)?;
         let squares = *self.ui.arc_thicknesses.get(self.thickness)?;
-        let inner = if squares == 0 {
-            0.0
-        } else {
-            (radius - squares as f32 * self.step()).max(0.0)
-        };
-        Some((c, inner, radius, from, to))
+        self.editor
+            .arc_feature(center, start, pointer, squares, self.arc_flip)
     }
 
     /// Applies the keys typed into the sign being written. Returns whether
@@ -839,9 +824,10 @@ fn editor_input(
                 if s.arc_pts.len() < 2 {
                     s.arc_pts.push(world);
                 } else {
-                    if let Some((c, inner, outer, from, to)) = s.arc_of(world) {
-                        s.editor.add_arc(c, inner, outer, from, to);
-                    }
+                    let squares = s.ui.arc_thicknesses.get(s.thickness).copied().unwrap_or(0);
+                    let (start, flip) = (s.arc_pts[1], s.arc_flip);
+                    let center = s.arc_pts[0];
+                    s.editor.add_arc_points(center, start, world, squares, flip);
                     s.arc_pts.clear();
                 }
             }
@@ -856,8 +842,7 @@ fn editor_input(
             }
             (_, None) => s.drag = Some(Drag { world }),
             (Tool::Ground, Some(a)) => {
-                let (lo, hi) = s.cells(a.world, world);
-                s.editor.paint_box(lo, hi);
+                s.editor.paint_box(a.world, world);
             }
             (Tool::Slope, Some(a)) => {
                 let hang = if s.ceiling {
@@ -881,8 +866,7 @@ fn editor_input(
             s.arc_pts.clear();
             s.drag = None;
         } else if let Some(first) = s.erase.take() {
-            let (lo, hi) = s.cells(first.world, world);
-            s.editor.erase_box(lo, hi);
+            s.editor.erase_box(first.world, world);
         } else if !s.editor.delete_at(world) {
             s.erase = Some(Drag { world });
         }
@@ -1128,11 +1112,17 @@ fn editor_draw(
     if s.drag.is_none() && s.erase.is_none() {
         let faint = color((c.erase.0, c.erase.1, c.erase.2, c.erase.3 * 0.5));
         match s.editor.pick(world) {
-            Some(tarborn_pcg::editor::Picked::Solid(i)) => {
-                outline(&mut gizmos, &shape_vertices(&chunk.solids[i]), faint)
-            }
-            Some(tarborn_pcg::editor::Picked::Hazard(i)) => {
-                outline(&mut gizmos, &shape_vertices(&chunk.hazards[i]), faint)
+            Some(tarborn_pcg::editor::Picked::Feature(i)) => {
+                for (_, shape) in s
+                    .editor
+                    .built
+                    .solids
+                    .iter()
+                    .chain(&s.editor.built.hazards)
+                    .filter(|(f, _)| *f == i)
+                {
+                    outline(&mut gizmos, &shape_vertices(shape), faint);
+                }
             }
             Some(tarborn_pcg::editor::Picked::Enemy(i)) => {
                 gizmos.circle_2d(px(chunk.enemies[i].at), 0.6 * PIXELS_PER_METER, faint);
@@ -1167,17 +1157,10 @@ fn editor_draw(
             }
             Some(&start) => {
                 gizmos.line_2d(px(center), px(start), preview);
-                if let Some((c, inner, outer, from, to)) = s.arc_of(world) {
-                    let n = ((to - from).abs() / 6.0).ceil().max(2.0) as usize;
-                    let at_r = |r: f32, k: usize| {
-                        let deg = from + (to - from) * k as f32 / n as f32;
-                        px(c + Vec2::from_angle(deg.to_radians()) * r)
-                    };
-                    gizmos.linestrip_2d((0..=n).map(|k| at_r(outer, k)), preview);
-                    if inner > 0.0 {
-                        gizmos.linestrip_2d((0..=n).map(|k| at_r(inner, k)), preview);
+                if let Some(arc) = s.arc_of(world) {
+                    for polygon in arc.ground(&s.editor.chunk_params) {
+                        outline(&mut gizmos, &polygon, preview);
                     }
-                    gizmos.line_2d(px(c), px(world), preview);
                 }
             }
         }
@@ -1191,8 +1174,7 @@ fn editor_draw(
     if let Some(drag) = s.drag {
         match s.tool {
             Tool::Ground => {
-                let (lo, hi) = s.cells(drag.world, world);
-                boxed(&mut gizmos, lo, hi, preview);
+                boxed(&mut gizmos, s.editor.snap(drag.world), at, preview);
             }
             Tool::Spikes => {
                 gizmos.line_2d(px(drag.world), px(world), preview);
@@ -1201,12 +1183,14 @@ fn editor_draw(
                 let (a, b) = (s.editor.snap(drag.world), at);
                 if a.x != b.x && a.y != b.y {
                     let (lo, hi) = if a.y < b.y { (a, b) } else { (b, a) };
-                    let tri = if s.ceiling {
-                        [hi, Vec2::new(lo.x, hi.y), lo]
-                    } else {
-                        [lo, Vec2::new(hi.x, lo.y), hi]
+                    let ramp = Feature::Ramp {
+                        from: lo,
+                        to: hi,
+                        base: if s.ceiling { hi.y } else { lo.y },
                     };
-                    outline(&mut gizmos, &tri, preview);
+                    for polygon in ramp.ground(&s.editor.chunk_params) {
+                        outline(&mut gizmos, &polygon, preview);
+                    }
                 }
             }
             Tool::Socket => {
@@ -1216,8 +1200,7 @@ fn editor_draw(
         }
     }
     if let Some(drag) = s.erase {
-        let (lo, hi) = s.cells(drag.world, world);
-        boxed(&mut gizmos, lo, hi, color(c.erase));
+        boxed(&mut gizmos, s.editor.snap(drag.world), at, color(c.erase));
     }
 }
 

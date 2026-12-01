@@ -7,7 +7,7 @@
     skills: [Jump],
     required: true,
     bounds: ((0.0, 0.0), (40.0, 18.0)),
-    solids: [
+    features: [
         Rect((0.0, 0.0), (21.0, 6.0)),
         Rect((21.0, 0.0), (30.0, 3.0)),
         // The far wall leans over the pit, so it can't be rolled up.

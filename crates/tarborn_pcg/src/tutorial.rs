@@ -18,114 +18,11 @@ use std::path::Path;
 
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
-use tarborn_sim::level::arc_points;
 use tarborn_sim::{Level, Sim};
 
-use crate::chunk::{Chunk, ChunkError, ChunkParams, EnemySlot, Meta, Shape, Side, Socket};
+use crate::chunk::{Chunk, ChunkError, ChunkParams, EnemySlot, Meta, Side, Socket};
+use crate::feature::Feature;
 use crate::planner::{JumpUse, Macro};
-
-/// One piece of authored geometry.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub enum Part {
-    /// An axis-aligned box: minimum and maximum corners.
-    Rect(Vec2, Vec2),
-    /// A convex polygon.
-    Poly(Vec<Vec2>),
-    /// A slope: the top edge runs from `from` to `to`, and the solid goes
-    /// straight down from it to the height `base`. Any angle.
-    Ramp { from: Vec2, to: Vec2, base: f32 },
-    /// A round hill: the arc of a circle round `center` from angle `from`
-    /// to angle `to` (degrees, counter-clockwise from the right), closed by
-    /// a flat bottom at height `base`. One convex solid, so the top is
-    /// smooth.
-    Cap {
-        center: Vec2,
-        radius: f32,
-        from: f32,
-        to: f32,
-        base: f32,
-        segments: usize,
-    },
-    /// A curved band round `center`, from angle `from` to angle `to` in
-    /// degrees (counter-clockwise from the right), cut into `segments`
-    /// convex slices. The band lies from `radius` out to `radius +
-    /// thickness`: a positive thickness is solid outside the circle (a
-    /// bowl or an arch seen from below, the surface faces the centre), a
-    /// negative one solid inside it (a hill, the surface faces away).
-    Arc {
-        center: Vec2,
-        radius: f32,
-        from: f32,
-        to: f32,
-        thickness: f32,
-        segments: usize,
-    },
-}
-
-impl Part {
-    /// The convex polygons this part is made of.
-    pub fn polygons(&self) -> Vec<Vec<Vec2>> {
-        match self {
-            Part::Rect(min, max) => vec![vec![
-                *min,
-                Vec2::new(max.x, min.y),
-                *max,
-                Vec2::new(min.x, max.y),
-            ]],
-            Part::Poly(vertices) => vec![vertices.clone()],
-            Part::Ramp { from, to, base } => {
-                let mut polygon =
-                    vec![*from, *to, Vec2::new(to.x, *base), Vec2::new(from.x, *base)];
-                // A ramp that ends on its base is a triangle.
-                polygon.dedup();
-                vec![polygon]
-            }
-            Part::Cap {
-                center,
-                radius,
-                from,
-                to,
-                base,
-                segments,
-            } => {
-                let mut polygon = arc_points(
-                    *center,
-                    *radius,
-                    from.to_radians(),
-                    to.to_radians(),
-                    *segments,
-                );
-                let (first, last) = (polygon[0], polygon[polygon.len() - 1]);
-                polygon.push(Vec2::new(last.x, *base));
-                polygon.push(Vec2::new(first.x, *base));
-                vec![polygon]
-            }
-            Part::Arc {
-                center,
-                radius,
-                from,
-                to,
-                thickness,
-                segments,
-            } => {
-                let (a, b) = (from.to_radians(), to.to_radians());
-                let near = arc_points(*center, *radius, a, b, *segments);
-                let far = arc_points(*center, radius + thickness, a, b, *segments);
-                near.windows(2)
-                    .zip(far.windows(2))
-                    .map(|(n, f)| vec![n[0], n[1], f[1], f[0]])
-                    .collect()
-            }
-        }
-    }
-
-    fn shapes(&self) -> Vec<Shape> {
-        match self {
-            Part::Rect(min, max) => vec![Shape::Rect(*min, *max)],
-            _ => self.polygons().into_iter().map(Shape::Poly).collect(),
-        }
-    }
-}
 
 /// A sign: a board on a post, standing on the floor, that explains a lesson.
 /// The board shows the lesson's number and an arrow; the words appear on
@@ -212,9 +109,8 @@ pub struct Piece {
     pub required: bool,
     /// Minimum and maximum corners.
     pub bounds: (Vec2, Vec2),
-    pub solids: Vec<Part>,
-    #[serde(default)]
-    pub hazards: Vec<Part>,
+    /// The ground and the spikes.
+    pub features: Vec<Feature>,
     #[serde(default)]
     pub enemies: Vec<EnemySlot>,
     /// The first is the way in, the last the way out.
@@ -231,18 +127,18 @@ impl Piece {
         ron::from_str(text).map_err(|e| ChunkError::Parse(e.to_string()))
     }
 
-    /// The piece as a chunk, for the editor. Ramps and caps become plain
-    /// convex shapes.
-    pub fn to_chunk(&self) -> Chunk {
-        Chunk {
+    /// The piece as a chunk, for the editor: the same features.
+    pub fn to_chunk(&self, params: &ChunkParams) -> Chunk {
+        let mut chunk = Chunk {
             id: self.id.clone(),
             meta: Meta {
                 generator: "hand-built".to_string(),
                 ..Meta::default()
             },
             bounds: self.bounds,
-            solids: self.solids.iter().flat_map(Part::shapes).collect(),
-            hazards: self.hazards.iter().flat_map(Part::shapes).collect(),
+            features: self.features.clone(),
+            solids: Vec::new(),
+            hazards: Vec::new(),
             enemies: self.enemies.clone(),
             sockets: self.sockets.clone(),
             reward_slots: Vec::new(),
@@ -252,30 +148,18 @@ impl Piece {
             view: None,
             waves: Vec::new(),
             notices: self.notices.clone(),
-        }
+        };
+        chunk.compile(params);
+        chunk
     }
 
     /// This piece with the geometry, enemies, openings and signs of an
-    /// edited chunk. What the editor did not change keeps its original form
-    /// (a ramp stays a ramp); what it did becomes plain shapes. The lesson,
-    /// its skills and its other settings are kept.
+    /// edited chunk. Features are the same on both sides, so nothing is
+    /// lost; the lesson, its skills and its other settings are kept.
     pub fn with_chunk(&self, chunk: &Chunk) -> Piece {
-        let before = self.to_chunk();
-        let parts = |old: &[Part], was: &[Shape], now: &[Shape]| -> Vec<Part> {
-            if was == now {
-                return old.to_vec();
-            }
-            now.iter()
-                .map(|shape| match shape {
-                    Shape::Rect(min, max) => Part::Rect(*min, *max),
-                    Shape::Poly(v) => Part::Poly(v.clone()),
-                })
-                .collect()
-        };
         Piece {
             bounds: chunk.bounds,
-            solids: parts(&self.solids, &before.solids, &chunk.solids),
-            hazards: parts(&self.hazards, &before.hazards, &chunk.hazards),
+            features: chunk.features.clone(),
             enemies: chunk.enemies.clone(),
             sockets: chunk.sockets.clone(),
             notices: chunk.notices.clone(),
@@ -374,6 +258,7 @@ impl Tutorial {
                 ..Meta::default()
             },
             bounds: first.bounds,
+            features: Vec::new(),
             solids: Vec::new(),
             hazards: Vec::new(),
             enemies: Vec::new(),
@@ -418,20 +303,9 @@ impl Tutorial {
                 shift = a + *out_shift - b;
             }
             let at = |p: Vec2| p + shift;
-            chunk.solids.extend(
-                piece
-                    .solids
-                    .iter()
-                    .flat_map(Part::shapes)
-                    .map(|s| shifted(&s, shift)),
-            );
-            chunk.hazards.extend(
-                piece
-                    .hazards
-                    .iter()
-                    .flat_map(Part::shapes)
-                    .map(|s| shifted(&s, shift)),
-            );
+            chunk
+                .features
+                .extend(piece.features.iter().map(|f| f.shifted(shift)));
             chunk.enemies.extend(
                 piece
                     .enemies
@@ -480,6 +354,7 @@ impl Tutorial {
                 "a piece sticks out past the stage's first or last opening",
             ));
         }
+        chunk.compile(params);
         chunk.bounds = (min, max);
         chunk.sockets = vec![
             entry,
@@ -552,12 +427,5 @@ fn opposite(side: Side) -> Side {
         Side::Right => Side::Left,
         Side::Top => Side::Bottom,
         Side::Bottom => Side::Top,
-    }
-}
-
-fn shifted(shape: &Shape, by: Vec2) -> Shape {
-    match shape {
-        Shape::Rect(a, b) => Shape::Rect(*a + by, *b + by),
-        Shape::Poly(v) => Shape::Poly(v.iter().map(|p| *p + by).collect()),
     }
 }

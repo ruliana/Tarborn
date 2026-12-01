@@ -15,6 +15,7 @@ fn gap(landing: f32) -> (Chunk, Goal) {
         id: format!("gap-{landing}"),
         meta: Default::default(),
         bounds: (v(0.0, -40.0), v(30.0, 10.0)),
+        features: vec![],
         solids: vec![
             Shape::Rect(v(0.0, 0.0), v(6.0, top)),
             Shape::Rect(v(land, 0.0), v(land + landing, top)),

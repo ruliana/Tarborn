@@ -7,5 +7,7 @@
         "01-roll",
         "02-jump",
         "03-hold-jump",
+        "04-grip",
+        "05-burst",
     ],
 )

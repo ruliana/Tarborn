@@ -1,0 +1,32 @@
+// Lesson 5: Grip, then Jump. Hold Grip to crouch and charge, then press
+// Jump to burst: a launch much higher than any jump, in the direction of
+// the stick. The ledge is 6.5 m up with its lip leaning out, so it can't be
+// rolled up. Climbing it with Grip works too; the burst is the quick way.
+// The floor's top is at y = 6.
+(
+    id: "05-burst",
+    teaches: "Grip then Jump: burst",
+    skills: [Burst],
+    required: false,
+    bounds: ((0.0, 0.0), (50.0, 24.0)),
+    solids: [
+        Rect((0.0, 0.0), (50.0, 6.0)),
+        Rect((0.0, 9.0), (1.0, 23.0)),
+        Rect((49.0, 15.5), (50.0, 23.0)),
+        Rect((0.0, 23.0), (50.0, 24.0)),
+        // A ledge 6.5 m up, its face leaning out 2 m.
+        Poly([(28.0, 6.0), (50.0, 6.0), (50.0, 12.5), (26.0, 12.5)]),
+    ],
+    sockets: [
+        (side: Left, at: 7.5, width: 3.0, kind: Walk),
+        (side: Right, at: 14.0, width: 3.0, kind: Climb),
+    ],
+    notices: [
+        (
+            at: (10.0, 6.0),
+            title: "Burst",
+            text: "Hold Grip to crouch and charge, then press Jump.\nTilt the stick to aim. Charge longer for a harder launch.",
+            reach: 10.0,
+        ),
+    ],
+)

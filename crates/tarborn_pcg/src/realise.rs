@@ -390,6 +390,7 @@ impl Realiser {
                 source: Some(d.clone()),
             },
             bounds: (Vec2::ZERO, size),
+            features: Vec::new(),
             solids: Vec::new(),
             hazards: Vec::new(),
             enemies: Vec::new(),

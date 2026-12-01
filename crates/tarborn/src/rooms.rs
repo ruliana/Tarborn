@@ -359,7 +359,7 @@ pub fn load_for_editing(path: &str) -> Result<Chunk, String> {
             let text = std::fs::read_to_string(tutorial_file(name)).map_err(|e| e.to_string())?;
             Ok(Piece::from_ron(&text)
                 .map_err(|e| e.to_string())?
-                .to_chunk())
+                .to_chunk(&params()))
         }
         None => chunk_for_editing(path),
     }

@@ -7,7 +7,7 @@
     skills: [HeldJump],
     required: false,
     bounds: ((0.0, 0.0), (40.0, 14.0)),
-    solids: [
+    features: [
         Rect((0.0, 0.0), (40.0, 2.0)),
         Rect((0.0, 5.0), (1.0, 13.0)),
         Rect((39.0, 5.0), (40.0, 13.0)),

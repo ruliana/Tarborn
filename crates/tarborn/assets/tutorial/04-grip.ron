@@ -9,7 +9,7 @@
     skills: [Grip],
     required: false,
     bounds: ((0.0, 0.0), (50.0, 34.0)),
-    solids: [
+    features: [
         Rect((0.0, 0.0), (50.0, 6.0)),
         Rect((0.0, 9.0), (1.0, 33.0)),
         Rect((49.0, 27.0), (50.0, 33.0)),
@@ -18,7 +18,7 @@
         // circle 3 m in radius round (31, 21), then the ledge.
         Rect((28.0, 6.0), (50.0, 21.0)),
         Rect((31.0, 21.0), (50.0, 24.0)),
-        Cap(center: (31.0, 21.0), radius: 3.0, from: 90.0, to: 180.0, base: 21.0, segments: 8),
+        Cap(center: (31.0, 21.0), radius: 3.0, from: 90.0, to: 180.0, base: 21.0),
     ],
     sockets: [
         (side: Left, at: 7.5, width: 3.0, kind: Walk),

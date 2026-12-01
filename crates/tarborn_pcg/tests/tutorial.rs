@@ -1,7 +1,7 @@
 //! The hand-made tutorial stage joins into one valid stage chunk.
 
 use glam::Vec2;
-use tarborn_pcg::{ChunkParams, Part, Tutorial, assets_dir};
+use tarborn_pcg::{ChunkParams, Feature, Tutorial, assets_dir};
 
 fn tutorial() -> Tutorial {
     Tutorial::load(&assets_dir().join("tutorial"), &ChunkParams::default())
@@ -37,26 +37,31 @@ fn every_piece_has_a_sign_numbered_in_order() {
 
 #[test]
 fn ramps_and_arcs_make_convex_slices() {
-    let ramp = Part::Ramp {
+    let params = ChunkParams::default();
+    let ramp = Feature::Ramp {
         from: Vec2::new(0.0, 2.0),
         to: Vec2::new(4.0, 4.0),
         base: 1.0,
     };
-    assert_eq!(ramp.polygons().len(), 1);
-    let arc = Part::Arc {
+    assert_eq!(ramp.ground(&params).len(), 1);
+    let arc = Feature::Arc {
         center: Vec2::ZERO,
         radius: 10.0,
         from: 200.0,
         to: 340.0,
         thickness: 2.0,
-        segments: 8,
     };
-    assert_eq!(arc.polygons().len(), 8);
+    // The pieces are as many as the curve's tolerance asks for.
+    assert_eq!(
+        arc.ground(&params).len(),
+        tarborn_pcg::feature::pieces(140.0, 12.0, &params)
+    );
 }
 
 #[test]
 fn a_piece_edited_in_the_editor_keeps_its_lesson_and_its_untouched_parts() {
     use tarborn_pcg::Piece;
+    let params = ChunkParams::default();
     let dir = assets_dir().join("tutorial");
     for entry in std::fs::read_dir(&dir).unwrap().flatten() {
         let path = entry.path();
@@ -65,13 +70,17 @@ fn a_piece_edited_in_the_editor_keeps_its_lesson_and_its_untouched_parts() {
         }
         let piece = Piece::from_ron(&std::fs::read_to_string(&path).unwrap()).unwrap();
         // Opened and saved unchanged: the same piece, ramps and all.
-        assert_eq!(piece.with_chunk(&piece.to_chunk()), piece, "{path:?}");
+        assert_eq!(
+            piece.with_chunk(&piece.to_chunk(&params)),
+            piece,
+            "{path:?}"
+        );
         // A new sign changes the signs and nothing else.
-        let mut chunk = piece.to_chunk();
+        let mut chunk = piece.to_chunk(&params);
         chunk.notices.push(piece.notices[0].clone());
         let edited = piece.with_chunk(&chunk);
         assert_eq!(edited.notices.len(), piece.notices.len() + 1);
-        assert_eq!(edited.solids, piece.solids);
+        assert_eq!(edited.features, piece.features);
         assert_eq!(edited.skills, piece.skills);
         // It writes out and reads back.
         assert_eq!(Piece::from_ron(&edited.to_ron()).unwrap(), edited);

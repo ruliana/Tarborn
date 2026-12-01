@@ -139,6 +139,7 @@ fn corridor() -> Chunk {
         id: "corridor".into(),
         meta: Default::default(),
         bounds: (v(0.0, 0.0), v(10.0, 6.0)),
+        features: vec![],
         solids: vec![
             Shape::Rect(v(0.0, 0.0), v(10.0, 1.0)),
             Shape::Rect(v(0.0, 5.0), v(10.0, 6.0)),

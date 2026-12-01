@@ -9,6 +9,7 @@
 use std::fmt;
 use std::path::Path;
 
+use crate::feature::{self, Feature};
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tarborn_sim::arena::{Arena, Drop};
@@ -32,6 +33,19 @@ pub struct ChunkParams {
     pub socket_clear_samples: usize,
     /// How far inside the chunk the socket opening is checked, in metres.
     pub socket_clear_inset: f32,
+    /// How far a curve's chord may stray from the circle it stands for, in
+    /// metres: curves are cut into convex pieces fine enough for that.
+    pub arc_tolerance: f32,
+    /// No piece of a curve spans more than this many degrees, however small
+    /// the circle.
+    pub arc_max_step_degrees: f32,
+    /// Neighbouring pieces of a curve overlap by this much so the blob rolls
+    /// over the seams without catching.
+    pub arc_overlap: f32,
+    /// Spikes stand this deep on the surface they cover, in metres.
+    pub spike_height: f32,
+    /// How far behind a surface to look to tell ground from open air.
+    pub surface_probe: f32,
 }
 
 impl Default for ChunkParams {
@@ -304,9 +318,16 @@ pub struct Chunk {
     pub meta: Meta,
     /// The chunk's extent: minimum and maximum corners.
     pub bounds: (Vec2, Vec2),
-    pub solids: Vec<Shape>,
-    /// Regions that hurt on touch, such as spikes.
+    /// The authored geometry. When there is any, it is the only source of
+    /// `solids` and `hazards` (they are compiled from it and not saved);
+    /// generated chunks have none and their polygons are the source.
     #[serde(default)]
+    pub features: Vec<Feature>,
+    /// The ground as convex polygons, compiled from `features`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub solids: Vec<Shape>,
+    /// Regions that hurt on touch, such as spikes, compiled the same way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hazards: Vec<Shape>,
     #[serde(default)]
     pub enemies: Vec<EnemySlot>,
@@ -358,7 +379,34 @@ impl std::error::Error for ChunkError {}
 impl Chunk {
     /// Parses a chunk from RON, without validating it.
     pub fn from_ron(text: &str) -> Result<Self, ChunkError> {
-        ron::from_str(text).map_err(|e| ChunkError::Parse(e.to_string()))
+        let mut chunk: Chunk = ron::from_str(text).map_err(|e| ChunkError::Parse(e.to_string()))?;
+        chunk.compile(&ChunkParams::default());
+        Ok(chunk)
+    }
+
+    /// Makes `solids` and `hazards` what `features` say. Chunks without
+    /// features are left as they are.
+    pub fn compile(&mut self, params: &ChunkParams) {
+        if self.features.is_empty() {
+            return;
+        }
+        let built = feature::compile(&self.features, params);
+        self.solids = built.solids.into_iter().map(|(_, s)| s).collect();
+        self.hazards = built.hazards.into_iter().map(|(_, s)| s).collect();
+    }
+
+    /// Gives a chunk of plain polygons features, one per polygon, so it can
+    /// be edited. A chunk that has features already is left alone.
+    pub fn adopt(&mut self) {
+        if !self.features.is_empty() {
+            return;
+        }
+        let ground = self.solids.iter().map(|s| match s {
+            Shape::Rect(a, b) => Feature::Rect(*a, *b),
+            Shape::Poly(v) => Feature::Poly(v.clone()),
+        });
+        let hazards = self.hazards.iter().map(|s| Feature::Hazard(s.vertices()));
+        self.features = ground.chain(hazards).collect();
     }
 
     /// Reads, parses and validates a chunk file.
@@ -376,7 +424,13 @@ impl Chunk {
             .depth_limit(3)
             .separate_tuple_members(false)
             .struct_names(false);
-        let mut text = ron::ser::to_string_pretty(self, config).expect("chunks serialise");
+        // What is compiled from features is not saved: the features are.
+        let mut written = self.clone();
+        if !written.features.is_empty() {
+            written.solids.clear();
+            written.hazards.clear();
+        }
+        let mut text = ron::ser::to_string_pretty(&written, config).expect("chunks serialise");
         text.push('\n');
         text
     }
@@ -589,6 +643,7 @@ impl Chunk {
                 ..Meta::default()
             },
             bounds,
+            features: Vec::new(),
             solids: sim.level.solids.iter().map(Shape::from_solid).collect(),
             hazards: sim.hazards.iter().map(Shape::from_solid).collect(),
             enemies: sim.enemies.iter().map(slot).collect(),

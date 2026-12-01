@@ -2,7 +2,7 @@
 
 use glam::Vec2;
 use tarborn_pcg::editor::{Editor, EditorParams, Hang, Picked};
-use tarborn_pcg::{ChunkParams, Route, Shape, Side, SocketKind};
+use tarborn_pcg::{ChunkParams, Feature, Route, Shape, Side, SocketKind};
 use tarborn_sim::EnemyKind;
 
 const V: fn(f32, f32) -> Vec2 = Vec2::new;
@@ -50,61 +50,91 @@ fn painting_snaps_and_undo_redo_walk_the_history() {
     assert_eq!(e.undo_depth(), depth);
 }
 
-#[test]
-fn erasing_cuts_boxes_and_drops_slivers() {
-    let mut e = blank();
-    // Cut a pit out of the floor (a 22 x 1 box at y 0..1).
-    assert!(e.erase_box(V(8.0, 0.0), V(11.0, 1.0)));
-    let floor: Vec<_> = e
-        .chunk
-        .solids
+/// The boxes of ground that make the floor (0..1 high).
+fn floor_boxes(e: &Editor) -> Vec<(Vec2, Vec2)> {
+    e.chunk
+        .features
         .iter()
-        .filter(|s| matches!(s, Shape::Rect(a, b) if b.y <= 1.0 && a.y == 0.0))
-        .collect();
-    assert_eq!(floor.len(), 2);
-    // A cut that leaves a sliver thinner than min_extent keeps no sliver.
-    let mut e = blank();
-    e.erase_box(V(0.0, 0.5), V(22.0, 1.0));
-    assert!(e.chunk.solids.iter().all(|s| match s {
-        Shape::Rect(a, b) => b.y - a.y >= e.params.min_extent,
-        _ => true,
-    }));
-    // A slope the box touches goes whole.
-    let mut e = blank();
-    e.add_slope(V(6.0, 1.0), V(10.0, 3.0), Hang::Floor);
-    let n = e.chunk.solids.len();
-    assert!(e.erase_box(V(9.0, 1.0), V(10.0, 2.0)));
-    assert_eq!(e.chunk.solids.len(), n - 1);
+        .filter_map(|f| match f {
+            Feature::Rect(a, b) if a.y == 0.0 && b.y == 1.0 => Some((*a, *b)),
+            _ => None,
+        })
+        .collect()
 }
 
 #[test]
-fn slopes_are_convex_triangles_either_way_up() {
+fn erasing_cuts_boxes_exactly_and_leaves_curves_alone() {
+    let mut e = blank();
+    // Cut a pit out of the floor (a 22 x 1 box at y 0..1).
+    assert!(e.erase_box(V(8.0, 0.0), V(11.0, 1.0)));
+    assert_eq!(
+        floor_boxes(&e),
+        vec![(V(0.0, 0.0), V(8.0, 1.0)), (V(11.0, 0.0), V(22.0, 1.0))]
+    );
+    // A cut that takes only the top half leaves the bottom half, exactly.
+    let mut e = blank();
+    assert!(e.erase_box(V(0.0, 0.5), V(22.0, 1.0)));
+    assert_eq!(floor_boxes(&e), vec![]);
+    assert!(
+        e.chunk
+            .features
+            .contains(&Feature::Rect(V(0.0, 0.0), V(22.0, 0.5)))
+    );
+    // A slope the box touches is not cut, nor removed: delete takes it whole.
+    let mut e = blank();
+    e.add_slope(V(6.0, 1.0), V(10.0, 3.0), Hang::Floor);
+    let n = e.chunk.features.len();
+    e.erase_box(V(9.0, 1.0), V(10.0, 2.0));
+    assert_eq!(e.chunk.features.len(), n);
+    assert!(e.delete_at(V(9.5, 1.2)));
+    assert_eq!(e.chunk.features.len(), n - 1);
+}
+
+#[test]
+fn slopes_are_one_ramp_either_way_up() {
     let mut e = blank();
     assert!(e.add_slope(V(6.0, 1.0), V(10.0, 3.0), Hang::Floor));
     assert!(e.add_slope(V(14.0, 3.0), V(12.0, 1.0), Hang::Floor));
     assert!(e.add_slope(V(6.0, 11.0), V(9.0, 9.0), Hang::Ceiling));
     assert!(!e.add_slope(V(6.0, 1.0), V(10.0, 1.0), Hang::Floor));
     assert!(e.problems().is_empty(), "{:?}", e.problems());
+    assert_eq!(
+        e.chunk.features[4],
+        Feature::Ramp {
+            from: V(6.0, 1.0),
+            to: V(10.0, 3.0),
+            base: 1.0
+        }
+    );
+    // Compiled, it is the right triangle.
     let Shape::Poly(up) = &e.chunk.solids[4] else {
         panic!()
     };
-    assert_eq!(up, &vec![V(6.0, 1.0), V(10.0, 1.0), V(10.0, 3.0)]);
+    assert_eq!(up, &vec![V(6.0, 1.0), V(10.0, 3.0), V(10.0, 1.0)]);
+}
+
+/// A half-round hill of radius 4 on the floor at x = 10.
+fn dome(e: &mut Editor) -> bool {
+    e.add_arc_points(V(10.0, 1.0), V(14.0, 1.0), V(6.0, 1.0), 0, false)
 }
 
 #[test]
-fn arcs_are_fans_of_convex_pieces() {
+fn an_arc_is_one_feature_cut_into_convex_pieces_by_one_rule() {
     let mut e = blank();
-    let n = e.chunk.solids.len();
-    // A quarter-circle hill and a curved strip.
-    assert!(e.add_arc(V(10.0, 1.0), 0.0, 4.0, 0.0, 180.0));
-    let hill = e.chunk.solids.len() - n;
-    assert_eq!(hill, 12); // 180 / 15
-    assert!(e.add_arc(V(16.0, 6.0), 3.0, 4.0, 180.0, 270.0));
-    assert_eq!(e.chunk.solids.len() - n, hill + 6);
+    let (n, f) = (e.chunk.solids.len(), e.chunk.features.len());
+    assert!(dome(&mut e));
+    assert_eq!(e.chunk.features.len(), f + 1);
+    let pieces = e.chunk.solids.len() - n;
+    // Fine enough for the tolerance, and never past the step cap.
+    let p = ChunkParams::default();
+    assert_eq!(pieces, tarborn_pcg::feature::pieces(180.0, 4.0, &p));
+    assert!(pieces as f32 >= 180.0 / p.arc_max_step_degrees);
     assert!(e.problems().is_empty(), "{:?}", e.problems());
+    // Deleting it takes every piece.
+    assert!(e.delete_at(V(10.0, 4.0)));
+    assert_eq!(e.chunk.solids.len(), n);
     // Nonsense arcs change nothing.
-    assert!(!e.add_arc(V(10.0, 5.0), 4.0, 3.0, 0.0, 90.0));
-    assert!(!e.add_arc(V(10.0, 5.0), 0.0, 3.0, 0.0, 0.0));
+    assert!(!e.add_arc_points(V(10.0, 5.0), V(10.0, 5.0), V(12.0, 5.0), 1, false));
 }
 
 #[test]
@@ -116,6 +146,11 @@ fn arcs_follow_three_points_and_a_thickness_in_squares() {
         .arc_points(V(10.0, 1.0), V(14.0, 1.0), V(10.0, 5.0), false)
         .unwrap();
     assert_eq!((c, r, from, to), (V(10.0, 1.0), 4.0, 0.0, 90.0));
+    // The end angle snaps to the angle step.
+    let (_, _, _, to) = e
+        .arc_points(V(10.0, 1.0), V(14.0, 1.0), V(14.0, 5.9), false)
+        .unwrap();
+    assert_eq!(to, 45.0);
     // Flipped it goes the long way round, clockwise.
     let (_, _, from, to) = e
         .arc_points(V(10.0, 1.0), V(14.0, 1.0), V(10.0, 5.0), true)
@@ -123,7 +158,6 @@ fn arcs_follow_three_points_and_a_thickness_in_squares() {
     assert_eq!((from, to), (0.0, -270.0));
     // Two squares thick is one metre on a half-metre grid.
     assert!(e.add_arc_points(V(10.0, 1.0), V(14.0, 1.0), V(10.0, 5.0), 2, false));
-    assert_eq!(e.chunk.solids.len() - n, 6);
     let Shape::Poly(p) = &e.chunk.solids[n] else {
         panic!()
     };
@@ -182,7 +216,7 @@ fn spikes_cover_a_surface_up_to_the_next_angle() {
 #[test]
 fn spikes_follow_an_arc_as_one_surface_and_the_top_of_a_wall_too() {
     let mut e = blank();
-    assert!(e.add_arc(V(10.0, 1.0), 0.0, 4.0, 0.0, 180.0));
+    assert!(dome(&mut e));
     assert!(e.add_spikes(V(10.0, 5.0), None));
     let (lo, hi) = hazard_span(&e);
     // The whole dome is covered (x from 6 to 14), and it ends where the dome meets the floor.
@@ -252,7 +286,7 @@ fn picking_prefers_things_over_ground_and_the_topmost_solid() {
     e.add_enemy(EnemyKind::Guard, V(10.0, 1.4), -1.0);
     e.paint_box(V(9.0, 1.0), V(12.0, 3.0));
     assert_eq!(e.pick(V(10.2, 1.5)), Some(Picked::Enemy(0)));
-    assert_eq!(e.pick(V(11.5, 2.5)), Some(Picked::Solid(4)));
+    assert_eq!(e.pick(V(11.5, 2.5)), Some(Picked::Feature(4)));
     assert_eq!(e.pick(V(15.0, 6.0)), None);
     assert_eq!(e.pick(e.chunk.spawn.unwrap()), Some(Picked::Spawn));
     assert!(e.delete_at(V(10.2, 1.5)));
@@ -276,7 +310,7 @@ fn an_edited_room_with_a_slope_and_a_hill_is_proven_by_the_bots() {
     use tarborn_pcg::{BeatParams, Planner, PlannerParams, RealiseParams, Verifier, VerifyParams};
     let mut e = blank();
     e.add_slope(V(6.0, 1.0), V(9.0, 2.5), Hang::Floor);
-    e.add_arc(V(14.0, 1.0), 0.0, 2.0, 0.0, 180.0);
+    e.add_arc_points(V(14.0, 1.0), V(16.0, 1.0), V(12.0, 1.0), 0, false);
     assert!(e.problems().is_empty(), "{:?}", e.problems());
     let beats = BeatParams::default();
     let checker = Checker::new(
@@ -292,4 +326,65 @@ fn an_edited_room_with_a_slope_and_a_hill_is_proven_by_the_bots() {
     let prepared = checker.prepare(&e.chunk).unwrap();
     let route = checker.check_route(&prepared, 0, 1);
     assert!(route.passed(), "{route:?}");
+}
+
+#[test]
+fn spikes_stand_on_their_ground_and_go_when_it_does() {
+    let mut e = blank();
+    assert!(e.add_spikes(V(5.0, 1.0), Some(V(9.0, 1.0))));
+    assert!(matches!(
+        e.chunk.features.last(),
+        Some(Feature::Spikes { .. })
+    ));
+    assert_eq!(e.chunk.hazards.len(), 1);
+    // Cut the ground out from under the middle: the spikes split round the gap.
+    assert!(e.erase_box(V(6.5, 0.0), V(7.5, 1.0)));
+    let spikes = e
+        .chunk
+        .features
+        .iter()
+        .filter(|f| matches!(f, Feature::Spikes { .. }))
+        .count();
+    assert_eq!(spikes, 2);
+    // Cut all of it: they are gone, with no hazard left floating.
+    assert!(e.erase_box(V(0.0, 0.0), V(22.0, 1.0)));
+    assert!(e.chunk.hazards.is_empty());
+    // And an undo brings it all back.
+    assert!(e.undo());
+    assert_eq!(e.chunk.hazards.len(), 2);
+}
+
+#[test]
+fn only_features_are_saved_and_the_polygons_are_compiled_from_them() {
+    let mut e = blank();
+    dome(&mut e);
+    e.add_spikes(V(10.0, 5.0), None);
+    let text = e.chunk.to_ron();
+    let solids = text.lines().filter(|l| l.contains("solids:")).count();
+    assert_eq!(solids, 0, "{text}");
+    assert!(text.contains("Arc"));
+    let loaded = tarborn_pcg::Chunk::from_ron(&text).unwrap();
+    assert_eq!(loaded.solids, e.chunk.solids);
+    assert_eq!(loaded.hazards, e.chunk.hazards);
+}
+
+#[test]
+fn a_generated_chunk_is_adopted_into_features_without_changing_what_it_is() {
+    let mut chunk = blank().chunk;
+    chunk.features.clear();
+    let before = chunk.solids.clone();
+    let e = Editor::new(chunk, EditorParams::default(), ChunkParams::default());
+    assert_eq!(e.chunk.solids, before);
+    assert_eq!(e.chunk.features.len(), before.len());
+}
+
+#[test]
+fn the_rules_that_must_agree_do_agree() {
+    let (chunk, editor) = (ChunkParams::default(), EditorParams::default());
+    // An arc piece never turns more than the spike corner limit, so a curve
+    // is one surface for the spikes.
+    assert!(editor.spike_corner_degrees > chunk.arc_max_step_degrees);
+    // The generator's spikes stand as deep as the editor's.
+    let realise = tarborn_pcg::RealiseParams::default();
+    assert_eq!(realise.spike_height, chunk.spike_height);
 }

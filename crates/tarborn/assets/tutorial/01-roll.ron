@@ -7,13 +7,13 @@
     skills: [Roll],
     required: false,
     bounds: ((0.0, 0.0), (40.0, 14.0)),
-    solids: [
+    features: [
         Rect((0.0, 0.0), (40.0, 2.0)),
         Rect((0.0, 5.0), (1.0, 13.0)),
         Rect((39.0, 5.0), (40.0, 13.0)),
         Rect((0.0, 13.0), (40.0, 14.0)),
         // A round hill, 2 m high.
-        Cap(center: (15.0, -10.0), radius: 14.0, from: 59.0, to: 121.0, base: 1.0, segments: 12),
+        Cap(center: (15.0, -10.0), radius: 14.0, from: 59.0, to: 121.0, base: 1.0),
         // A mound with straight 30 degree sides and a flat top.
         Ramp(from: (24.0, 2.0), to: (28.0, 4.3), base: 1.0),
         Rect((28.0, 1.0), (31.0, 4.3)),

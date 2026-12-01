@@ -919,6 +919,7 @@ impl<'a> Assembler<'a> {
                 source: None,
             },
             bounds: (origin, origin + size),
+            features: Vec::new(),
             solids: Vec::new(),
             hazards: Vec::new(),
             enemies: Vec::new(),

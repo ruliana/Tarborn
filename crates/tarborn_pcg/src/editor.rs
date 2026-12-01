@@ -3,8 +3,12 @@
 //!
 //! The editor works on a plain [`Chunk`], so what it saves is exactly what
 //! the generator writes and the game loads. All tools snap to the grid.
-//! Curved geometry is built from the same convex solids as everything else:
-//! a slope is a right triangle, an arc is a fan of convex pieces.
+//! What it edits is the chunk's [`Feature`]s (boxes, ramps, arcs, spikes);
+//! the polygons the simulation uses are compiled from them after every edit,
+//! so nothing is ever edited twice. One grid rule serves every tool: every
+//! point you click snaps to the grid intersection nearest it, and the
+//! things you make run between such points. A thing you make is one
+//! feature, and picking or deleting it takes the whole feature.
 
 use std::path::Path;
 
@@ -15,24 +19,20 @@ use tarborn_sim::{EnemyKind, State};
 use crate::chunk::{
     Chunk, ChunkError, ChunkParams, EnemySlot, Shape, Side, Socket, SocketKind, Via,
 };
+use crate::feature::{self, Compiled, Feature};
 
 const BUILT_IN_PARAMS: &str = include_str!("../../tarborn/assets/pcg/editor.ron");
 
 /// Tunables for the editor, from `assets/pcg/editor.ron`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EditorParams {
-    pub grid_divisions: u32,
     pub history_limit: usize,
-    pub arc_segment_degrees: f32,
-    pub arc_overlap: f32,
-    pub min_extent: f32,
     pub pick_radius: f32,
     pub socket_width: f32,
     pub blank_wall: f32,
     pub blank_opening: f32,
-    pub spike_height: f32,
     pub spike_corner_degrees: f32,
-    pub surface_probe: f32,
+    pub arc_angle_snap: f32,
     pub join_tolerance: f32,
     pub notice_reach: f32,
 }
@@ -53,8 +53,8 @@ impl EditorParams {
 /// What a click landed on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Picked {
-    Solid(usize),
-    Hazard(usize),
+    /// A feature of the chunk (ground or spikes), whole.
+    Feature(usize),
     Enemy(usize),
     Socket(usize),
     Via(usize),
@@ -77,6 +77,9 @@ pub struct Editor {
     pub chunk: Chunk,
     pub params: EditorParams,
     pub chunk_params: ChunkParams,
+    /// What the chunk's features compile to, with the feature each polygon
+    /// came from. Kept in step by every change.
+    pub built: Compiled,
     undo: Vec<Chunk>,
     redo: Vec<Chunk>,
     /// Changed since it was last saved or loaded.
@@ -87,11 +90,17 @@ pub struct Editor {
 }
 
 impl Editor {
-    pub fn new(chunk: Chunk, params: EditorParams, chunk_params: ChunkParams) -> Self {
+    /// Edits `chunk`. A chunk of plain polygons (the generator's) is given
+    /// features first.
+    pub fn new(mut chunk: Chunk, params: EditorParams, chunk_params: ChunkParams) -> Self {
+        chunk.adopt();
+        chunk.compile(&chunk_params);
+        let built = feature::compile(&chunk.features, &chunk_params);
         Self {
             chunk,
             params,
             chunk_params,
+            built,
             undo: Vec::new(),
             redo: Vec::new(),
             dirty: false,
@@ -118,12 +127,13 @@ impl Editor {
                 ..Default::default()
             },
             bounds: (Vec2::ZERO, size),
-            solids: vec![
-                Shape::Rect(v(0.0, 0.0), v(size.x, w)),
-                Shape::Rect(v(0.0, size.y - w), v(size.x, size.y)),
-                Shape::Rect(v(0.0, w + o), v(w, size.y - w)),
-                Shape::Rect(v(size.x - w, w + o), v(size.x, size.y - w)),
+            features: vec![
+                Feature::Rect(v(0.0, 0.0), v(size.x, w)),
+                Feature::Rect(v(0.0, size.y - w), v(size.x, size.y)),
+                Feature::Rect(v(0.0, w + o), v(w, size.y - w)),
+                Feature::Rect(v(size.x - w, w + o), v(size.x, size.y - w)),
             ],
+            solids: vec![],
             hazards: vec![],
             enemies: vec![],
             sockets: vec![],
@@ -149,9 +159,10 @@ impl Editor {
         editor
     }
 
-    /// The editing grid step.
+    /// The editing grid step: the chunk grid, the one grid sockets and
+    /// bounds already have to sit on.
     pub fn step(&self) -> f32 {
-        self.chunk_params.cell / self.params.grid_divisions.max(1) as f32
+        self.chunk_params.cell
     }
 
     /// `p` snapped to the editing grid.
@@ -163,6 +174,12 @@ impl Editor {
     fn snap_box(&self, a: Vec2, b: Vec2) -> (Vec2, Vec2) {
         let (a, b) = (self.snap(a), self.snap(b));
         (a.min(b), a.max(b))
+    }
+
+    /// Compiles the features again, after any change to them.
+    fn rebuild(&mut self) {
+        self.chunk.compile(&self.chunk_params);
+        self.built = feature::compile(&self.chunk.features, &self.chunk_params);
     }
 
     // ----- history -----
@@ -181,6 +198,8 @@ impl Editor {
     fn edit(&mut self, edit: impl FnOnce(&mut Self)) -> bool {
         let before = self.chunk.clone();
         edit(self);
+        feature::prune(&mut self.chunk.features, &self.chunk_params);
+        self.chunk.compile(&self.chunk_params);
         if self.chunk == before {
             return false;
         }
@@ -191,6 +210,7 @@ impl Editor {
         // describe the chunk as it was.
         self.chunk.routes.clear();
         self.chunk.meta.source = None;
+        self.rebuild();
         self.revision += 1;
         true
     }
@@ -213,6 +233,7 @@ impl Editor {
             return false;
         };
         self.redo.push(std::mem::replace(&mut self.chunk, prev));
+        self.rebuild();
         self.dirty = true;
         self.revision += 1;
         true
@@ -223,6 +244,7 @@ impl Editor {
             return false;
         };
         self.undo.push(std::mem::replace(&mut self.chunk, next));
+        self.rebuild();
         self.dirty = true;
         self.revision += 1;
         true
@@ -235,36 +257,30 @@ impl Editor {
 
     // ----- ground -----
 
-    /// Adds a solid box between two corners (snapped). Returns whether
+    /// Adds a box of ground between two corners (snapped). Returns whether
     /// anything was added: a box with no area adds nothing.
     pub fn paint_box(&mut self, a: Vec2, b: Vec2) -> bool {
         let (min, max) = self.snap_box(a, b);
         if max.x <= min.x || max.y <= min.y {
             return false;
         }
-        self.edit(|e| e.chunk.solids.push(Shape::Rect(min, max)))
+        self.edit(|e| e.chunk.features.push(Feature::Rect(min, max)))
     }
 
-    /// Cuts a box out of the ground: boxes are trimmed (pieces thinner than
-    /// `min_extent` go), and slopes and arc pieces the box touches are
-    /// removed whole. Hazards the box touches go too.
+    /// Cuts a box (snapped) out of the ground. It is exact: every box of
+    /// ground it touches is trimmed to what is left. Ramps, hills and arcs
+    /// are never cut in part; delete them whole.
     pub fn erase_box(&mut self, a: Vec2, b: Vec2) -> bool {
         let (min, max) = self.snap_box(a, b);
-        let thin = self.params.min_extent;
         self.edit(|e| {
             let mut out = Vec::new();
-            for shape in std::mem::take(&mut e.chunk.solids) {
-                match shape {
-                    Shape::Rect(lo, hi) => out.extend(subtract(lo, hi, min, max, thin)),
-                    poly => {
-                        if !overlaps(&poly, min, max) {
-                            out.push(poly);
-                        }
-                    }
+            for f in std::mem::take(&mut e.chunk.features) {
+                match f {
+                    Feature::Rect(lo, hi) => out.extend(subtract(lo, hi, min, max)),
+                    other => out.push(other),
                 }
             }
-            e.chunk.solids = out;
-            e.chunk.hazards.retain(|h| !overlaps(h, min, max));
+            e.chunk.features = out;
         })
     }
 
@@ -276,58 +292,25 @@ impl Editor {
             return false;
         }
         let (lo, hi) = if a.y < b.y { (a, b) } else { (b, a) };
-        let triangle = match hang {
-            Hang::Floor => vec![lo, Vec2::new(hi.x, lo.y), hi],
-            Hang::Ceiling => vec![hi, Vec2::new(lo.x, hi.y), lo],
+        let base = match hang {
+            Hang::Floor => lo.y,
+            Hang::Ceiling => hi.y,
         };
-        self.edit(|e| e.chunk.solids.push(Shape::Poly(triangle)))
-    }
-
-    /// An arc of ground around `center` (snapped) from `from` to `to`
-    /// degrees (counter-clockwise from the right), between `inner` and
-    /// `outer` radii (snapped to the grid). An inner radius of 0 makes a
-    /// filled hill or bowl; otherwise a curved strip. Built from convex
-    /// pieces, one per `arc_segment_degrees` at most.
-    pub fn add_arc(&mut self, center: Vec2, inner: f32, outer: f32, from: f32, to: f32) -> bool {
-        let s = self.step();
-        let (inner, outer) = ((inner / s).round() * s, (outer / s).round() * s);
-        let sweep = to - from;
-        if outer <= inner || inner < 0.0 || sweep.abs() < 1.0 || sweep.abs() > 360.0 {
-            return false;
-        }
-        let center = self.snap(center);
-        let pieces = (sweep.abs() / self.params.arc_segment_degrees.max(1.0)).ceil() as usize;
-        let overlap = (self.params.arc_overlap / outer).to_degrees();
-        let point = |r: f32, deg: f32| center + Vec2::from_angle(deg.to_radians()) * r;
-        let mut shapes = Vec::new();
-        for i in 0..pieces {
-            let a0 = from + sweep * i as f32 / pieces as f32;
-            let a1 = from + sweep * (i + 1) as f32 / pieces as f32;
-            // Widen each piece a hair so neighbours overlap.
-            let (a0, a1) = if sweep > 0.0 {
-                (a0 - overlap * (i > 0) as u8 as f32, a1)
-            } else {
-                (a0, a1 + overlap * (i > 0) as u8 as f32)
-            };
-            shapes.push(Shape::Poly(if inner == 0.0 {
-                vec![center, point(outer, a0), point(outer, a1)]
-            } else {
-                vec![
-                    point(inner, a0),
-                    point(outer, a0),
-                    point(outer, a1),
-                    point(inner, a1),
-                ]
-            }));
-        }
-        self.edit(|e| e.chunk.solids.extend(shapes))
+        self.edit(|e| {
+            e.chunk.features.push(Feature::Ramp {
+                from: lo,
+                to: hi,
+                base,
+            })
+        })
     }
 
     /// The arc three clicked points describe: the centre, the point where
     /// the arc begins (its distance from the centre is the radius, snapped
     /// to the grid) and the point it ends towards. It takes the shorter way
-    /// round, or the longer one when `flip` is set. Returns the centre, the
-    /// radius and the start and end angles in degrees.
+    /// round, or the longer one when `flip` is set. Angles snap to
+    /// `arc_angle_snap`. Returns the centre, the radius and the start and
+    /// end angles in degrees.
     pub fn arc_points(
         &self,
         center: Vec2,
@@ -342,8 +325,17 @@ impl Editor {
         if radius < s || b.length() < s * 0.5 {
             return None;
         }
-        let from = a.y.atan2(a.x).to_degrees();
-        let mut sweep = (b.y.atan2(b.x).to_degrees() - from).rem_euclid(360.0);
+        let snap = self.params.arc_angle_snap.max(0.0);
+        let round = |deg: f32| {
+            if snap > 0.0 {
+                (deg / snap).round() * snap
+            } else {
+                deg
+            }
+        };
+        let from = round(a.y.atan2(a.x).to_degrees());
+        let to = round(b.y.atan2(b.x).to_degrees());
+        let mut sweep = (to - from).rem_euclid(360.0);
         if sweep > 180.0 {
             sweep -= 360.0;
         }
@@ -351,6 +343,31 @@ impl Editor {
             sweep -= 360.0 * if sweep < 0.0 { -1.0 } else { 1.0 };
         }
         (sweep.abs() >= 1.0).then_some((center, radius, from, from + sweep))
+    }
+
+    /// The arc feature the three points and a thickness in grid squares
+    /// make; 0 squares fills it to the centre.
+    pub fn arc_feature(
+        &self,
+        center: Vec2,
+        start: Vec2,
+        end: Vec2,
+        squares: u32,
+        flip: bool,
+    ) -> Option<Feature> {
+        let (center, radius, from, to) = self.arc_points(center, start, end, flip)?;
+        let thickness = if squares == 0 {
+            -radius
+        } else {
+            -(squares as f32 * self.step()).min(radius)
+        };
+        Some(Feature::Arc {
+            center,
+            radius,
+            from,
+            to,
+            thickness,
+        })
     }
 
     /// A curved strip of ground `squares` grid squares thick on the inside
@@ -364,15 +381,10 @@ impl Editor {
         squares: u32,
         flip: bool,
     ) -> bool {
-        let Some((center, radius, from, to)) = self.arc_points(center, start, end, flip) else {
+        let Some(arc) = self.arc_feature(center, start, end, squares, flip) else {
             return false;
         };
-        let inner = if squares == 0 {
-            0.0
-        } else {
-            (radius - squares as f32 * self.step()).max(0.0)
-        };
-        self.add_arc(center, inner, radius, from, to)
+        self.edit(|e| e.chunk.features.push(arc))
     }
 
     /// The ground surface under `at` as a chain of edges, each running with
@@ -398,7 +410,8 @@ impl Editor {
                 // The stretch of the edge with open air in front of it:
                 // what is left once every solid's share of the edge, seen
                 // from just outside it, is taken away.
-                let n = Vec2::new(b.y - a.y, a.x - b.x).normalize() * p.surface_probe;
+                let n =
+                    Vec2::new(b.y - a.y, a.x - b.x).normalize() * self.chunk_params.surface_probe;
                 let mut buried: Vec<(f32, f32)> = self
                     .chunk
                     .solids
@@ -470,8 +483,9 @@ impl Editor {
     }
 
     /// Spikes along the surface under `at` up to the next angle, or, when
-    /// `until` is given, only between the two points along it. Each edge
-    /// gets a thin hazard `spike_height` deep standing on it.
+    /// `until` is given, only between the two points along it. They are one
+    /// feature that stands on the ground beneath it: take the ground away
+    /// and they go with it.
     pub fn add_spikes(&mut self, at: Vec2, until: Option<Vec2>) -> bool {
         let Some(chain) = self.surface_at(at) else {
             return false;
@@ -498,33 +512,24 @@ impl Editor {
             }
             None => (0.0, total),
         };
-        let height = self.params.spike_height;
-        let mut shapes = Vec::new();
+        let mut path: Vec<Vec2> = Vec::new();
         let mut done = 0.0;
         for (&(a, b), &len) in chain.iter().zip(&lengths) {
             let (from, to) = ((lo - done).max(0.0), (hi - done).min(len));
             done += len;
-            if to - from < self.params.min_extent.min(len) * 0.5 || to <= from {
+            if to <= from {
                 continue;
             }
             let dir = (b - a) / len;
-            let (p, q) = (a + dir * from, a + dir * to);
-            let n = Vec2::new(dir.y, -dir.x) * height;
-            shapes.push(Shape::Poly(vec![q, p, p + n, q + n]));
+            if path.is_empty() {
+                path.push(a + dir * from);
+            }
+            path.push(a + dir * to);
         }
-        if shapes.is_empty() {
+        if path.len() < 2 {
             return false;
         }
-        self.edit(|e| e.chunk.hazards.extend(shapes))
-    }
-
-    /// Spikes and the like: a hazard box between two corners.
-    pub fn paint_hazard(&mut self, a: Vec2, b: Vec2) -> bool {
-        let (min, max) = self.snap_box(a, b);
-        if max.x <= min.x || max.y <= min.y {
-            return false;
-        }
-        self.edit(|e| e.chunk.hazards.push(Shape::Rect(min, max)))
+        self.edit(|e| e.chunk.features.push(Feature::Spikes { path }))
     }
 
     // ----- things in the chunk -----
@@ -635,7 +640,7 @@ impl Editor {
     // ----- picking and deleting -----
 
     /// What is under `p`: point objects first (nearest within `pick_radius`),
-    /// then sockets, hazards and solids (the topmost, i.e. last drawn).
+    /// then sockets, then spikes and ground (the topmost, i.e. last made).
     pub fn pick(&self, p: Vec2) -> Option<Picked> {
         let r = self.params.pick_radius;
         let c = &self.chunk;
@@ -682,11 +687,15 @@ impl Editor {
             }
             return Some(Picked::Socket(i));
         }
-        let inside = |shape: &Shape| contains(shape, p);
-        if let Some(i) = c.hazards.iter().rposition(inside) {
-            return Some(Picked::Hazard(i));
-        }
-        c.solids.iter().rposition(inside).map(Picked::Solid)
+        let hit = |list: &[(usize, Shape)]| {
+            list.iter()
+                .rev()
+                .find(|(_, s)| contains(s, p))
+                .map(|(f, _)| *f)
+        };
+        hit(&self.built.hazards)
+            .or_else(|| hit(&self.built.solids))
+            .map(Picked::Feature)
     }
 
     /// Removes what is under `p`. Removing a socket also drops the routes
@@ -702,11 +711,8 @@ impl Editor {
         self.edit(|e| {
             let c = &mut e.chunk;
             match picked {
-                Picked::Solid(i) => {
-                    c.solids.remove(i);
-                }
-                Picked::Hazard(i) => {
-                    c.hazards.remove(i);
+                Picked::Feature(i) => {
+                    c.features.remove(i);
                 }
                 Picked::Enemy(i) => {
                     c.enemies.remove(i);
@@ -737,10 +743,6 @@ impl Editor {
                         s.socket = shift(s.socket);
                     }
                 }
-            }
-            // Measured routes belong to the geometry they were measured on.
-            if !matches!(picked, Picked::Spawn) {
-                e.chunk.routes.clear();
             }
         })
     }
@@ -807,21 +809,11 @@ fn contains(shape: &Shape, p: Vec2) -> bool {
     signs.iter().all(|&s| s >= 0.0) || signs.iter().all(|&s| s <= 0.0)
 }
 
-/// Whether the shape's bounding box meets the box `min`..`max`.
-fn overlaps(shape: &Shape, min: Vec2, max: Vec2) -> bool {
-    let v = corners(shape);
-    let lo = v.iter().fold(Vec2::splat(f32::INFINITY), |a, &b| a.min(b));
-    let hi = v
-        .iter()
-        .fold(Vec2::splat(f32::NEG_INFINITY), |a, &b| a.max(b));
-    lo.x < max.x && hi.x > min.x && lo.y < max.y && hi.y > min.y
-}
-
 /// The box `lo`..`hi` with the box `cut_lo`..`cut_hi` taken out, as up to
-/// four boxes; pieces under `thin` wide or tall are dropped.
-fn subtract(lo: Vec2, hi: Vec2, cut_lo: Vec2, cut_hi: Vec2, thin: f32) -> Vec<Shape> {
+/// four boxes.
+fn subtract(lo: Vec2, hi: Vec2, cut_lo: Vec2, cut_hi: Vec2) -> Vec<Feature> {
     if !(lo.x < cut_hi.x && hi.x > cut_lo.x && lo.y < cut_hi.y && hi.y > cut_lo.y) {
-        return vec![Shape::Rect(lo, hi)];
+        return vec![Feature::Rect(lo, hi)];
     }
     let (x0, x1) = (cut_lo.x.max(lo.x), cut_hi.x.min(hi.x));
     let v = Vec2::new;
@@ -832,7 +824,7 @@ fn subtract(lo: Vec2, hi: Vec2, cut_lo: Vec2, cut_hi: Vec2, thin: f32) -> Vec<Sh
         (v(x0, cut_hi.y.min(hi.y)), v(x1, hi.y)),
     ]
     .into_iter()
-    .filter(|(a, b)| b.x - a.x >= thin && b.y - a.y >= thin)
-    .map(|(a, b)| Shape::Rect(a, b))
+    .filter(|(a, b)| b.x > a.x && b.y > a.y)
+    .map(|(a, b)| Feature::Rect(a, b))
     .collect()
 }

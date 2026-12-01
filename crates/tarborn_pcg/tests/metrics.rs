@@ -20,8 +20,6 @@ fn gap(landing: f32) -> (Chunk, Goal) {
             Shape::Rect(v(land, 0.0), v(land + landing, top)),
         ],
         hazards: vec![],
-        pickups: vec![],
-        overheal: vec![],
         enemies: vec![],
         sockets: vec![],
         reward_slots: vec![],

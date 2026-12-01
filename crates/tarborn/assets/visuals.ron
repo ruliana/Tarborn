@@ -97,8 +97,6 @@
         tint_body: 0.12,
         // Tar drops that heal, and how much bigger the rich ones that heal
         // past the maximum are.
-        pickup_radius: 9.6,
-        overheal_scale: 1.6,
         // A pale line just inside the ink, so the dark line reads on the
         // dark body (the blob and its drops).
         ink_gap: (width: 1.5, color: (0.55, 0.52, 0.48), strength: 0.6),

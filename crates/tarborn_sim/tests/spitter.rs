@@ -39,7 +39,7 @@ fn with_spitter(x: f32) -> Sim {
 }
 
 fn hurt(events: &[Event]) -> bool {
-    events.iter().any(|e| matches!(e, Event::PlayerHurt { .. }))
+    events.iter().any(|e| matches!(e, Event::PlayerHurt))
 }
 
 #[test]

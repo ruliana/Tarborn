@@ -24,8 +24,6 @@
         Rect((12.5, 0.0), (22.0, 2.0)),
     ],
     hazards: [],
-    pickups: [],
-    overheal: [],
     enemies: [],
     sockets: [
         (

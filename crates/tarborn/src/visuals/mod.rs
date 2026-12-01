@@ -785,31 +785,6 @@ fn build_actors(
         ink::circle(&mut fill, &lines, at, shot_r, 14, danger);
     }
 
-    // Tar drops: inked like the blob, with the same pale line inside.
-    let r = tuning.tar.pickup_radius;
-    for pickup in &sim.pickups {
-        tar_drop(
-            &mut fill,
-            *pickup * PIXELS_PER_METER,
-            r,
-            &[(-0.3, 0.35, 0.22)],
-            &tuning,
-            &lines,
-        );
-    }
-    // Rich drops: bigger, with a second shine.
-    let rich = r * tuning.tar.overheal_scale;
-    for pickup in &sim.overheal {
-        tar_drop(
-            &mut fill,
-            *pickup * PIXELS_PER_METER,
-            rich,
-            &[(-0.3, 0.35, 0.22), (0.3, -0.2, 0.12)],
-            &tuning,
-            &lines,
-        );
-    }
-
     blob_eyes(
         &mut eyes,
         &game,
@@ -835,31 +810,6 @@ fn build_actors(
         if let Some(mut handle) = meshes.get_mut(layer) {
             *handle = mesh.into_mesh();
         }
-    }
-}
-
-/// The tar blob's eyes: they slosh on a spring, glance at enemies nearby,
-/// squint when shrunk and pop wide after a pogo.
-#[allow(clippy::too_many_arguments)]
-/// A tar drop of radius `r` at `at`: ink, the pale line, the body, and a
-/// shine per (x, y, size) in radii.
-fn tar_drop(
-    fill: &mut Fill,
-    at: Vec2,
-    r: f32,
-    shines: &[(f32, f32, f32)],
-    tuning: &VisualTuning,
-    lines: &Lines,
-) {
-    let tar = srgb(tuning.tar.body);
-    let gap = &tuning.tar.ink_gap;
-    let pale = tar.mix(&srgb(gap.color), gap.strength.clamp(0.0, 1.0));
-    let body = ink::circle(fill, lines, at, r, 16, pale);
-    let gap_width = if body < r { gap.width.max(0.0) } else { 0.0 };
-    fill.circle(at, body - gap_width, 16, tar);
-    let shine = srgb(tuning.tar.highlight);
-    for (x, y, size) in shines {
-        fill.circle(at + Vec2::new(*x, *y) * r, r * size, 8, shine);
     }
 }
 
@@ -990,7 +940,7 @@ fn blob_eyes(
                 white,
                 iris: srgb(b.pupil),
                 lid: srgb(tuning.tar.body),
-                crossed: sim.dead,
+                crossed: false,
                 x_width: tuning.face.x_width,
                 border: lines.weight(Tier::Detail, size.min_element() * 0.5),
                 border_color: srgb(b.border_color),

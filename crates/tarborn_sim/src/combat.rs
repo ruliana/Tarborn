@@ -14,9 +14,6 @@ use crate::{DT, Sim, TarModes, side};
 /// How hits, throws and getting hurt work, from `sim.ron`.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CombatParams {
-    pub max_health: u32,
-    /// Health a rich drop can give above `max_health`, at most.
-    pub overheal_cap: u32,
     /// Extra reach beyond the shapes when checking contact. Generous on purpose.
     pub hit_reach: f32,
     pub lunge_damage: f32,
@@ -43,7 +40,6 @@ pub struct CombatParams {
     /// enemies can't stun-lock it.
     pub hurt_invulnerability: f32,
     pub hurt_knockback: Vec2,
-    pub pickup_radius: f32,
     /// How far a throw carries on level ground, as a share of the screen's
     /// width: a push, not a toss.
     pub throw_range: f32,
@@ -145,7 +141,6 @@ pub(crate) fn resolve(sim: &mut Sim, intent: Intent, events: &mut Vec<Event>) {
     sim.on_enemy_left = (sim.on_enemy_left - DT).max(0.0);
     crate::contact::resolve(sim);
     hazards(sim, events);
-    pickups(sim, events);
 }
 
 fn player_hits(sim: &mut Sim, i: usize, modes: TarModes, events: &mut Vec<Event>) {
@@ -297,8 +292,8 @@ fn shockwave(sim: &mut Sim, at: Vec2, events: &mut Vec<Event>) {
 }
 
 /// Enemy `j` takes a hit from `by`. Returns true if its shield blocked it.
-/// A hit that takes its last health makes it pass out, and the first time
-/// that drops a tar pickup. The body stays, even in the player's grip.
+/// A hit that takes its last health makes it pass out. The body stays, even
+/// in the player's grip.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn receive(
     sim: &mut Sim,
@@ -340,9 +335,6 @@ pub(crate) fn receive(
             });
             if downed {
                 events.push(Event::PassedOut { enemy: j, at });
-                if !std::mem::replace(&mut sim.enemies[j].looted, true) {
-                    sim.pickups.push(at);
-                }
                 sim.freeze(kill_hitstop);
             } else {
                 sim.freeze(hitstop);
@@ -397,8 +389,7 @@ fn perceive_and_think(sim: &mut Sim, events: &mut Vec<Event>) {
                 && at.distance(enemy.position) < sim.enemy_params.fear_distance
         });
         let player_airborne = sim.blob.touching_count() == 0;
-        let sees_player = !sim.dead
-            && in_view(view, player, enemy.position)
+        let sees_player = in_view(view, player, enemy.position)
             && line_of_sight(&sim.level, enemy.position, player, sight_step);
         let senses = Senses {
             player,
@@ -579,9 +570,10 @@ fn late_dodge(sim: &mut Sim, events: &mut Vec<Event>) {
     }
 }
 
-/// Takes one health pip and knocks the player toward `away` (-1 or 1).
+/// Stuns the player and knocks them toward `away` (-1 or 1), unless they
+/// can't be hurt right now.
 pub(crate) fn hurt_player(sim: &mut Sim, away: f32, events: &mut Vec<Event>) {
-    if sim.player_invulnerable() || sim.dead {
+    if sim.player_invulnerable() {
         return;
     }
     stun_player(sim, away, events);
@@ -589,36 +581,13 @@ pub(crate) fn hurt_player(sim: &mut Sim, away: f32, events: &mut Vec<Event>) {
 
 /// Stuns the player and knocks it toward `away`, whatever it was doing.
 fn stun_player(sim: &mut Sim, away: f32, events: &mut Vec<Event>) {
-    if sim.dead {
-        return;
-    }
     sim.stun_left = sim.combat.stun_time;
     sim.hurt_left = sim.combat.stun_time + sim.combat.hurt_invulnerability;
     let k = sim.combat.hurt_knockback;
     sim.controller.cancel_moves(&mut sim.blob);
     sim.blob.unstick();
     sim.blob.set_velocity(Vec2::new(k.x * away, k.y));
-    events.push(Event::PlayerHurt { health: sim.health });
-}
-
-fn pickups(sim: &mut Sim, events: &mut Vec<Event>) {
-    let center = sim.blob.center();
-    let reach = sim.combat.pickup_radius + sim.blob.params.radius;
-    if sim.health < sim.max_health
-        && let Some(index) = sim.pickups.iter().position(|p| p.distance(center) < reach)
-    {
-        sim.pickups.remove(index);
-        sim.health += 1;
-        events.push(Event::Healed { health: sim.health });
-    }
-    // Rich drops heal past the maximum, up to the cap.
-    if sim.health < sim.max_health + sim.combat.overheal_cap
-        && let Some(index) = sim.overheal.iter().position(|p| p.distance(center) < reach)
-    {
-        sim.overheal.remove(index);
-        sim.health += 1;
-        events.push(Event::Healed { health: sim.health });
-    }
+    events.push(Event::PlayerHurt);
 }
 
 /// A glob of spit flying in a straight line.

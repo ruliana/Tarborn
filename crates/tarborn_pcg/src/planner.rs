@@ -90,8 +90,7 @@ pub struct Goal {
 
 impl Goal {
     pub fn reached(&self, sim: &Sim) -> bool {
-        !sim.dead
-            && self.distance(sim) == 0.0
+        self.distance(sim) == 0.0
             && (!self.contact || sim.blob.touching_count() > 0)
             && sim.blob.velocity().length() <= self.max_speed
     }
@@ -222,7 +221,7 @@ enum Extended {
     Going,
     /// Within reach of the goal; the tape ends at that tick.
     Reached,
-    /// A dead end: the blob died, or a pacifist used an enemy.
+    /// A dead end: a pacifist used an enemy.
     Lost,
 }
 
@@ -405,7 +404,7 @@ impl Planner {
             node.detector.observe(node.tick, &node.sim, intent, &events);
             node.last = buttons;
             node.tick += 1;
-            if node.sim.dead || (self.pacifist && used_enemy(&node.sim, &events)) {
+            if self.pacifist && used_enemy(&node.sim, &events) {
                 return Extended::Lost;
             }
             if goal.reached(&node.sim) {

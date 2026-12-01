@@ -119,9 +119,6 @@ fn event_name(event: &Event) -> String {
 }
 
 fn record(mut sim: Sim, seed: u64, seconds: u64) -> Trace {
-    // Enough health to keep fighting the whole time.
-    sim.max_health = 1_000;
-    sim.health = 1_000;
     let mut script = Script::new(seed);
     let mut text = String::new();
     let mut counts = BTreeMap::new();
@@ -135,11 +132,9 @@ fn record(mut sim: Sim, seed: u64, seconds: u64) -> Trace {
         if tick % SNAPSHOT_EVERY == 0 {
             writeln!(
                 text,
-                "{tick} blob {:?} {:?} hp {} dead {}",
+                "{tick} blob {:?} {:?}",
                 sim.blob.center(),
                 sim.blob.velocity(),
-                sim.health,
-                sim.dead
             )
             .unwrap();
             for (i, e) in sim.enemies.iter().enumerate() {

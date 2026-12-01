@@ -161,8 +161,7 @@
         crowd_max: 0.3,
         // Intensity kept while a combo runs.
         combo_floor: 0.75,
-        // Danger: health_weight * (1 - health) + windup_weight per windup.
-        health_weight: 0.6,
+        // Danger: windup_weight per windup.
         windup_weight: 0.3,
         // Share of the danger added to the intensity.
         danger_mix: 0.3,

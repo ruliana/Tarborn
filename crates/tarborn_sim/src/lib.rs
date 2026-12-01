@@ -65,7 +65,7 @@ impl Combo {
                     self.best = self.best.max(self.count);
                     self.left = window;
                 }
-                Event::PlayerHurt { .. } => {
+                Event::PlayerHurt => {
                     self.count = 0;
                     self.left = 0.0;
                 }
@@ -95,11 +95,6 @@ pub struct Sim {
     pub enemies: Vec<Enemy>,
     /// Regions that hurt the player on touch, such as spikes.
     pub hazards: Vec<Solid>,
-    /// Tar drops that heal one health pip.
-    pub pickups: Vec<Vec2>,
-    /// Rich drops that give one pip even above the maximum, up to
-    /// `combat.overheal_cap` extra.
-    pub overheal: Vec<Vec2>,
     /// Enemy shots in flight.
     pub projectiles: Vec<Projectile>,
     /// Half the size of the screen around the player, in metres. Enemies see
@@ -110,9 +105,6 @@ pub struct Sim {
     /// Waves of enemies, in the arena room.
     pub arena: Option<Arena>,
     pub combo: Combo,
-    pub health: u32,
-    pub max_health: u32,
-    pub dead: bool,
     /// Seconds left stunned: Tar can't act, and can't be hurt.
     pub stun_left: f32,
     pub tick: u64,
@@ -153,22 +145,17 @@ impl Sim {
             controller: Controller::new(feel.clone()),
             enemies: Vec::new(),
             hazards: Vec::new(),
-            pickups: Vec::new(),
-            overheal: Vec::new(),
             view: params.world.default_view,
             projectiles: Vec::new(),
             held: None,
             arena: None,
             combo: Combo::default(),
-            health: combat.max_health,
-            max_health: combat.max_health,
             combat,
             contact: params.contact.clone(),
             enemy_params: params.enemies.clone(),
             world: params.world.clone(),
             arena_params: params.arena.clone(),
             contact_offsets: Vec::new(),
-            dead: false,
             stun_left: 0.0,
             tick: 0,
             clock: BeatClock::default(),
@@ -219,9 +206,6 @@ impl Sim {
     /// Advances one fixed tick.
     pub fn step(&mut self, mut intent: Intent) -> Vec<Event> {
         self.tick += 1;
-        if self.dead {
-            return Vec::new();
-        }
         if self.hitstop_left > 0.0 {
             self.hitstop_left -= DT;
             self.pending_jump |= intent.jump_pressed;

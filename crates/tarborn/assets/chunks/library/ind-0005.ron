@@ -43,8 +43,6 @@
     hazards: [
         Rect((5.5, 0.5), (14.5, 0.8)),
     ],
-    pickups: [],
-    overheal: [],
     enemies: [
         (
             kind: Guard,

@@ -104,9 +104,7 @@ pub fn moment(event: &Event, sim: &Sim) -> Moment {
         Event::WaveStarted { .. } => m("wave"),
         Event::ArenaCleared => m("cleared"),
         Event::Blocked { at, .. } => m("block").at(at),
-        Event::PlayerHurt { .. } => m("hurt"),
-        Event::PlayerDied => m("death"),
-        Event::Healed { .. } => m("heal"),
+        Event::PlayerHurt => m("hurt"),
     }
 }
 

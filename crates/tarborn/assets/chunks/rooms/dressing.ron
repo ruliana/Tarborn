@@ -261,7 +261,6 @@
         ]),
     ],
     hazards: [],
-    pickups: [],
     enemies: [
         (
             kind: Grub,

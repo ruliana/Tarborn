@@ -2,11 +2,11 @@
 //! intensity input, and a danger level.
 //!
 //! The game describes the moment as a [`Scene`] (engine-free: enemy states
-//! by name, health, windups, the combo). [`Mood`] turns it into:
+//! by name, windups, the combo). [`Mood`] turns it into:
 //! - **intensity** (0..1): the strongest engaged enemy's state weight, plus
 //!   a little per extra engaged enemy, at least `combo_floor` while a combo
 //!   runs, plus some of the danger. It rises fast and falls slowly.
-//! - **danger** (0..1): low health and windups aimed at the player.
+//! - **danger** (0..1): enemies winding up an attack.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -24,8 +24,6 @@ pub struct MoodParams {
     pub crowd_max: f32,
     /// Intensity kept while the player's combo runs.
     pub combo_floor: f32,
-    /// Danger from health: `health_weight * (1 - health)`.
-    pub health_weight: f32,
     /// Danger per enemy winding up an attack, up to 1 in all.
     pub windup_weight: f32,
     /// Share of the danger added to the intensity.
@@ -56,7 +54,6 @@ impl Default for MoodParams {
             crowd: 0.1,
             crowd_max: 0.3,
             combo_floor: 0.75,
-            health_weight: 0.6,
             windup_weight: 0.3,
             danger_mix: 0.3,
             rise: 0.3,
@@ -72,11 +69,8 @@ pub struct Scene {
     pub enemies: Vec<&'static str>,
     /// Enemies near enough winding up an attack.
     pub windups: u32,
-    /// Health left, 0..1 (0 = one hit from death).
-    pub health: f32,
     /// Hits in the running combo.
     pub combo: u32,
-    pub dead: bool,
 }
 
 /// The smoothed mood.
@@ -91,9 +85,6 @@ pub struct Mood {
 impl Mood {
     /// The intensity and danger a scene asks for, before smoothing.
     pub fn judge(scene: &Scene, p: &MoodParams) -> (f32, f32) {
-        if scene.dead {
-            return (0.0, 0.0);
-        }
         let weight = |s: &str| p.states.get(s).copied().unwrap_or(0.0);
         let engaged: Vec<f32> = scene
             .enemies
@@ -103,9 +94,7 @@ impl Mood {
             .collect();
         let strongest = engaged.iter().copied().fold(0.0, f32::max);
         let crowd = (engaged.len().saturating_sub(1) as f32 * p.crowd).min(p.crowd_max);
-        let danger = (p.health_weight * (1.0 - scene.health.clamp(0.0, 1.0))
-            + p.windup_weight * scene.windups as f32)
-            .clamp(0.0, 1.0);
+        let danger = (p.windup_weight * scene.windups as f32).clamp(0.0, 1.0);
         let mut intensity = strongest + if strongest > 0.0 { crowd } else { 0.0 };
         if scene.combo > 0 {
             intensity = intensity.max(p.combo_floor);

@@ -53,8 +53,6 @@
         ]),
     ],
     hazards: [],
-    pickups: [],
-    overheal: [],
     enemies: [
         (
             kind: Grub,

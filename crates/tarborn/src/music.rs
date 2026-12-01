@@ -188,7 +188,7 @@ pub fn state_name(state: State) -> &'static str {
     }
 }
 
-/// What the music sees of the sim: living enemies on screen, health, combo.
+/// What the music sees of the sim: living enemies on screen and the combo.
 pub fn scene(sim: &Sim) -> Scene {
     let player = sim.blob.center();
     let on_screen = |p: Vec2| {
@@ -207,20 +207,8 @@ pub fn scene(sim: &Sim) -> Scene {
             .filter(|s| **s == State::Attacking(AttackPhase::Windup))
             .count() as u32,
         enemies: near.into_iter().map(state_name).collect(),
-        health: health_margin(sim.health, sim.max_health),
         combo: sim.combo.count,
-        dead: sim.dead,
     }
-}
-
-/// How far the player is from death, 0..1: 0 with one hit left, 1 at full
-/// health. Counting hits to spare, not the share of health, keeps "one hit
-/// from death" the most dangerous whatever the maximum is.
-fn health_margin(health: u32, max: u32) -> f32 {
-    if max <= 1 {
-        return 0.0;
-    }
-    (health.saturating_sub(1) as f32 / (max - 1) as f32).clamp(0.0, 1.0)
 }
 
 impl MusicCues {
@@ -1214,17 +1202,13 @@ mod tests {
     }
 
     #[test]
-    fn low_health_and_windups_are_danger() {
+    fn windups_are_danger() {
         let mut sim = room();
-        sim.health = 1;
-        let hurt = settle(&sim, 2.0);
-        assert!(hurt.danger > 0.3, "{hurt:?}");
+        let calm = settle(&sim, 2.0);
         sim.enemies[0].state = State::Attacking(AttackPhase::Windup);
         let windup = settle(&sim, 2.0);
-        assert!(windup.danger > hurt.danger, "{windup:?}");
+        assert!(windup.danger > calm.danger, "{windup:?}");
         assert_eq!(scene(&sim).windups, 1);
-        sim.dead = true;
-        assert_eq!(settle(&sim, 1.0).intensity, 0.0);
     }
 
     #[test]

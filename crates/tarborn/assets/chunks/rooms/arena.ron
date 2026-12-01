@@ -21,7 +21,6 @@
     hazards: [
         Rect((-1.5, 0.0), (1.5, 0.3)),
     ],
-    pickups: [],
     enemies: [],
     sockets: [],
     reward_slots: [],

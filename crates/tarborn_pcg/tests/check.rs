@@ -60,6 +60,7 @@ fn hall(wall: f32) -> Chunk {
         spawn: None,
         view: None,
         waves: vec![],
+        notices: vec![],
     }
 }
 

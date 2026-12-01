@@ -30,6 +30,7 @@ fn gap(landing: f32) -> (Chunk, Goal) {
         spawn: Some(v(2.0, 1.6)),
         view: None,
         waves: vec![],
+        notices: vec![],
     };
     let goal = Goal {
         at: v(land + landing * 0.5, top + 0.5),

@@ -283,7 +283,12 @@ pub fn load_chunk(path: &str, exit_depth: f32, seal: f32) -> Result<(Sim, Option
                 outward: -socket.inward(),
             }],
             signs: Vec::new(),
-            notices: Vec::new(),
+            notices: chunk
+                .notices
+                .iter()
+                .enumerate()
+                .map(|(i, n)| (i + 1, n.clone()))
+                .collect(),
         }
     });
     // A chunk on its own joins onto nothing, so its entrance is sealed. The

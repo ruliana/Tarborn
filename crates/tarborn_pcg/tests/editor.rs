@@ -192,6 +192,26 @@ fn spikes_follow_an_arc_as_one_surface_and_the_top_of_a_wall_too() {
 }
 
 #[test]
+fn signs_are_placed_edited_picked_and_saved_with_the_chunk() {
+    let mut e = blank();
+    let i = e.add_notice(V(5.2, 1.0), "Once", "upon a time").unwrap();
+    assert_eq!(e.chunk.notices[i].at, V(5.0, 1.0));
+    assert_eq!(e.pick(V(5.1, 1.2)), Some(Picked::Notice(i)));
+    assert!(e.set_notice(i, "Twice", "again"));
+    assert!(!e.set_notice(i, "Twice", "again"));
+    assert!(e.flip_notice(i));
+    assert_eq!(e.chunk.notices[i].points, V(-1.0, 0.0));
+    // They survive RON and undo.
+    let text = ron::to_string(&e.chunk).unwrap();
+    assert!(tarborn_pcg::Chunk::from_ron(&text).unwrap().notices[0].text == "again");
+    e.undo();
+    e.undo();
+    assert_eq!(e.chunk.notices[0].title, "Once");
+    assert!(e.delete(Picked::Notice(0)));
+    assert!(e.chunk.notices.is_empty());
+}
+
+#[test]
 fn sockets_snap_to_a_border_and_deleting_one_renumbers_the_routes() {
     let mut e = blank();
     // Drag along the top border: a drop socket.

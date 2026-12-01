@@ -402,6 +402,7 @@ impl Realiser {
             spawn: None,
             view: None,
             waves: Vec::new(),
+            notices: Vec::new(),
         };
         let mut out = Realised {
             chunk: chunk.clone(),

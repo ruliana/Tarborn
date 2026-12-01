@@ -322,6 +322,7 @@ impl Tutorial {
             spawn: first.spawn,
             view: None,
             waves: Vec::new(),
+            notices: Vec::new(),
         };
         let mut notices = Vec::new();
         let mut spans = Vec::new();

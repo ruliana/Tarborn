@@ -211,8 +211,8 @@ pub struct EditSession {
     /// Problems with the chunk's data, refreshed on every change.
     problems: Vec<String>,
     status: String,
-    /// The user file the chunk saves to; `None` until it is first saved (or
-    /// when it was opened from a file that isn't the user's own).
+    /// The file the chunk saves to, as the file list names it; `None` until
+    /// a new chunk is first saved.
     file: Option<String>,
     /// The chunk file last opened with Ctrl+O, as the chunk list names it.
     opened: Option<String>,
@@ -524,16 +524,20 @@ impl EditSession {
             let routes = self.checker.with_routes(&self.editor.chunk, &check).routes;
             self.editor.chunk.routes = routes;
         }
-        let id = match &self.file {
-            Some(id) => id.clone(),
-            None => rooms::next_user_id(),
+        // Over the file it came from, or a new one in the user's folder.
+        let path = match &self.file {
+            Some(path) => path.clone(),
+            None => {
+                let id = rooms::next_user_id();
+                self.editor.chunk.id.clone_from(&id);
+                format!("{}/{id}", rooms::USER_SET)
+            }
         };
-        self.editor.chunk.id.clone_from(&id);
-        match rooms::save_chunk(&self.editor.chunk) {
+        match rooms::save_edited(&path, &self.editor.chunk) {
             Ok(()) => {
-                self.file = Some(id.clone());
+                self.status = format!("{} {path}", self.ui.texts.saved);
+                self.file = Some(path);
                 self.editor.saved();
-                self.status = format!("{} {id}", self.ui.texts.saved);
             }
             Err(e) => self.status = format!("{}: {e}", self.ui.texts.cant_save),
         }
@@ -558,7 +562,7 @@ impl EditSession {
             self.status = "Unsaved changes: press again to discard them".into();
             return;
         }
-        let files = rooms::chunk_files();
+        let files = rooms::editable_files();
         if files.is_empty() {
             return;
         }
@@ -568,13 +572,11 @@ impl EditSession {
             .and_then(|o| files.iter().position(|f| f == o))
             .map_or(0, |i| i + 1);
         let path = files[at % files.len()].clone();
-        match rooms::chunk_for_editing(&path) {
+        match rooms::load_for_editing(&path) {
             Ok(chunk) => {
                 let editor = Editor::new(chunk, Self::params(), rooms::chunk_params());
-                // Only the user's own files are saved over.
-                self.file = path
-                    .strip_prefix(&format!("{}/", rooms::USER_SET))
-                    .map(str::to_string);
+                // Saving writes back over the file it was opened from.
+                self.file = Some(path.clone());
                 self.opened = Some(path.clone());
                 self.set_editor(editor);
                 self.status = format!("Opened {path}");

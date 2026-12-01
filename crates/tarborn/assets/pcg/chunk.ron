@@ -22,6 +22,8 @@
     arc_overlap: 0.02,
     // Spikes stand this deep on the surface they cover, in metres.
     spike_height: 0.3,
+    // Slippery and bouncy coats lie this thick on the surface they cover.
+    coat_height: 0.12,
     // How far behind a surface to look to tell ground from open air.
     surface_probe: 0.05,
 )

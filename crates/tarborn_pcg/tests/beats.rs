@@ -199,6 +199,8 @@ fn the_tapes_above_cover_every_beat_kind() {
         BeatKind::StickCeiling,
         BeatKind::Drop,
         BeatKind::Bounce,
+        BeatKind::Spring,
+        BeatKind::Slide,
         BeatKind::Lunge,
         BeatKind::Pogo,
         BeatKind::Slam,
@@ -217,4 +219,30 @@ fn jump_counts_as_pressed_only_on_the_tick_it_goes_down() {
     assert!(tape.intent(5).jump_pressed);
     assert!(!tape.intent(6).jump_pressed);
     assert!(tape.intent(6).jump_held);
+}
+
+fn surfaces_room() -> Chunk {
+    Chunk::load(
+        &chunk_dir("rooms").join("surfaces.ron"),
+        &ChunkParams::default(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_cushion_throws_tar_and_it_is_a_spring_beat() {
+    let mut sim = surfaces_room().sim_at(Vec2::new(7.0, 3.0));
+    let run = play(&mut sim, &Tape::new(), 240, &BeatParams::default());
+    assert!(has(&run, BeatKind::Spring), "{:?}", kinds(&run));
+}
+
+#[test]
+fn riding_oil_is_a_slide_beat() {
+    let mut sim = surfaces_room().sim_at(Vec2::new(-15.0, 1.0));
+    for _ in 0..30 {
+        sim.step(Default::default());
+    }
+    sim.blob.set_velocity(Vec2::new(8.0, 0.0));
+    let run = play(&mut sim, &Tape::new(), 60, &BeatParams::default());
+    assert!(has(&run, BeatKind::Slide), "{:?}", kinds(&run));
 }

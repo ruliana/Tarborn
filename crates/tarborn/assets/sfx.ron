@@ -75,6 +75,8 @@
             "slam": (sound: "slam", intensity: (per_speed: 0.04), heard_at: false, landing: true),
             // Full at 12 m/s.
             "bounce": (sound: "bounce", intensity: (per_speed: 0.0833333), heard_at: false, landing: true),
+            // A cushion's throw: the same boing, full at 20 m/s.
+            "spring": (sound: "bounce", intensity: (per_speed: 0.05), heard_at: false, landing: true),
             // The player's hits: full at 3 damage. Shockwaves play at 0.4 of
             // that where they land, and enemies hurting each other at 0.6.
             "hit_lunge": (sound: "impact", intensity: (per_damage: 0.3333333), heard_at: false, landing: false),

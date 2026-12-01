@@ -19,7 +19,7 @@ use tarborn_sim::{EnemyKind, State};
 use crate::chunk::{
     Chunk, ChunkError, ChunkParams, EnemySlot, Shape, Side, Socket, SocketKind, Via,
 };
-use crate::feature::{self, Compiled, Feature};
+use crate::feature::{self, Compiled, Feature, SurfaceProperty};
 
 const BUILT_IN_PARAMS: &str = include_str!("../../tarborn/assets/pcg/editor.ron");
 
@@ -31,7 +31,7 @@ pub struct EditorParams {
     pub socket_width: f32,
     pub blank_wall: f32,
     pub blank_opening: f32,
-    pub spike_corner_degrees: f32,
+    pub surface_corner_degrees: f32,
     pub arc_angle_snap: f32,
     pub join_tolerance: f32,
     pub notice_reach: f32,
@@ -135,6 +135,7 @@ impl Editor {
             ],
             solids: vec![],
             hazards: vec![],
+            coats: Vec::new(),
             enemies: vec![],
             sockets: vec![],
             reward_slots: vec![],
@@ -432,7 +433,7 @@ impl Editor {
     /// The ground surface under `at` as a chain of edges, each running with
     /// open air on its right. It follows the surface round slight bends
     /// (arc pieces, ground made of several boxes) and stops at the first
-    /// angle sharper than `spike_corner_degrees`.
+    /// angle sharper than `surface_corner_degrees`.
     pub fn surface_at(&self, at: Vec2) -> Option<Vec<(Vec2, Vec2)>> {
         let p = &self.params;
         let edges = self.open_edges();
@@ -442,7 +443,7 @@ impl Editor {
             .filter(|(_, d)| *d <= p.pick_radius)
             .min_by(|a, b| a.1.total_cmp(&b.1))?
             .0;
-        let corner = p.spike_corner_degrees.to_radians().cos();
+        let corner = p.surface_corner_degrees.to_radians().cos();
         let (tol, mut chain) = (p.join_tolerance, vec![start]);
         // Forward from the end of the chain, then backward from its start.
         for forward in [true, false] {
@@ -490,11 +491,16 @@ impl Editor {
         Some(chain)
     }
 
-    /// Spikes along the surface under `at` up to the next angle, or, when
-    /// `until` is given, only between the two points along it. They are one
-    /// feature that stands on the ground beneath it: take the ground away
-    /// and they go with it.
-    pub fn add_spikes(&mut self, at: Vec2, until: Option<Vec2>) -> bool {
+    /// A property (spikes, oil, a cushion) along the surface under `at` up
+    /// to the next angle, or, when `until` is given, only between the two
+    /// points along it. It is one feature that lies on the ground beneath
+    /// it: take the ground away and it goes with it.
+    pub fn add_surface(
+        &mut self,
+        property: SurfaceProperty,
+        at: Vec2,
+        until: Option<Vec2>,
+    ) -> bool {
         let Some(chain) = self.surface_at(at) else {
             return false;
         };
@@ -537,7 +543,7 @@ impl Editor {
         if path.len() < 2 {
             return false;
         }
-        self.edit(|e| e.chunk.features.push(Feature::Spikes { path }))
+        self.edit(|e| e.chunk.features.push(Feature::Surface { property, path }))
     }
 
     // ----- things in the chunk -----
@@ -701,7 +707,18 @@ impl Editor {
                 .find(|(_, s)| contains(s, p))
                 .map(|(f, _)| *f)
         };
-        hit(&self.built.hazards)
+        let coats: Vec<(usize, Shape)> = self
+            .built
+            .coats
+            .iter()
+            .map(|(f, _, s)| (*f, s.clone()))
+            .collect();
+        // What lies on the ground is picked before the ground itself.
+        let top = |a: Option<usize>, b: Option<usize>| match (a, b) {
+            (Some(x), Some(y)) => Some(x.max(y)),
+            (a, b) => a.or(b),
+        };
+        top(hit(&self.built.hazards), hit(&coats))
             .or_else(|| hit(&self.built.solids))
             .map(Picked::Feature)
     }

@@ -2,10 +2,36 @@
 
 use glam::Vec2;
 
+/// What a solid's surface does to whatever touches it: the one concept
+/// behind slippery and bouncy ground. What each kind means is data
+/// (`blob.surfaces` in `sim.ron`), so a new kind is a name and a row.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub enum SurfaceKind {
+    /// Ordinary ground: grips, rolls, rests.
+    #[default]
+    Plain,
+    /// Oil: nothing grips it and nothing pushes off it.
+    Slippery,
+    /// A cushion: it throws whatever lands on it back out.
+    Bouncy,
+}
+
+impl SurfaceKind {
+    pub const ALL: [SurfaceKind; 3] = [
+        SurfaceKind::Plain,
+        SurfaceKind::Slippery,
+        SurfaceKind::Bouncy,
+    ];
+}
+
 /// A convex, solid polygon. Vertices are counter-clockwise.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Solid {
     pub vertices: Vec<Vec2>,
+    /// What touching it does.
+    pub surface: SurfaceKind,
 }
 
 impl Solid {
@@ -15,7 +41,10 @@ impl Solid {
     /// If there are fewer than three vertices or the winding is not counter-clockwise.
     pub fn new(vertices: Vec<Vec2>) -> Self {
         assert!(vertices.len() >= 3, "a solid needs at least three vertices");
-        let solid = Self { vertices };
+        let solid = Self {
+            vertices,
+            surface: SurfaceKind::Plain,
+        };
         assert!(
             solid.signed_area() > 0.0,
             "solid vertices must be counter-clockwise"
@@ -42,6 +71,12 @@ impl Solid {
             vertices.reverse();
         }
         Self::new(vertices)
+    }
+
+    /// The same solid with another kind of surface.
+    pub fn with_surface(mut self, surface: SurfaceKind) -> Self {
+        self.surface = surface;
+        self
     }
 
     fn signed_area(&self) -> f32 {

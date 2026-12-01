@@ -71,6 +71,7 @@ pub fn moment(event: &Event, sim: &Sim) -> Moment {
             speed: Some(speed),
             ..m("slam").at(at)
         },
+        Event::Bounced { sprung: true, .. } => m("spring"),
         Event::Bounced { .. } => m("bounce"),
         Event::Hit {
             by,
@@ -140,6 +141,7 @@ pub const NAMES: &[&str] = &[
     "launch",
     "slam",
     "bounce",
+    "spring",
     "hit_lunge",
     "hit_slam",
     "hit_shockwave",

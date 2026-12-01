@@ -23,7 +23,7 @@
 
 use glam::Vec2;
 
-use crate::blob::{Blob, TarModes};
+use crate::blob::{Blob, Rebound, TarModes};
 use crate::hitbox::Attacker;
 use crate::level::Level;
 
@@ -291,9 +291,11 @@ pub enum Event {
         at: Vec2,
         speed: f32,
     },
-    /// A bouncy blob rebounded off a surface with this normal.
+    /// A blob rebounded off a surface with this normal: a bouncy blob off
+    /// anything, or (`sprung`) any blob off a spring surface.
     Bounced {
         normal: Vec2,
+        sprung: bool,
     },
     /// Enemy number `enemy` took damage from `by`: the player, another
     /// enemy (its attack, spit, or its body thrown), or a wall.
@@ -604,7 +606,9 @@ impl Controller {
         }
         self.steer(blob, intent, dt);
         self.pinball.idle += dt;
-        if self.pinball.idle > self.params.pinball_window || !intent.modes.bouncy {
+        // A spring surface keeps the blob bouncing as if Jump were held.
+        let bouncing = intent.modes.bouncy || blob.on_spring();
+        if self.pinball.idle > self.params.pinball_window || !bouncing {
             self.pinball = Pinball::default();
         }
         let bounce = blob.step(level, dt, roll, intent.modes);
@@ -616,14 +620,15 @@ impl Controller {
                 speed: -impact.y,
             });
         }
-        if let Some(normal) = bounce {
-            // Only walls and ceilings: a late Grip should catch the wall a
-            // blob bounced off, not the floor it bounced on after.
-            if normal.y < self.params.splat_max_normal_y {
+        if let Some(Rebound { normal, sprung }) = bounce {
+            // Only walls and ceilings the blob could hold: a late Grip
+            // should catch the wall a blob bounced off, not the floor it
+            // bounced on after, and nothing holds a spring.
+            if normal.y < self.params.splat_max_normal_y && !sprung {
                 self.last_bounce = Some((normal, blob.center(), 0.0));
             }
             self.pinball_off_surface(blob, normal);
-            events.push(Event::Bounced { normal });
+            events.push(Event::Bounced { normal, sprung });
         }
         self.splat(blob, intent.modes, dt);
 
@@ -819,7 +824,8 @@ impl Controller {
             0.0
         };
         let vx = blob.velocity().x;
-        let rate = authority * p.control;
+        // Steering pushes off the ground: none on oil, little on a cushion.
+        let rate = authority * p.control * blob.traction();
         let change = (input * p.run_speed - vx).clamp(-rate * dt, rate * dt);
         let slows = (vx + change).abs() < vx.abs();
         let opposed = input * vx < 0.0;

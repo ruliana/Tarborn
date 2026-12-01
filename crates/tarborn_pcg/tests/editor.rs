@@ -2,7 +2,7 @@
 
 use glam::Vec2;
 use tarborn_pcg::editor::{Editor, EditorParams, Hang, Picked};
-use tarborn_pcg::{ChunkParams, Feature, Route, Shape, Side, SocketKind};
+use tarborn_pcg::{ChunkParams, Feature, Route, Shape, Side, SocketKind, SurfaceProperty};
 use tarborn_sim::EnemyKind;
 
 const V: fn(f32, f32) -> Vec2 = Vec2::new;
@@ -191,7 +191,7 @@ fn spikes_cover_a_surface_up_to_the_next_angle() {
     let mut e = blank();
     // A block on the floor makes square corners either side of the open floor.
     e.paint_box(V(12.0, 1.0), V(15.0, 4.0));
-    assert!(e.add_spikes(V(6.0, 1.0), None));
+    assert!(e.add_surface(SurfaceProperty::Spikes, V(6.0, 1.0), None));
     let (lo, hi) = hazard_span(&e);
     // Small: a fraction of a square deep, and only the floor up to the block.
     assert!(
@@ -203,21 +203,21 @@ fn spikes_cover_a_surface_up_to_the_next_angle() {
     assert!(e.problems().is_empty(), "{:?}", e.problems());
     // Dragging covers only the stretch between the two points.
     let mut e = blank();
-    assert!(e.add_spikes(V(5.0, 1.0), Some(V(9.0, 1.0))));
+    assert!(e.add_surface(SurfaceProperty::Spikes, V(5.0, 1.0), Some(V(9.0, 1.0))));
     let (lo, hi) = hazard_span(&e);
     assert!(
         (lo.x - 5.0).abs() < 1e-3 && (hi.x - 9.0).abs() < 1e-3,
         "{lo} {hi}"
     );
     // Nothing near: nothing placed.
-    assert!(!e.add_spikes(V(10.0, 8.0), None));
+    assert!(!e.add_surface(SurfaceProperty::Spikes, V(10.0, 8.0), None));
 }
 
 #[test]
 fn spikes_follow_an_arc_as_one_surface_and_the_top_of_a_wall_too() {
     let mut e = blank();
     assert!(dome(&mut e));
-    assert!(e.add_spikes(V(10.0, 5.0), None));
+    assert!(e.add_surface(SurfaceProperty::Spikes, V(10.0, 5.0), None));
     let (lo, hi) = hazard_span(&e);
     // The whole dome is covered (x from 6 to 14), and it ends where the dome meets the floor.
     assert!(lo.x < 6.2 && hi.x > 13.8, "{lo} {hi}");
@@ -331,10 +331,13 @@ fn an_edited_room_with_a_slope_and_a_hill_is_proven_by_the_bots() {
 #[test]
 fn spikes_stand_on_their_ground_and_go_when_it_does() {
     let mut e = blank();
-    assert!(e.add_spikes(V(5.0, 1.0), Some(V(9.0, 1.0))));
+    assert!(e.add_surface(SurfaceProperty::Spikes, V(5.0, 1.0), Some(V(9.0, 1.0))));
     assert!(matches!(
         e.chunk.features.last(),
-        Some(Feature::Spikes { .. })
+        Some(Feature::Surface {
+            property: SurfaceProperty::Spikes,
+            ..
+        })
     ));
     assert_eq!(e.chunk.hazards.len(), 1);
     // Cut the ground out from under the middle: the spikes split round the gap.
@@ -343,7 +346,15 @@ fn spikes_stand_on_their_ground_and_go_when_it_does() {
         .chunk
         .features
         .iter()
-        .filter(|f| matches!(f, Feature::Spikes { .. }))
+        .filter(|f| {
+            matches!(
+                f,
+                Feature::Surface {
+                    property: SurfaceProperty::Spikes,
+                    ..
+                }
+            )
+        })
         .count();
     assert_eq!(spikes, 2);
     // Cut all of it: they are gone, with no hazard left floating.
@@ -358,7 +369,7 @@ fn spikes_stand_on_their_ground_and_go_when_it_does() {
 fn only_features_are_saved_and_the_polygons_are_compiled_from_them() {
     let mut e = blank();
     dome(&mut e);
-    e.add_spikes(V(10.0, 5.0), None);
+    e.add_surface(SurfaceProperty::Spikes, V(10.0, 5.0), None);
     let text = e.chunk.to_ron();
     let solids = text.lines().filter(|l| l.contains("solids:")).count();
     assert_eq!(solids, 0, "{text}");
@@ -383,10 +394,11 @@ fn the_rules_that_must_agree_do_agree() {
     let (chunk, editor) = (ChunkParams::default(), EditorParams::default());
     // An arc piece never turns more than the spike corner limit, so a curve
     // is one surface for the spikes.
-    assert!(editor.spike_corner_degrees > chunk.arc_max_step_degrees);
+    assert!(editor.surface_corner_degrees > chunk.arc_max_step_degrees);
     // The generator's spikes stand as deep as the editor's.
     let realise = tarborn_pcg::RealiseParams::default();
     assert_eq!(realise.spike_height, chunk.spike_height);
+    assert_eq!(realise.coat_height, chunk.coat_height);
 }
 
 #[test]
@@ -394,7 +406,10 @@ fn one_click_on_the_top_of_a_box_covers_it_with_spikes() {
     let mut e = blank();
     assert!(e.paint_box(V(8.0, 1.0), V(12.0, 2.0)));
     // A click a little above the box's top edge, as a mouse lands.
-    assert!(e.add_spikes(V(10.1, 2.25), None), "no surface found");
+    assert!(
+        e.add_surface(SurfaceProperty::Spikes, V(10.1, 2.25), None),
+        "no surface found"
+    );
     assert!(!e.chunk.hazards.is_empty());
     let (lo, hi) = hazard_span(&e);
     assert!(

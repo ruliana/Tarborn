@@ -32,6 +32,7 @@ pub fn linear(c: Rgb) -> Vec4 {
 pub struct VisualTuning {
     pub ink: InkLook,
     pub level: LevelLook,
+    pub coats: CoatLook,
     pub dressing: DressingLook,
     pub tar: TarLook,
     pub enemy: EnemyLook,
@@ -47,6 +48,67 @@ pub struct LevelLook {
     pub hazard: Rgb,
     pub spike_width: f32,
     pub spike_height: f32,
+}
+
+/// How coated ground looks (`coats` in `visuals.ron`): oil and cushions.
+/// Lengths are px.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct CoatLook {
+    /// How far behind a slab's base to look for the ground it lies on, in
+    /// metres.
+    pub probe: f32,
+    /// Longest frame the cushion's spring is stepped by, seconds.
+    pub max_step: f32,
+    /// How often the squash swings, and how fast it dies away (per second).
+    pub squash_hz: f32,
+    pub squash_damping: f32,
+    pub slippery: OilLook,
+    pub bouncy: CushionLook,
+}
+
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct OilLook {
+    pub fill: Rgb,
+    pub shine: Rgb,
+    /// Px between points along the surface.
+    pub step: f32,
+    /// How round the ends are, in coat heights.
+    pub end_round: f32,
+    /// Extra swell over the slab, in coat heights.
+    pub swell: f32,
+    pub ripple_length: f32,
+    pub ripple_amplitude: f32,
+    pub ripple_speed: f32,
+    /// Shifts each puddle's ripple, so they don't move together.
+    pub ripple_offset: f32,
+    pub shine_count: usize,
+    pub shine_length: f32,
+    pub shine_width: f32,
+    pub shine_inset: f32,
+    /// How fast the shine slides along (turns per second).
+    pub shine_speed: f32,
+}
+
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct CushionLook {
+    pub fill: Rgb,
+    pub highlight: Rgb,
+    pub button: Rgb,
+    pub step: f32,
+    pub end_round: f32,
+    /// How far the cushion puffs above the slab in the middle.
+    pub puff: f32,
+    /// Tar closer than this above it (px) presses the puff down, over this
+    /// many Tar radii along it.
+    pub press_reach: f32,
+    pub dent_width: f32,
+    /// How deep a throw dents it.
+    pub squash_depth: f32,
+    pub button_gap: f32,
+    pub button_inset: f32,
+    pub button_radius: f32,
+    pub highlight_inset: f32,
+    pub highlight_width: f32,
 }
 
 /// How the level dressing reads the shape; the pieces come from the sets in

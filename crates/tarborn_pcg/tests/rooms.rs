@@ -145,6 +145,7 @@ fn corridor() -> Chunk {
             Shape::Rect(v(0.0, 5.0), v(10.0, 6.0)),
         ],
         hazards: vec![],
+        coats: Vec::new(),
         enemies: vec![],
         sockets: vec![
             Socket {

@@ -16,6 +16,7 @@
         )),
     ),
     bounds: ((0.0, 0.0), (22.0, 12.0)),
+    features: [],
     solids: [
         Rect((0.0, 11.0), (22.0, 12.0)),
         Rect((0.0, 1.75), (1.0, 11.25)),
@@ -23,7 +24,6 @@
         Rect((0.0, 0.0), (9.5, 2.0)),
         Rect((12.5, 0.0), (22.0, 2.0)),
     ],
-    hazards: [],
     enemies: [],
     sockets: [
         (
@@ -53,22 +53,23 @@
         (
             from: 0,
             to: 1,
-            scores: Some((diversity: 1.0, complexity: 2.0, difficulty: 0.18819802, novelty: 0.5321428, length: 193.0)),
+            scores: Some((diversity: 0.8112781, complexity: 4.0, difficulty: 0.08774386, novelty: 0.63759774, length: 163.0)),
             band: Some(0),
             shortcut: false,
             sticky: false,
-            pacifist: Some(Through(length: 193.0)),
+            pacifist: Some(Through(length: 163.0)),
         ),
         (
             from: 1,
             to: 0,
-            scores: Some((diversity: 1.921928, complexity: 5.0, difficulty: 0.58029705, novelty: 0.70562434, length: 240.0)),
+            scores: Some((diversity: 1.921928, complexity: 5.0, difficulty: 0.58029705, novelty: 0.6264822, length: 240.0)),
             band: Some(0),
             shortcut: false,
             sticky: false,
             pacifist: Some(Through(length: 240.0)),
         ),
     ],
+    via: [],
     spawn: None,
     view: None,
     waves: [],

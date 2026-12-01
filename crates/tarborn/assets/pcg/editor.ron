@@ -14,9 +14,9 @@
     // Arc angles snap to a multiple of this many degrees, so a curve ends
     // square with the grid and meets walls and floors.
     arc_angle_snap: 15.0,
-    // Spikes follow a surface round bends up to this many degrees (above
+    // Spikes, oil and cushions follow a surface round bends up to this many degrees (above
     // the arc piece step, so a curve is one surface); a sharper corner ends them.
-    spike_corner_degrees: 20.0,
+    surface_corner_degrees: 20.0,
     // Edges whose ends are this close count as joined.
     join_tolerance: 0.05,
     // How near (metres) the blob must be for a sign's words to show.

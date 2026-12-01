@@ -20,7 +20,7 @@ use std::path::Path;
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
-use crate::chunk::{Chunk, EnemySlot, Meta, Pacifist, Route, Shape, Side, Socket};
+use crate::chunk::{Chunk, Coat, EnemySlot, Meta, Pacifist, Route, Shape, Side, Socket};
 use crate::realise::{Raster, RealiseParams, Rect};
 use crate::{ChunkError, Rng};
 
@@ -922,6 +922,7 @@ impl<'a> Assembler<'a> {
             features: Vec::new(),
             solids: Vec::new(),
             hazards: Vec::new(),
+            coats: Vec::new(),
             enemies: Vec::new(),
             sockets: Vec::new(),
             reward_slots: Vec::new(),
@@ -972,6 +973,13 @@ impl<'a> Assembler<'a> {
             stage.hazards.extend(chunk.hazards.iter().map(|h| match h {
                 Shape::Rect(a, b) => Shape::Rect(mv(*a), mv(*b)),
                 Shape::Poly(v) => Shape::Poly(v.iter().map(|p| mv(*p)).collect()),
+            }));
+            stage.coats.extend(chunk.coats.iter().map(|c| Coat {
+                kind: c.kind,
+                shape: match &c.shape {
+                    Shape::Rect(a, b) => Shape::Rect(mv(*a), mv(*b)),
+                    Shape::Poly(v) => Shape::Poly(v.iter().map(|p| mv(*p)).collect()),
+                },
             }));
             stage.enemies.extend(
                 chunk

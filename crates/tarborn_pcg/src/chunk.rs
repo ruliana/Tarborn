@@ -13,7 +13,7 @@ use crate::feature::{self, Feature};
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tarborn_sim::arena::{Arena, Drop};
-use tarborn_sim::{Enemy, EnemyKind, Level, Sim, Solid, State};
+use tarborn_sim::{Enemy, EnemyKind, Level, Sim, Solid, State, SurfaceKind};
 
 /// The built-in chunk parameters, used when the file on disk can't be read.
 const BUILT_IN_PARAMS: &str = include_str!("../../tarborn/assets/pcg/chunk.ron");
@@ -44,6 +44,10 @@ pub struct ChunkParams {
     pub arc_overlap: f32,
     /// Spikes stand this deep on the surface they cover, in metres.
     pub spike_height: f32,
+    /// Slippery and bouncy coats lie this thick on the surface they cover.
+    /// More than the blob's contact slop, so a coated point touches only the
+    /// coat, not the ground under it.
+    pub coat_height: f32,
     /// How far behind a surface to look to tell ground from open air.
     pub surface_probe: f32,
 }
@@ -60,6 +64,13 @@ impl ChunkParams {
         let text = std::fs::read_to_string(path).map_err(|e| ChunkError::Io(e.to_string()))?;
         ron::from_str(&text).map_err(|e| ChunkError::Parse(e.to_string()))
     }
+}
+
+/// A patch of surface with a property: a thin slab on top of the ground.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Coat {
+    pub kind: SurfaceKind,
+    pub shape: Shape,
 }
 
 /// A convex polygon, written either as an axis-aligned box or as vertices.
@@ -93,7 +104,7 @@ impl Shape {
         Shape::Poly(v.clone())
     }
 
-    fn vertices(&self) -> Vec<Vec2> {
+    pub fn vertices(&self) -> Vec<Vec2> {
         match self {
             Shape::Rect(min, max) => Solid::rect(*min, *max).vertices,
             Shape::Poly(vertices) => vertices.clone(),
@@ -329,6 +340,10 @@ pub struct Chunk {
     /// Regions that hurt on touch, such as spikes, compiled the same way.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hazards: Vec<Shape>,
+    /// Patches of ground with a surface property (slippery, bouncy), thin
+    /// slabs lying on the ground they coat, compiled the same way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub coats: Vec<Coat>,
     #[serde(default)]
     pub enemies: Vec<EnemySlot>,
     #[serde(default)]
@@ -393,6 +408,11 @@ impl Chunk {
         let built = feature::compile(&self.features, params);
         self.solids = built.solids.into_iter().map(|(_, s)| s).collect();
         self.hazards = built.hazards.into_iter().map(|(_, s)| s).collect();
+        self.coats = built
+            .coats
+            .into_iter()
+            .map(|(_, kind, shape)| Coat { kind, shape })
+            .collect();
     }
 
     /// Gives a chunk of plain polygons features, one per polygon, so it can
@@ -406,7 +426,11 @@ impl Chunk {
             Shape::Poly(v) => Feature::Poly(v.clone()),
         });
         let hazards = self.hazards.iter().map(|s| Feature::Hazard(s.vertices()));
-        self.features = ground.chain(hazards).collect();
+        let coats = self
+            .coats
+            .iter()
+            .map(|c| Feature::Patch(c.kind, c.shape.vertices()));
+        self.features = ground.chain(hazards).chain(coats).collect();
     }
 
     /// Reads, parses and validates a chunk file.
@@ -429,6 +453,7 @@ impl Chunk {
         if !written.features.is_empty() {
             written.solids.clear();
             written.hazards.clear();
+            written.coats.clear();
         }
         let mut text = ron::ser::to_string_pretty(&written, config).expect("chunks serialise");
         text.push('\n');
@@ -443,7 +468,12 @@ impl Chunk {
         if !(min.x < max.x && min.y < max.y) {
             problems.push(format!("bounds {min} to {max} are empty"));
         }
-        for (what, shapes) in [("solid", &self.solids), ("hazard", &self.hazards)] {
+        let coats: Vec<Shape> = self.coats.iter().map(|c| c.shape.clone()).collect();
+        for (what, shapes) in [
+            ("solid", &self.solids),
+            ("hazard", &self.hazards),
+            ("coat", &coats),
+        ] {
             for (i, shape) in shapes.iter().enumerate() {
                 if let Err(e) = check_convex(&shape.vertices()) {
                     problems.push(format!("{what} {i}: {e}"));
@@ -552,7 +582,16 @@ impl Chunk {
     /// The static geometry.
     pub fn level(&self) -> Level {
         Level {
-            solids: self.solids.iter().map(Shape::solid).collect(),
+            solids: self
+                .solids
+                .iter()
+                .map(Shape::solid)
+                .chain(
+                    self.coats
+                        .iter()
+                        .map(|c| c.shape.solid().with_surface(c.kind)),
+                )
+                .collect(),
         }
     }
 
@@ -644,8 +683,24 @@ impl Chunk {
             },
             bounds,
             features: Vec::new(),
-            solids: sim.level.solids.iter().map(Shape::from_solid).collect(),
+            solids: sim
+                .level
+                .solids
+                .iter()
+                .filter(|s| s.surface == SurfaceKind::Plain)
+                .map(Shape::from_solid)
+                .collect(),
             hazards: sim.hazards.iter().map(Shape::from_solid).collect(),
+            coats: sim
+                .level
+                .solids
+                .iter()
+                .filter(|s| s.surface != SurfaceKind::Plain)
+                .map(|s| Coat {
+                    kind: s.surface,
+                    shape: Shape::from_solid(s),
+                })
+                .collect(),
             enemies: sim.enemies.iter().map(slot).collect(),
             sockets: Vec::new(),
             reward_slots: Vec::new(),

@@ -17,6 +17,8 @@
     new_screens: (1, 1),
     // The enemy kinds the Enemy tool cycles through with [ and ].
     enemies: [Grub, Guard, Spitter, Skitter, Brute, Dummy],
+    // The properties the Surface tool lays along a surface ([ and ] pick).
+    surfaces: [Spikes, Slippery, Bouncy],
     // Arc tool: strip thicknesses in grid squares (T cycles; 0 is solid
     // all the way to the centre).
     arc_thicknesses: [1, 2, 3, 0],
@@ -25,7 +27,7 @@
         (tool: Ground, icon: "ground", label: "Ground", help: "Click two corners (grid points) for a box of ground.   Right-click removes the whole thing under the pointer; on empty space, right-click two corners to cut a box out of the boxes there."),
         (tool: Slope, icon: "slope", label: "Slope", help: "Click the foot, then the top of a ramp (grid points).   C flips it to a ceiling slope."),
         (tool: Arc, icon: "arc", label: "Arc", help: "Click the centre, where the arc begins, then where it ends (angles snap).   T sets the thickness in squares, C takes the long way round, right-click cancels."),
-        (tool: Spikes, icon: "spikes", label: "Spikes", help: "Click a surface to cover it with spikes up to the next angle (arcs count as one surface), or Shift-click one end and click the other to cover just that stretch. Spikes stand on the ground and go with it. Anything tagged hazard kills for good."),
+        (tool: Surface, icon: "spikes", label: "Surface", help: "Click a surface to lay the chosen property along it up to the next angle (arcs count as one surface), or Shift-click one end and click the other for just that stretch. [ ] picks: spikes kill for good; oil gives no grip and no push, so Tar slides on; a cushion throws Tar back, hard, every time. They lie on the ground and go with it."),
         (tool: Enemy, icon: "enemy", label: "Enemy", help: "Click to place.   [ ] picks the kind, Shift-click faces it left."),
         (tool: Socket, icon: "opening", label: "Opening", help: "Click two points along the border to open a socket.   K picks walk, drop or climb."),
         (tool: Sign, icon: "sign", label: "Sign", help: "Click to stand a sign and type its words: the first line is the title. Click a sign to rewrite it, right-click removes it. Ctrl+Enter finishes."),

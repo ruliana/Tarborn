@@ -15,9 +15,59 @@
 
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
+use tarborn_sim::SurfaceKind;
 use tarborn_sim::level::arc_points;
 
 use crate::chunk::{ChunkParams, Shape};
+
+/// A property of a stretch of surface. Spikes, oil and cushions are all the
+/// same thing: something laid along a surface, standing only where there is
+/// ground under it. What each does is the simulation's business (spikes
+/// kill, the others are [`SurfaceKind`]s); where each may go and how it
+/// looks come from here and from `visuals.ron`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SurfaceProperty {
+    /// Kills whatever touches it.
+    Spikes,
+    /// Nothing grips or pushes off it.
+    Slippery,
+    /// Throws back whatever lands on it.
+    Bouncy,
+}
+
+impl SurfaceProperty {
+    pub const ALL: [SurfaceProperty; 3] = [
+        SurfaceProperty::Spikes,
+        SurfaceProperty::Slippery,
+        SurfaceProperty::Bouncy,
+    ];
+
+    /// The surface kind it gives the ground, if it isn't a hazard.
+    pub fn kind(self) -> Option<SurfaceKind> {
+        match self {
+            SurfaceProperty::Spikes => None,
+            SurfaceProperty::Slippery => Some(SurfaceKind::Slippery),
+            SurfaceProperty::Bouncy => Some(SurfaceKind::Bouncy),
+        }
+    }
+
+    /// The property a surface kind comes from, if it has one.
+    pub fn of(kind: SurfaceKind) -> Option<SurfaceProperty> {
+        match kind {
+            SurfaceKind::Plain => None,
+            SurfaceKind::Slippery => Some(SurfaceProperty::Slippery),
+            SurfaceKind::Bouncy => Some(SurfaceProperty::Bouncy),
+        }
+    }
+
+    /// How deep it lies on the surface, in metres.
+    pub fn depth(self, p: &ChunkParams) -> f32 {
+        match self {
+            SurfaceProperty::Spikes => p.spike_height,
+            _ => p.coat_height,
+        }
+    }
+}
 
 /// One authored piece of geometry.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -54,17 +104,27 @@ pub enum Feature {
         to: f32,
         thickness: f32,
     },
-    /// Spikes standing along a surface: the path runs with open air on its
-    /// right. They stand only where there is ground under them.
-    Spikes { path: Vec<Vec2> },
+    /// A property along a surface (spikes, oil, a cushion): the path runs
+    /// with open air on its right. It lies only where there is ground under
+    /// it.
+    Surface {
+        property: SurfaceProperty,
+        path: Vec<Vec2>,
+    },
     /// A convex polygon that hurts on touch, as the generator writes them.
     Hazard(Vec<Vec2>),
+    /// A convex slab of a coated surface, as the generator writes them.
+    Patch(SurfaceKind, Vec<Vec2>),
 }
 
 impl Feature {
-    /// Whether this feature makes hazards rather than ground.
-    pub fn is_hazard(&self) -> bool {
-        matches!(self, Feature::Spikes { .. } | Feature::Hazard(_))
+    /// Whether this feature lies on ground rather than being ground:
+    /// spikes, oil, cushions.
+    pub fn is_coating(&self) -> bool {
+        matches!(
+            self,
+            Feature::Surface { .. } | Feature::Hazard(_) | Feature::Patch(..)
+        )
     }
 
     /// The feature moved by `by`.
@@ -104,8 +164,12 @@ impl Feature {
                 to: *to,
                 thickness: *thickness,
             },
-            Feature::Spikes { path } => Feature::Spikes { path: all(path) },
+            Feature::Surface { property, path } => Feature::Surface {
+                property: *property,
+                path: all(path),
+            },
             Feature::Hazard(v) => Feature::Hazard(all(v)),
+            Feature::Patch(kind, v) => Feature::Patch(*kind, all(v)),
         }
     }
 
@@ -157,7 +221,7 @@ impl Feature {
                 to,
                 thickness,
             } => band(*center, *radius, *from, *to, *thickness, p),
-            Feature::Spikes { .. } | Feature::Hazard(_) => Vec::new(),
+            Feature::Surface { .. } | Feature::Hazard(_) | Feature::Patch(..) => Vec::new(),
         }
     }
 
@@ -166,11 +230,28 @@ impl Feature {
     pub fn hazards(&self, ground: &[Vec<Vec2>], p: &ChunkParams) -> Vec<Vec<Vec2>> {
         match self {
             Feature::Hazard(v) => vec![v.clone()],
-            Feature::Spikes { path } => path
-                .windows(2)
-                .flat_map(|w| standing(ground, w[0], w[1], p))
-                .map(|(a, b)| spike_quad(a, b, p))
-                .collect(),
+            Feature::Surface {
+                property: SurfaceProperty::Spikes,
+                path,
+            } => laid(path, SurfaceProperty::Spikes, ground, p),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The convex slabs of coated surface this feature is made of, given
+    /// the ground it may lie on.
+    pub fn coats(&self, ground: &[Vec<Vec2>], p: &ChunkParams) -> Vec<(SurfaceKind, Vec<Vec2>)> {
+        match self {
+            Feature::Patch(kind, v) => vec![(*kind, v.clone())],
+            Feature::Surface { property, path } => property
+                .kind()
+                .map(|kind| {
+                    laid(path, *property, ground, p)
+                        .into_iter()
+                        .map(|slab| (kind, slab))
+                        .collect()
+                })
+                .unwrap_or_default(),
             _ => Vec::new(),
         }
     }
@@ -231,10 +312,23 @@ fn band(
         .collect()
 }
 
-fn spike_quad(p: Vec2, q: Vec2, params: &ChunkParams) -> Vec<Vec2> {
-    let dir = (q - p).normalize_or_zero();
-    let n = Vec2::new(dir.y, -dir.x) * params.spike_height;
-    vec![q, p, p + n, q + n]
+/// The slabs of `property` lying along `path` wherever there is ground
+/// under it: the one rule spikes, oil and cushions all follow.
+fn laid(
+    path: &[Vec2],
+    property: SurfaceProperty,
+    ground: &[Vec<Vec2>],
+    params: &ChunkParams,
+) -> Vec<Vec<Vec2>> {
+    let depth = property.depth(params);
+    path.windows(2)
+        .flat_map(|w| standing(ground, w[0], w[1], params))
+        .map(|(p, q)| {
+            let dir = (q - p).normalize_or_zero();
+            let n = Vec2::new(dir.y, -dir.x) * depth;
+            vec![q, p, p + n, q + n]
+        })
+        .collect()
 }
 
 /// The stretches of the spike edge `a`..`b` that have ground under them.
@@ -281,6 +375,7 @@ pub fn inside(v: &[Vec2], p: Vec2) -> bool {
 pub struct Compiled {
     pub solids: Vec<(usize, Shape)>,
     pub hazards: Vec<(usize, Shape)>,
+    pub coats: Vec<(usize, SurfaceKind, Shape)>,
 }
 
 fn shape(vertices: Vec<Vec2>) -> Shape {
@@ -301,6 +396,9 @@ pub fn compile(features: &[Feature], p: &ChunkParams) -> Compiled {
         for poly in f.hazards(&ground, p) {
             out.hazards.push((i, shape(poly)));
         }
+        for (kind, poly) in f.coats(&ground, p) {
+            out.coats.push((i, kind, shape(poly)));
+        }
     }
     out
 }
@@ -313,7 +411,7 @@ fn as_shape(f: &Feature, poly: Vec<Vec2>) -> Shape {
     }
 }
 
-/// Takes spikes off ground that is gone: each run of spike edges with
+/// Takes surface properties off ground that is gone: each run of edges with
 /// ground under it stays as its own feature, the rest goes. Returns whether
 /// anything changed.
 pub fn prune(features: &mut Vec<Feature>, p: &ChunkParams) -> bool {
@@ -321,7 +419,7 @@ pub fn prune(features: &mut Vec<Feature>, p: &ChunkParams) -> bool {
     let mut out = Vec::with_capacity(features.len());
     let mut changed = false;
     for f in features.drain(..) {
-        let Feature::Spikes { path } = &f else {
+        let Feature::Surface { property, path } = &f else {
             out.push(f);
             continue;
         };
@@ -344,7 +442,8 @@ pub fn prune(features: &mut Vec<Feature>, p: &ChunkParams) -> bool {
         for (a, b) in runs {
             if run.last().is_none_or(|l| l.distance(a) > 1e-4) {
                 if run.len() > 1 {
-                    out.push(Feature::Spikes {
+                    out.push(Feature::Surface {
+                        property: *property,
                         path: std::mem::take(&mut run),
                     });
                 }
@@ -353,7 +452,10 @@ pub fn prune(features: &mut Vec<Feature>, p: &ChunkParams) -> bool {
             run.push(b);
         }
         if run.len() > 1 {
-            out.push(Feature::Spikes { path: run });
+            out.push(Feature::Surface {
+                property: *property,
+                path: run,
+            });
         }
     }
     *features = out;

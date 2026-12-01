@@ -125,6 +125,20 @@
         corner_dot: 0.5,
         // A normal (or roll) pointing down more than this is hanging: no peel.
         hang_normal_y: 0.5,
+        // What each kind of surface does to the blob. grip: sticky tar can
+        // hold on. traction (0..1): the push it gets off the surface, for
+        // rolling, steering and friction. spring_speed: a surface that
+        // throws the blob back leaves at least this fast (m/s) along its
+        // normal, however gently it landed; spring_restitution: and gives
+        // back this share of the landing speed when that is more.
+        surfaces: (
+            plain: (grip: true, traction: 1.0, spring_speed: 0.0, spring_restitution: 0.0),
+            // Oil: nothing holds, nothing pushes off, nothing slows.
+            slippery: (grip: false, traction: 0.0, spring_speed: 0.0, spring_restitution: 0.0),
+            // A cushion: always throws back, hard. Pinball chains build on
+            // it (feel.ron), so cushions in a row ping Tar along.
+            bouncy: (grip: false, traction: 0.2, spring_speed: 17.0, spring_restitution: 1.0),
+        ),
     ),
 
     // Blob-enemy contact.

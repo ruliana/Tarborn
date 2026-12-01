@@ -44,6 +44,48 @@
         spike_height: 9.6,
     ),
 
+    // Coated ground: slippery oil and bouncy cushions (px unless said).
+    coats: (
+        probe: 0.05,
+        max_step: 0.05,
+        // A throw dents the cushion, which swings back this many times a
+        // second, damped by this much per second.
+        squash_hz: 3.0,
+        squash_damping: 7.0,
+        slippery: (
+            fill: (0.36, 0.72, 0.52),
+            shine: (0.86, 0.98, 0.9),
+            step: 6.0,
+            end_round: 1.6,
+            swell: 0.7,
+            ripple_length: 40.0,
+            ripple_amplitude: 1.4,
+            ripple_speed: 1.6,
+            ripple_offset: 2.3,
+            shine_count: 3,
+            shine_length: 22.0,
+            shine_width: 2.0,
+            shine_inset: 3.0,
+            shine_speed: 0.1,
+        ),
+        bouncy: (
+            fill: (0.38, 0.5, 0.9),
+            highlight: (0.7, 0.8, 1.0),
+            button: (0.17, 0.24, 0.55),
+            step: 6.0,
+            end_round: 1.2,
+            puff: 11.0,
+            press_reach: 14.0,
+            dent_width: 1.1,
+            squash_depth: 14.0,
+            button_gap: 56.0,
+            button_inset: 3.0,
+            button_radius: 2.2,
+            highlight_inset: 3.0,
+            highlight_width: 2.0,
+        ),
+    ),
+
     // Generated level dressing. The pieces and colors are per stage, in
     // assets/dressing/*.ron (B cycles sets); these numbers say how the level
     // shape is read.

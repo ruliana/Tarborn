@@ -23,6 +23,7 @@ use tarborn_sim::{EnemyKind, Intent};
 
 use crate::flow::{Screen, Signal};
 use crate::screens::{RunFlow, Signals};
+use crate::toolbar;
 use crate::{Game, PIXELS_PER_METER, Room, rooms};
 
 const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/editor.ron");
@@ -45,18 +46,56 @@ pub enum Tool {
 #[derive(Clone, Debug, Deserialize)]
 struct ToolInfo {
     tool: Tool,
+    icon: String,
     label: String,
     help: String,
+}
+
+/// The editor's own gizmo group, so its line width is its own.
+#[derive(Default, Reflect, GizmoConfigGroup)]
+struct EditorGizmos;
+
+/// What a button besides the tools does: the same as its key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum Action {
+    Undo,
+    Redo,
+    Play,
+    Check,
+    Watch,
+    Grid,
+    Save,
+    Open,
+    New,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct ActionInfo {
+    action: Action,
+    icon: String,
+    label: String,
+    key: String,
+    help: String,
+}
+
+/// A button of the toolbar: a tool or an action, by place in its list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Hover {
+    Tool(usize),
+    Action(usize),
 }
 
 type Rgba = (f32, f32, f32, f32);
 
 #[derive(Clone, Debug, Deserialize)]
 struct Colors {
-    grid: Rgba,
-    grid_major: Rgba,
+    grid_core: Rgba,
+    grid_halo: Rgba,
+    grid_major_core: Rgba,
+    grid_major_halo: Rgba,
     bounds: Rgba,
-    cursor: Rgba,
+    cursor_core: Rgba,
+    cursor_halo: Rgba,
     preview: Rgba,
     erase: Rgba,
     socket_walk: Rgba,
@@ -71,6 +110,12 @@ struct Colors {
     problem: Rgba,
     ok: Rgba,
     pending: Rgba,
+    button: Rgba,
+    button_hover: Rgba,
+    button_chosen: Rgba,
+    button_edge: Rgba,
+    button_off: Rgba,
+    tooltip: Rgba,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -113,9 +158,18 @@ struct EditorUi {
     enemies: Vec<EnemyKind>,
     arc_thicknesses: Vec<u32>,
     tools: Vec<ToolInfo>,
+    actions: Vec<ActionInfo>,
+    button: f32,
+    icon: f32,
+    button_gap: f32,
+    group_gap: f32,
+    icon_samples: u32,
+    tooltip_width: f32,
     colors: Colors,
     grid_major_every: i32,
     cursor_arm: f32,
+    cursor_px: u32,
+    layer: i32,
     check_debounce: f32,
     auto_check_native: bool,
     auto_check_web: bool,
@@ -219,6 +273,10 @@ pub struct EditSession {
     /// A discard was asked for with unsaved changes; asking again confirms.
     confirm: bool,
     pending_tool: Option<Tool>,
+    /// Actions asked for with a button, done at the next input pass.
+    pending_actions: Vec<Action>,
+    /// The toolbar button under the pointer.
+    hover: Option<Hover>,
     checker: Arc<Checker>,
     /// The bots' check of the chunk as it stands, route by route.
     check: Option<Checking>,
@@ -311,6 +369,8 @@ impl EditSession {
             needs_frame: true,
             confirm: false,
             pending_tool: None,
+            pending_actions: Vec::new(),
+            hover: None,
             checker: Arc::new(build_checker()),
             check: None,
             seen: 0,
@@ -526,6 +586,39 @@ impl EditSession {
         }
     }
 
+    /// Does what a key or a toolbar button asks.
+    fn act(&mut self, action: Action, signals: &mut Signals) {
+        match action {
+            Action::Undo => {
+                self.editor.undo();
+            }
+            Action::Redo => {
+                self.editor.redo();
+            }
+            Action::Play => signals.0.push(Signal::Playtest(true)),
+            Action::Check => self.check_now = true,
+            Action::Watch => {
+                if self.start_watch() {
+                    signals.0.push(Signal::Playtest(true));
+                }
+            }
+            Action::Grid => self.grid = !self.grid,
+            Action::Save => self.save(),
+            Action::Open => self.open_next(),
+            Action::New => self.new_chunk(),
+        }
+    }
+
+    /// Whether an action can do anything just now (the toolbar dims the
+    /// ones that can't).
+    fn can(&self, action: Action) -> bool {
+        match action {
+            Action::Undo => self.editor.can_undo(),
+            Action::Redo => self.editor.can_redo(),
+            _ => true,
+        }
+    }
+
     fn new_chunk(&mut self) {
         if self.editor.dirty && !self.confirm {
             self.confirm = true;
@@ -573,9 +666,10 @@ pub struct EditorPlugin;
 
 impl Plugin for EditorPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(EditSession::new())
+        app.init_gizmo_group::<EditorGizmos>()
+            .insert_resource(EditSession::new())
             .init_resource::<BotDrive>()
-            .add_systems(Startup, spawn_ui)
+            .add_systems(Startup, (spawn_ui, editor_gizmo_width))
             .add_systems(
                 Update,
                 (
@@ -585,6 +679,7 @@ impl Plugin for EditorPlugin {
                     editor_camera,
                     editor_draw,
                     update_ui,
+                    toolbar_style,
                 )
                     .chain()
                     .after(crate::follow_camera),
@@ -630,10 +725,15 @@ fn editor_input(
         }
     }
     typed.clear();
+    // Keys and toolbar buttons are the same actions.
+    let mut acts: Vec<Action> = std::mem::take(&mut session.pending_actions);
     if keys.just_pressed(KeyCode::Tab) {
-        signals.0.push(Signal::Playtest(!flow.0.playtest));
+        acts.push(Action::Play);
     }
     if flow.0.playtest {
+        if acts.contains(&Action::Play) {
+            signals.0.push(Signal::Playtest(false));
+        }
         return;
     }
     let s = &mut *session;
@@ -659,23 +759,19 @@ fn editor_input(
     }
     if ctrl {
         if keys.just_pressed(KeyCode::KeyZ) {
-            if shift {
-                s.editor.redo();
-            } else {
-                s.editor.undo();
-            }
+            acts.push(if shift { Action::Redo } else { Action::Undo });
         }
         if keys.just_pressed(KeyCode::KeyY) {
-            s.editor.redo();
+            acts.push(Action::Redo);
         }
         if keys.just_pressed(KeyCode::KeyS) {
-            s.save();
+            acts.push(Action::Save);
         }
         if keys.just_pressed(KeyCode::KeyN) {
-            s.new_chunk();
+            acts.push(Action::New);
         }
         if keys.just_pressed(KeyCode::KeyO) {
-            s.open_next();
+            acts.push(Action::Open);
         }
     } else {
         let digits = [
@@ -698,13 +794,13 @@ fn editor_input(
             }
         }
         if keys.just_pressed(KeyCode::KeyG) {
-            s.grid = !s.grid;
+            acts.push(Action::Grid);
         }
         if keys.just_pressed(KeyCode::KeyV) {
-            s.check_now = true;
+            acts.push(Action::Check);
         }
-        if keys.just_pressed(KeyCode::KeyB) && s.start_watch() {
-            signals.0.push(Signal::Playtest(true));
+        if keys.just_pressed(KeyCode::KeyB) {
+            acts.push(Action::Watch);
         }
         if keys.just_pressed(KeyCode::KeyC) {
             s.ceiling = !s.ceiling;
@@ -737,6 +833,9 @@ fn editor_input(
             s.frame(size);
         }
     }
+    for act in acts {
+        s.act(act, &mut signals);
+    }
     // Arrow keys pan.
     let mut pan = Vec2::ZERO;
     for (key, dir) in [
@@ -756,7 +855,7 @@ fn editor_input(
         s.cursor = None;
         return;
     };
-    let over_bar = pixel.y > size.y - s.ui.bar_height;
+    let over_bar = pixel.y > size.y - s.ui.bar_height || s.hover.is_some();
     let world = s.world_at(pixel, size);
     s.cursor = (!over_bar).then_some(world);
 
@@ -1020,7 +1119,30 @@ fn px(p: Vec2) -> Vec2 {
     p * PIXELS_PER_METER
 }
 
-fn outline(gizmos: &mut Gizmos, vertices: &[Vec2], c: Color) {
+/// A line `width` pixels wide with a one pixel halo either side, drawn halo
+/// first so the core stays on top. `px` is one screen pixel in the units of
+/// the points.
+fn haloed(
+    gizmos: &mut Gizmos<EditorGizmos>,
+    a: Vec2,
+    b: Vec2,
+    (core, halo_color): (Rgba, Rgba),
+    px: f32,
+    width: u32,
+) {
+    let across = (b - a).normalize_or_zero().perp() * px;
+    let n = width.max(1) as f32;
+    let halo = n * 0.5 + 0.5;
+    for side in [halo, -halo] {
+        gizmos.line_2d(a + across * side, b + across * side, color(halo_color));
+    }
+    for k in 0..width.max(1) {
+        let side = k as f32 - (n - 1.0) * 0.5;
+        gizmos.line_2d(a + across * side, b + across * side, color(core));
+    }
+}
+
+fn outline(gizmos: &mut Gizmos<EditorGizmos>, vertices: &[Vec2], c: Color) {
     if let Some(first) = vertices.first() {
         gizmos.linestrip_2d(
             vertices
@@ -1040,7 +1162,7 @@ fn editor_draw(
     flow: Res<RunFlow>,
     session: Res<EditSession>,
     window: Single<&Window>,
-    mut gizmos: Gizmos,
+    mut gizmos: Gizmos<EditorGizmos>,
 ) {
     if !editing(&flow) || flow.0.playtest {
         return;
@@ -1061,15 +1183,43 @@ fn editor_draw(
         let (i0, i1) = ((lo.x / step).ceil() as i32, (hi.x / step).floor() as i32);
         let (j0, j1) = ((lo.y / step).ceil() as i32, (hi.y / step).floor() as i32);
         let major = s.ui.grid_major_every.max(1);
-        for i in i0..=i1 {
-            let col = if i % major == 0 { c.grid_major } else { c.grid };
-            let x = i as f32 * step;
-            gizmos.line_2d(px(Vec2::new(x, lo.y)), px(Vec2::new(x, hi.y)), color(col));
-        }
-        for j in j0..=j1 {
-            let col = if j % major == 0 { c.grid_major } else { c.grid };
-            let y = j as f32 * step;
-            gizmos.line_2d(px(Vec2::new(lo.x, y)), px(Vec2::new(hi.x, y)), color(col));
+        let halo = s.scale;
+        let ink = |major: bool| {
+            if major {
+                (c.grid_major_core, c.grid_major_halo)
+            } else {
+                (c.grid_core, c.grid_halo)
+            }
+        };
+        // The thin lines first, then the strong ones over them, so a halo
+        // never cuts across a stronger line.
+        for pass in [false, true] {
+            for i in i0..=i1 {
+                if (i % major == 0) == pass {
+                    let x = i as f32 * step;
+                    haloed(
+                        &mut gizmos,
+                        px(Vec2::new(x, lo.y)),
+                        px(Vec2::new(x, hi.y)),
+                        ink(pass),
+                        halo,
+                        1,
+                    );
+                }
+            }
+            for j in j0..=j1 {
+                if (j % major == 0) == pass {
+                    let y = j as f32 * step;
+                    haloed(
+                        &mut gizmos,
+                        px(Vec2::new(lo.x, y)),
+                        px(Vec2::new(hi.x, y)),
+                        ink(pass),
+                        halo,
+                        1,
+                    );
+                }
+            }
         }
     }
     outline(
@@ -1130,16 +1280,26 @@ fn editor_draw(
             _ => {}
         }
     }
-    // The cursor cross, snapped.
+    // The cursor cross, snapped: a bright core with a thin dark halo, so it
+    // reads on pale ground and on dark.
     let at = s.editor.snap(world);
     let arm = s.ui.cursor_arm;
-    let cur = color(c.cursor);
-    gizmos.line_2d(px(at - Vec2::X * arm), px(at + Vec2::X * arm), cur);
-    gizmos.line_2d(px(at - Vec2::Y * arm), px(at + Vec2::Y * arm), cur);
+    let ink = (c.cursor_core, c.cursor_halo);
+    let halo = s.scale;
+    for (da, db) in [(Vec2::X, -Vec2::X), (Vec2::Y, -Vec2::Y)] {
+        haloed(
+            &mut gizmos,
+            px(at + da * arm),
+            px(at + db * arm),
+            ink,
+            halo,
+            s.ui.cursor_px,
+        );
+    }
 
     // Previews of the drag in progress.
     let preview = color(c.preview);
-    let boxed = |gizmos: &mut Gizmos, lo: Vec2, hi: Vec2, col: Color| {
+    let boxed = |gizmos: &mut Gizmos<EditorGizmos>, lo: Vec2, hi: Vec2, col: Color| {
         outline(
             gizmos,
             &[lo, Vec2::new(hi.x, lo.y), hi, Vec2::new(lo.x, hi.y)],
@@ -1208,7 +1368,13 @@ fn editor_draw(
 struct Bar;
 
 #[derive(Component)]
-struct ToolButton(Tool);
+struct ToolbarButton(Hover);
+
+#[derive(Component)]
+struct ButtonIcon(Hover);
+
+#[derive(Component)]
+struct TooltipFor(Hover);
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum Label {
@@ -1219,7 +1385,12 @@ enum Label {
     Words,
 }
 
-fn spawn_ui(mut commands: Commands, session: Res<EditSession>) {
+/// The editor's lines are one pixel wide; thicker ones are drawn side by side.
+fn editor_gizmo_width(mut store: ResMut<GizmoConfigStore>) {
+    store.config_mut::<EditorGizmos>().0.line.width = 1.0;
+}
+
+fn spawn_ui(mut commands: Commands, session: Res<EditSession>, mut images: ResMut<Assets<Image>>) {
     let ui = &session.ui;
     let font = |size: f32| TextFont {
         font_size: bevy::text::FontSize::Px(size),
@@ -1237,31 +1408,110 @@ fn spawn_ui(mut commands: Commands, session: Res<EditSession>) {
                 flex_direction: FlexDirection::Row,
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
-                column_gap: Val::Px(ui.text_size * 0.6),
+                column_gap: Val::Px(ui.button_gap),
                 ..default()
             },
             BackgroundColor(color(ui.colors.bar)),
-            GlobalZIndex(60),
+            GlobalZIndex(ui.layer),
             Visibility::Hidden,
         ))
         .with_children(|bar| {
-            for (i, info) in ui.tools.iter().enumerate() {
-                let tool = info.tool;
+            let icons: toolbar::Icons = ron::from_str(include_str!("../assets/editor_icons.ron"))
+                .expect("editor_icons.ron");
+            let mut make = |bar: &mut ChildSpawnerCommands,
+                            which: Hover,
+                            icon: &str,
+                            badge: String,
+                            tip: String| {
+                let shapes = icons.0.get(icon).cloned().unwrap_or_default();
+                let handle =
+                    images.add(toolbar::image(&shapes, ui.icon as u32 * 2, ui.icon_samples));
                 bar.spawn((
-                    ToolButton(tool),
-                    Text::new(format!("{} {}", i + 1, info.label)),
-                    font(ui.text_size),
-                    TextColor(color(ui.colors.tool)),
+                    ToolbarButton(which),
                     Node {
-                        padding: UiRect::axes(Val::Px(ui.text_size * 0.6), Val::Px(4.0)),
+                        width: Val::Px(ui.button),
+                        height: Val::Px(ui.button),
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        border: UiRect::all(Val::Px(1.0)),
+                        border_radius: BorderRadius::all(Val::Px(6.0)),
                         ..default()
                     },
+                    BackgroundColor(color(ui.colors.button)),
+                    BorderColor::all(color(ui.colors.button_edge)),
                 ))
+                .with_children(|b| {
+                    b.spawn((
+                        ButtonIcon(which),
+                        ImageNode::new(handle).with_color(color(ui.colors.tool)),
+                        Node {
+                            width: Val::Px(ui.icon),
+                            height: Val::Px(ui.icon),
+                            ..default()
+                        },
+                    ));
+                    b.spawn((
+                        Text::new(badge),
+                        font(ui.text_size * 0.6),
+                        TextColor(color(ui.colors.tool)),
+                        Node {
+                            position_type: PositionType::Absolute,
+                            top: Val::Px(1.0),
+                            left: Val::Px(4.0),
+                            ..default()
+                        },
+                    ));
+                    b.spawn((
+                        TooltipFor(which),
+                        Text::new(tip),
+                        font(ui.text_size * 0.85),
+                        TextColor(color(ui.colors.text)),
+                        BackgroundColor(color(ui.colors.tooltip)),
+                        BorderColor::all(color(ui.colors.button_edge)),
+                        Node {
+                            position_type: PositionType::Absolute,
+                            bottom: Val::Px(ui.button + 10.0),
+                            width: Val::Px(ui.tooltip_width),
+                            padding: UiRect::all(Val::Px(8.0)),
+                            border: UiRect::all(Val::Px(1.0)),
+                            border_radius: BorderRadius::all(Val::Px(6.0)),
+                            ..default()
+                        },
+                        GlobalZIndex(ui.layer + 1),
+                        Visibility::Hidden,
+                    ));
+                })
+                .observe(move |_: On<PointerOver>, mut s: ResMut<EditSession>| {
+                    s.hover = Some(which)
+                })
+                .observe(move |_: On<PointerOut>, mut s: ResMut<EditSession>| {
+                    if s.hover == Some(which) {
+                        s.hover = None;
+                    }
+                })
                 .observe(
-                    move |_: On<PointerClick>, mut session: ResMut<EditSession>| {
-                        session.pending_tool = Some(tool);
+                    move |_: On<PointerClick>, mut s: ResMut<EditSession>| match which {
+                        Hover::Tool(i) => s.pending_tool = s.ui.tools.get(i).map(|t| t.tool),
+                        Hover::Action(i) => {
+                            if let Some(a) = s.ui.actions.get(i).map(|a| a.action) {
+                                s.pending_actions.push(a);
+                            }
+                        }
                     },
                 );
+            };
+            for (i, info) in ui.tools.iter().enumerate() {
+                let key = (i + 1).to_string();
+                let tip = format!("{}   [{key}]\n{}", info.label, info.help);
+                make(bar, Hover::Tool(i), &info.icon, key, tip);
+            }
+            bar.spawn(Node {
+                width: Val::Px(ui.group_gap - ui.button_gap * 2.0),
+                ..default()
+            });
+            for (i, info) in ui.actions.iter().enumerate() {
+                let tip = format!("{}   [{}]\n{}", info.label, info.key, info.help);
+                make(bar, Hover::Action(i), &info.icon, String::new(), tip);
             }
         });
     // Status top-left, the tool's help above the bar, the key hint top-right.
@@ -1424,15 +1674,11 @@ fn update_ui(
     mut bar: Query<&mut Visibility, (With<Bar>, Without<Label>)>,
     mut labels: Query<
         (&Label, &mut Text, &mut TextColor, &mut Visibility),
-        (Without<ToolButton>, Without<Bar>, Without<CheckLine>),
-    >,
-    mut buttons: Query<
-        (&ToolButton, &mut Text, &mut TextColor),
-        (Without<Label>, Without<CheckLine>),
+        (Without<Bar>, Without<CheckLine>, Without<TooltipFor>),
     >,
     mut lines: Query<
         (&CheckLine, &mut Text, &mut TextColor, &mut Visibility),
-        (Without<Label>, Without<ToolButton>, Without<Bar>),
+        (Without<Label>, Without<Bar>),
     >,
 ) {
     let on = editing(&flow);
@@ -1520,7 +1766,15 @@ fn update_ui(
                     s.ui.tools
                         .iter()
                         .find(|i| i.tool == s.tool)
-                        .map(|i| i.help.clone())
+                        .map(|i| {
+                            let state = tool_state(s);
+                            let state = if state.is_empty() {
+                                String::new()
+                            } else {
+                                format!(" ({state})")
+                            };
+                            format!("{}{state}: {}", i.label, i.help)
+                        })
                         .unwrap_or_default()
                 },
                 c.text,
@@ -1568,45 +1822,73 @@ fn update_ui(
             }
         }
     }
-    for (button, mut text, mut tint) in &mut buttons {
-        let Some((i, info)) =
-            s.ui.tools
-                .iter()
-                .enumerate()
-                .find(|(_, i)| i.tool == button.0)
-        else {
-            continue;
-        };
-        let extra = match button.0 {
-            Tool::Enemy => {
-                s.ui.enemies
-                    .get(s.enemy)
-                    .map(|k| format!(": {k:?}"))
-                    .unwrap_or_default()
-            }
-            Tool::Arc => format!(
-                ": {}{}",
-                match s.ui.arc_thicknesses.get(s.thickness) {
-                    Some(n) if *n > 0 => format!("{n} thick"),
-                    _ => "solid".to_string(),
-                },
-                if s.arc_flip { ", long way" } else { "" }
-            ),
-            Tool::Sign if s.typing.is_some() => ": writing".to_string(),
-            Tool::Slope if s.ceiling => ": ceiling".to_string(),
-            Tool::Socket => format!(": {:?}", s.socket_kind).to_lowercase(),
-            _ => String::new(),
-        };
-        let new = format!("{} {}{extra}", i + 1, info.label);
-        if text.0 != new {
-            text.0 = new;
+}
+
+/// The chosen tool's own settings, as a few words: the enemy kind, the arc's
+/// thickness, which way the slope hangs, the opening's kind.
+fn tool_state(s: &EditSession) -> String {
+    match s.tool {
+        Tool::Enemy => {
+            s.ui.enemies
+                .get(s.enemy)
+                .map(|k| format!("{k:?}"))
+                .unwrap_or_default()
         }
-        let chosen = s.tool == button.0;
-        tint.set_if_neq(TextColor(color(if chosen {
+        Tool::Arc => format!(
+            "{}{}",
+            match s.ui.arc_thicknesses.get(s.thickness) {
+                Some(n) if *n > 0 => format!("{n} thick"),
+                _ => "solid".to_string(),
+            },
+            if s.arc_flip { ", long way" } else { "" }
+        ),
+        Tool::Sign if s.typing.is_some() => "writing".to_string(),
+        Tool::Slope if s.ceiling => "ceiling".to_string(),
+        Tool::Slope => "floor".to_string(),
+        Tool::Socket => format!("{:?}", s.socket_kind).to_lowercase(),
+        _ => String::new(),
+    }
+}
+
+/// Colours the toolbar: the chosen tool, the button under the pointer,
+/// actions that can't do anything now, and the tooltip of the hovered one.
+fn toolbar_style(
+    session: Res<EditSession>,
+    mut buttons: Query<(&ToolbarButton, &mut BackgroundColor, &mut BorderColor)>,
+    mut icons: Query<(&ButtonIcon, &mut ImageNode)>,
+    mut tips: Query<(&TooltipFor, &mut Visibility)>,
+) {
+    let s = &*session;
+    let c = &s.ui.colors;
+    let chosen = |h: Hover| matches!(h, Hover::Tool(i) if s.ui.tools.get(i).is_some_and(|t| t.tool == s.tool));
+    let off = |h: Hover| matches!(h, Hover::Action(i) if s.ui.actions.get(i).is_some_and(|a| !s.can(a.action)));
+    for (b, mut bg, mut edge) in &mut buttons {
+        let (fill, line) = if chosen(b.0) {
+            (c.button_chosen, c.tool_chosen)
+        } else if s.hover == Some(b.0) {
+            (c.button_hover, c.tool_chosen)
+        } else {
+            (c.button, c.button_edge)
+        };
+        bg.set_if_neq(BackgroundColor(color(fill)));
+        edge.set_if_neq(BorderColor::all(color(line)));
+    }
+    for (i, mut image) in &mut icons {
+        let tint = if off(i.0) {
+            c.button_off
+        } else if chosen(i.0) {
             c.tool_chosen
         } else {
-            c.tool
-        })));
+            c.text
+        };
+        image.color = color(tint);
+    }
+    for (t, mut v) in &mut tips {
+        v.set_if_neq(if s.hover == Some(t.0) {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
     }
 }
 

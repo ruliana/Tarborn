@@ -336,6 +336,9 @@ pub struct Chunk {
     /// ignored: wave enemies face the middle and start unaware.
     #[serde(default)]
     pub waves: Vec<Vec<EnemySlot>>,
+    /// Signs with words on them, read when the player stands near.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notices: Vec<crate::tutorial::Notice>,
 }
 
 /// Why a chunk could not be loaded or used.
@@ -612,6 +615,7 @@ impl Chunk {
             spawn: Some(spawn),
             view: (sim.view != sim.world.default_view).then_some(sim.view),
             waves,
+            notices: Vec::new(),
         }
     }
 }

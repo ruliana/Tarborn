@@ -34,6 +34,7 @@ pub struct EditorParams {
     pub spike_corner_degrees: f32,
     pub surface_probe: f32,
     pub join_tolerance: f32,
+    pub notice_reach: f32,
 }
 
 impl Default for EditorParams {
@@ -60,6 +61,7 @@ pub enum Picked {
     Socket(usize),
     Via(usize),
     Spawn,
+    Notice(usize),
 }
 
 /// The kind of solid ground a slope or arc makes.
@@ -135,6 +137,7 @@ impl Editor {
             spawn: None,
             view: None,
             waves: vec![],
+            notices: vec![],
         };
         let at = w + o * 0.5;
         for side in [Side::Left, Side::Right] {
@@ -530,6 +533,40 @@ impl Editor {
 
     // ----- things in the chunk -----
 
+    /// A sign standing at `at` (snapped), pointing right, with its title and
+    /// words. Returns its place in the chunk's list.
+    pub fn add_notice(&mut self, at: Vec2, title: &str, text: &str) -> Option<usize> {
+        let at = self.snap(at);
+        let notice = crate::tutorial::Notice {
+            at,
+            title: title.to_string(),
+            text: text.to_string(),
+            points: Vec2::X,
+            reach: self.params.notice_reach,
+        };
+        self.edit(|e| e.chunk.notices.push(notice))
+            .then(|| self.chunk.notices.len() - 1)
+    }
+
+    /// Rewrites a sign's title and words (one undo step).
+    pub fn set_notice(&mut self, i: usize, title: &str, text: &str) -> bool {
+        if i >= self.chunk.notices.len() {
+            return false;
+        }
+        self.edit(|e| {
+            e.chunk.notices[i].title = title.to_string();
+            e.chunk.notices[i].text = text.to_string();
+        })
+    }
+
+    /// Turns a sign to point the other way.
+    pub fn flip_notice(&mut self, i: usize) -> bool {
+        if i >= self.chunk.notices.len() {
+            return false;
+        }
+        self.edit(|e| e.chunk.notices[i].points = -e.chunk.notices[i].points)
+    }
+
     pub fn add_enemy(&mut self, kind: EnemyKind, at: Vec2, facing: f32) -> bool {
         let at = self.snap(at);
         self.edit(|e| {
@@ -646,6 +683,12 @@ impl Editor {
                 .map(|(i, &q)| (Picked::Overheal(i), q)),
         );
         points.extend(
+            c.notices
+                .iter()
+                .enumerate()
+                .map(|(i, n)| (Picked::Notice(i), n.at)),
+        );
+        points.extend(
             c.via
                 .iter()
                 .enumerate()
@@ -703,6 +746,9 @@ impl Editor {
                 }
                 Picked::Via(i) => {
                     c.via.remove(i);
+                }
+                Picked::Notice(i) => {
+                    c.notices.remove(i);
                 }
                 Picked::Spawn => c.spawn = None,
                 Picked::Socket(i) => {

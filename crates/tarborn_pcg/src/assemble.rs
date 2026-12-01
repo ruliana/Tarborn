@@ -966,6 +966,7 @@ impl<'a> Assembler<'a> {
             spawn: None,
             view: None,
             waves: Vec::new(),
+            notices: Vec::new(),
         };
         let mut placed_list = Vec::new();
         let mut slanted: Vec<Shape> = Vec::new();

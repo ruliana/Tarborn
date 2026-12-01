@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
@@ -39,6 +40,7 @@ pub enum Tool {
     Drop,
     Socket,
     Spawn,
+    Sign,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -93,6 +95,9 @@ struct Texts {
     run_check: String,
     watching: String,
     watch_first: String,
+    new_sign_title: String,
+    new_sign_text: String,
+    typing: String,
 }
 
 /// Everything in `assets/editor.ron`.
@@ -181,6 +186,9 @@ pub struct EditSession {
     tool: Tool,
     /// The tool the clicks so far belong to; switching tools drops them.
     armed: Tool,
+    /// The sign being written: its place in the chunk and the words so far
+    /// (the title, a line break, then the text).
+    typing: Option<(usize, String)>,
     /// The first click of a two-click tool, waiting for its second.
     drag: Option<Drag>,
     erase: Option<Drag>,
@@ -203,8 +211,8 @@ pub struct EditSession {
     /// Problems with the chunk's data, refreshed on every change.
     problems: Vec<String>,
     status: String,
-    /// The user file the chunk saves to; `None` until it is first saved (or
-    /// when it was opened from a file that isn't the user's own).
+    /// The file the chunk saves to, as the file list names it; `None` until
+    /// a new chunk is first saved.
     file: Option<String>,
     /// The chunk file last opened with Ctrl+O, as the chunk list names it.
     opened: Option<String>,
@@ -284,6 +292,7 @@ impl EditSession {
             editor,
             tool: Tool::Ground,
             armed: Tool::Ground,
+            typing: None,
             drag: None,
             erase: None,
             pan: None,
@@ -396,6 +405,42 @@ impl EditSession {
         Some((c, inner, radius, from, to))
     }
 
+    /// Applies the keys typed into the sign being written. Returns whether
+    /// the typing still owns the keyboard (false once it is finished).
+    fn write(&mut self, typed: &mut MessageReader<KeyboardInput>, ctrl: bool) -> bool {
+        for event in typed.read() {
+            if !event.state.is_pressed() {
+                continue;
+            }
+            let Some((_, words)) = self.typing.as_mut() else {
+                break;
+            };
+            match &event.logical_key {
+                Key::Enter if ctrl => {
+                    self.finish_typing();
+                    return false;
+                }
+                Key::Enter => words.push('\n'),
+                Key::Backspace => {
+                    words.pop();
+                }
+                Key::Space => words.push(' '),
+                Key::Character(c) if !ctrl => words.push_str(c),
+                _ => {}
+            }
+        }
+        true
+    }
+
+    /// Keeps what was typed: the first line is the sign's title, the rest
+    /// its words.
+    fn finish_typing(&mut self) {
+        if let Some((i, words)) = self.typing.take() {
+            let (title, text) = words.split_once('\n').unwrap_or((&words, ""));
+            self.editor.set_notice(i, title, text);
+        }
+    }
+
     /// Starts the bots on every route of the chunk as it is now, one task
     /// per route so each result shows as soon as it is in.
     fn start_check(&mut self) {
@@ -479,16 +524,20 @@ impl EditSession {
             let routes = self.checker.with_routes(&self.editor.chunk, &check).routes;
             self.editor.chunk.routes = routes;
         }
-        let id = match &self.file {
-            Some(id) => id.clone(),
-            None => rooms::next_user_id(),
+        // Over the file it came from, or a new one in the user's folder.
+        let path = match &self.file {
+            Some(path) => path.clone(),
+            None => {
+                let id = rooms::next_user_id();
+                self.editor.chunk.id.clone_from(&id);
+                format!("{}/{id}", rooms::USER_SET)
+            }
         };
-        self.editor.chunk.id.clone_from(&id);
-        match rooms::save_chunk(&self.editor.chunk) {
+        match rooms::save_edited(&path, &self.editor.chunk) {
             Ok(()) => {
-                self.file = Some(id.clone());
+                self.status = format!("{} {path}", self.ui.texts.saved);
+                self.file = Some(path);
                 self.editor.saved();
-                self.status = format!("{} {id}", self.ui.texts.saved);
             }
             Err(e) => self.status = format!("{}: {e}", self.ui.texts.cant_save),
         }
@@ -513,7 +562,7 @@ impl EditSession {
             self.status = "Unsaved changes: press again to discard them".into();
             return;
         }
-        let files = rooms::chunk_files();
+        let files = rooms::editable_files();
         if files.is_empty() {
             return;
         }
@@ -523,13 +572,11 @@ impl EditSession {
             .and_then(|o| files.iter().position(|f| f == o))
             .map_or(0, |i| i + 1);
         let path = files[at % files.len()].clone();
-        match rooms::chunk_for_editing(&path) {
+        match rooms::load_for_editing(&path) {
             Ok(chunk) => {
                 let editor = Editor::new(chunk, Self::params(), rooms::chunk_params());
-                // Only the user's own files are saved over.
-                self.file = path
-                    .strip_prefix(&format!("{}/", rooms::USER_SET))
-                    .map(str::to_string);
+                // Saving writes back over the file it was opened from.
+                self.file = Some(path.clone());
                 self.opened = Some(path.clone());
                 self.set_editor(editor);
                 self.status = format!("Opened {path}");
@@ -583,10 +630,23 @@ fn editor_input(
     flow: Res<RunFlow>,
     mut signals: ResMut<Signals>,
     mut session: ResMut<EditSession>,
+    mut typed: MessageReader<KeyboardInput>,
 ) {
     if !editing(&flow) {
         return;
     }
+    if !flow.0.playtest && session.typing.is_some() {
+        let held = keys.any_pressed([
+            KeyCode::ControlLeft,
+            KeyCode::ControlRight,
+            KeyCode::SuperLeft,
+            KeyCode::SuperRight,
+        ]);
+        if session.write(&mut typed, held) {
+            return;
+        }
+    }
+    typed.clear();
     if keys.just_pressed(KeyCode::Tab) {
         signals.0.push(Signal::Playtest(!flow.0.playtest));
     }
@@ -608,6 +668,7 @@ fn editor_input(
         s.tool = tool;
     }
     if s.armed != s.tool {
+        s.finish_typing();
         s.armed = s.tool;
         s.drag = None;
         s.erase = None;
@@ -747,6 +808,7 @@ fn editor_input(
     // thing, two for a box, a ramp, an opening or a stretch of spikes, three
     // for an arc.
     if mouse.just_pressed(MouseButton::Left) && !over_bar {
+        s.finish_typing();
         let first = s.drag.take();
         match (s.tool, first) {
             (Tool::Enemy, _) => {
@@ -763,6 +825,20 @@ fn editor_input(
             }
             (Tool::Spawn, _) => {
                 s.editor.set_spawn(world);
+            }
+            (Tool::Sign, _) => {
+                let found = match s.editor.pick(world) {
+                    Some(tarborn_pcg::editor::Picked::Notice(i)) => Some(i),
+                    _ => None,
+                };
+                let i = found.or_else(|| {
+                    let (title, text) = (&s.ui.texts.new_sign_title, &s.ui.texts.new_sign_text);
+                    s.editor.add_notice(world, &title.clone(), &text.clone())
+                });
+                if let Some(i) = i {
+                    let n = &s.editor.chunk.notices[i];
+                    s.typing = Some((i, format!("{}\n{}", n.title, n.text)));
+                }
             }
             (Tool::Arc, _) => {
                 if s.arc_pts.len() < 2 {
@@ -891,7 +967,20 @@ fn editor_sync(
     } else {
         s.editor.chunk.sim()
     };
-    *game = Game::with(Room::Edit, sim, None);
+    let notices = s
+        .editor
+        .chunk
+        .notices
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (i + 1, n.clone()))
+        .collect();
+    let exit = rooms::Exit {
+        doors: Vec::new(),
+        signs: Vec::new(),
+        notices,
+    };
+    *game = Game::with(Room::Edit, sim, Some(exit));
 }
 
 /// Runs the bots on the chunk: automatically a moment after the last edit
@@ -1152,6 +1241,8 @@ enum Label {
     Status,
     Help,
     Hint,
+    /// The words of the sign being written, or of the one under the pointer.
+    Words,
 }
 
 fn spawn_ui(mut commands: Commands, session: Res<EditSession>) {
@@ -1233,6 +1324,17 @@ fn spawn_ui(mut commands: Commands, session: Res<EditSession>) {
             ..default()
         },
         ui.text_size * 0.75,
+    );
+    label(
+        &mut commands,
+        Label::Words,
+        Node {
+            position_type: PositionType::Absolute,
+            bottom: Val::Px(ui.bar_height + 8.0 + ui.text_size * 1.6),
+            left: pad,
+            ..default()
+        },
+        ui.text_size,
     );
     label(
         &mut commands,
@@ -1425,6 +1527,18 @@ fn update_ui(
                 },
                 c.tool,
             ),
+            Label::Words => (
+                match (&s.typing, s.cursor.and_then(|p| s.editor.pick(p))) {
+                    _ if playtest => String::new(),
+                    (Some((_, words)), _) => format!("{words}|\n({})", t.typing),
+                    (None, Some(tarborn_pcg::editor::Picked::Notice(i))) => {
+                        let n = &s.editor.chunk.notices[i];
+                        format!("{}\n{}", n.title, n.text)
+                    }
+                    _ => String::new(),
+                },
+                c.text,
+            ),
             Label::Help => (
                 if playtest {
                     String::new()
@@ -1504,6 +1618,7 @@ fn update_ui(
                 },
                 if s.arc_flip { ", long way" } else { "" }
             ),
+            Tool::Sign if s.typing.is_some() => ": writing".to_string(),
             Tool::Slope if s.ceiling => ": ceiling".to_string(),
             Tool::Socket => format!(": {:?}", s.socket_kind).to_lowercase(),
             _ => String::new(),

@@ -8,7 +8,7 @@ use bevy::log::{info, warn};
 use bevy::math::Vec2;
 use tarborn_pcg::library::Library;
 use tarborn_pcg::{
-    Assembler, Chunk, ChunkParams, Goal, Notice, RealiseParams, Sign, StageParams, Tutorial,
+    Assembler, Chunk, ChunkParams, Goal, Notice, Piece, RealiseParams, Sign, StageParams, Tutorial,
 };
 use tarborn_sim::Sim;
 
@@ -283,7 +283,12 @@ pub fn load_chunk(path: &str, exit_depth: f32, seal: f32) -> Result<(Sim, Option
                 outward: -socket.inward(),
             }],
             signs: Vec::new(),
-            notices: Vec::new(),
+            notices: chunk
+                .notices
+                .iter()
+                .enumerate()
+                .map(|(i, n)| (i + 1, n.clone()))
+                .collect(),
         }
     });
     // A chunk on its own joins onto nothing, so its entrance is sealed. The
@@ -323,12 +328,58 @@ pub fn next_user_id() -> String {
         .expect("an unused id")
 }
 
-/// Writes a chunk to `assets/chunks/user/<id>.ron`, where the chunk list
-/// finds it. Fails where there is no disk to write to (the browser).
-pub fn save_chunk(chunk: &Chunk) -> Result<(), String> {
-    let dir = PathBuf::from(DIR).join("chunks").join(USER_SET);
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join(format!("{}.ron", chunk.id)), chunk.to_ron()).map_err(|e| e.to_string())
+/// The tutorial's lessons are opened in the editor as `tutorial/<name>`.
+pub const TUTORIAL_SET: &str = "tutorial";
+
+fn tutorial_file(name: &str) -> PathBuf {
+    PathBuf::from(DIR)
+        .join("tutorial")
+        .join(format!("{name}.ron"))
+}
+
+/// Everything the editor can open: every chunk file, then the tutorial's
+/// lessons in order.
+pub fn editable_files() -> Vec<String> {
+    let mut files = chunk_files();
+    let list = std::fs::read_to_string(PathBuf::from(DIR).join("tutorial/tutorial.ron"))
+        .ok()
+        .and_then(|text| tarborn_pcg::tutorial::TutorialParams::from_ron(&text).ok());
+    files.extend(
+        list.into_iter()
+            .flat_map(|l| l.pieces)
+            .map(|name| format!("{TUTORIAL_SET}/{name}")),
+    );
+    files
+}
+
+/// A file from [`editable_files`], as a chunk.
+pub fn load_for_editing(path: &str) -> Result<Chunk, String> {
+    match path.strip_prefix(&format!("{TUTORIAL_SET}/")) {
+        Some(name) => {
+            let text = std::fs::read_to_string(tutorial_file(name)).map_err(|e| e.to_string())?;
+            Ok(Piece::from_ron(&text)
+                .map_err(|e| e.to_string())?
+                .to_chunk())
+        }
+        None => chunk_for_editing(path),
+    }
+}
+
+/// Writes an edited chunk back over the file it came from, or to a new file
+/// in the user's folder. A tutorial lesson keeps its skills and settings.
+/// Fails where there is no disk to write to (the browser).
+pub fn save_edited(path: &str, chunk: &Chunk) -> Result<(), String> {
+    if let Some(name) = path.strip_prefix(&format!("{TUTORIAL_SET}/")) {
+        let file = tutorial_file(name);
+        let text = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
+        let piece = Piece::from_ron(&text).map_err(|e| e.to_string())?;
+        return std::fs::write(file, piece.with_chunk(chunk).to_ron()).map_err(|e| e.to_string());
+    }
+    let file = PathBuf::from(DIR).join(format!("chunks/{path}.ron"));
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(file, chunk.to_ron()).map_err(|e| e.to_string())
 }
 
 /// Every chunk file that can be played on its own: `assets/chunks/<set>/
@@ -361,6 +412,22 @@ pub fn chunk_files() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn everything_the_editor_can_open_loads_and_is_a_valid_chunk() {
+        let params = ChunkParams::default();
+        let files = editable_files();
+        assert!(
+            files.iter().any(|f| f.starts_with("tutorial/")),
+            "{files:?}"
+        );
+        for file in files {
+            let chunk = load_for_editing(&file).unwrap_or_else(|e| panic!("{file}: {e}"));
+            chunk
+                .validate(&params)
+                .unwrap_or_else(|e| panic!("{file}: {e:?}"));
+        }
+    }
 
     #[test]
     fn every_built_in_room_parses_and_validates() {

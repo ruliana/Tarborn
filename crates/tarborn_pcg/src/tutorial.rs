@@ -231,6 +231,72 @@ impl Piece {
         ron::from_str(text).map_err(|e| ChunkError::Parse(e.to_string()))
     }
 
+    /// The piece as a chunk, for the editor. Ramps and caps become plain
+    /// convex shapes.
+    pub fn to_chunk(&self) -> Chunk {
+        Chunk {
+            id: self.id.clone(),
+            meta: Meta {
+                generator: "hand-built".to_string(),
+                ..Meta::default()
+            },
+            bounds: self.bounds,
+            solids: self.solids.iter().flat_map(Part::shapes).collect(),
+            hazards: self.hazards.iter().flat_map(Part::shapes).collect(),
+            pickups: Vec::new(),
+            overheal: Vec::new(),
+            enemies: self.enemies.clone(),
+            sockets: self.sockets.clone(),
+            reward_slots: Vec::new(),
+            routes: Vec::new(),
+            via: Vec::new(),
+            spawn: self.spawn,
+            view: None,
+            waves: Vec::new(),
+            notices: self.notices.clone(),
+        }
+    }
+
+    /// This piece with the geometry, enemies, openings and signs of an
+    /// edited chunk. What the editor did not change keeps its original form
+    /// (a ramp stays a ramp); what it did becomes plain shapes. The lesson,
+    /// its skills and its other settings are kept.
+    pub fn with_chunk(&self, chunk: &Chunk) -> Piece {
+        let before = self.to_chunk();
+        let parts = |old: &[Part], was: &[Shape], now: &[Shape]| -> Vec<Part> {
+            if was == now {
+                return old.to_vec();
+            }
+            now.iter()
+                .map(|shape| match shape {
+                    Shape::Rect(min, max) => Part::Rect(*min, *max),
+                    Shape::Poly(v) => Part::Poly(v.clone()),
+                })
+                .collect()
+        };
+        Piece {
+            bounds: chunk.bounds,
+            solids: parts(&self.solids, &before.solids, &chunk.solids),
+            hazards: parts(&self.hazards, &before.hazards, &chunk.hazards),
+            enemies: chunk.enemies.clone(),
+            sockets: chunk.sockets.clone(),
+            notices: chunk.notices.clone(),
+            spawn: chunk.spawn,
+            ..self.clone()
+        }
+    }
+
+    /// The piece as RON, for saving.
+    pub fn to_ron(&self) -> String {
+        let config = ron::ser::PrettyConfig::new()
+            .depth_limit(4)
+            .separate_tuple_members(false)
+            .struct_names(false);
+        let mut text = ron::ser::to_string_pretty(self, config).expect("pieces serialise");
+        text.push('\n');
+        text
+    }
+
     fn entry(&self) -> Result<&Socket, ChunkError> {
         self.sockets
             .first()
@@ -322,6 +388,7 @@ impl Tutorial {
             spawn: first.spawn,
             view: None,
             waves: Vec::new(),
+            notices: Vec::new(),
         };
         let mut notices = Vec::new();
         let mut spans = Vec::new();

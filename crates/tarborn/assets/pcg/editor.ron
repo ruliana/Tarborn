@@ -30,4 +30,6 @@
     surface_probe: 0.05,
     // Edges whose ends are this close count as joined.
     join_tolerance: 0.05,
+    // How near (metres) the blob must be for a sign's words to show.
+    notice_reach: 9.0,
 )

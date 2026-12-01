@@ -53,3 +53,27 @@ fn ramps_and_arcs_make_convex_slices() {
     };
     assert_eq!(arc.polygons().len(), 8);
 }
+
+#[test]
+fn a_piece_edited_in_the_editor_keeps_its_lesson_and_its_untouched_parts() {
+    use tarborn_pcg::Piece;
+    let dir = assets_dir().join("tutorial");
+    for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+        let path = entry.path();
+        if path.file_name().is_some_and(|n| n == "tutorial.ron") {
+            continue;
+        }
+        let piece = Piece::from_ron(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        // Opened and saved unchanged: the same piece, ramps and all.
+        assert_eq!(piece.with_chunk(&piece.to_chunk()), piece, "{path:?}");
+        // A new sign changes the signs and nothing else.
+        let mut chunk = piece.to_chunk();
+        chunk.notices.push(piece.notices[0].clone());
+        let edited = piece.with_chunk(&chunk);
+        assert_eq!(edited.notices.len(), piece.notices.len() + 1);
+        assert_eq!(edited.solids, piece.solids);
+        assert_eq!(edited.skills, piece.skills);
+        // It writes out and reads back.
+        assert_eq!(Piece::from_ron(&edited.to_ron()).unwrap(), edited);
+    }
+}

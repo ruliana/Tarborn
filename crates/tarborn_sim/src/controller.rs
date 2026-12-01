@@ -190,6 +190,12 @@ pub struct FeelParams {
     /// negated) leaps straight off it instead, with this much extra lift.
     pub launch_into_dot: f32,
     pub launch_lift: f32,
+    /// A burst aimed along its surface (the stick flat while running: less
+    /// than this, as a dot product with the surface's normal) is tipped off
+    /// the surface by `launch_run_lift`, so a burst while moving is a
+    /// launch and not a skid. 2 tips a flat aim to about 63 degrees.
+    pub launch_along_dot: f32,
+    pub launch_run_lift: f32,
     /// Share of sideways speed kept when a slam starts.
     pub slam_keep_x: f32,
     /// Seconds added to the time a lunge needs to reach its target.
@@ -962,7 +968,15 @@ impl Controller {
         // Aim away from or along the surface to pick the direction; otherwise
         // leap off it, arcing upward from walls.
         let direction = match aim.try_normalize() {
-            Some(a) if a.dot(normal) > -self.params.launch_into_dot => a,
+            Some(a) if a.dot(normal) > -self.params.launch_into_dot => {
+                // Along the surface (running): tip it up off the surface, so
+                // a burst while moving is a burst and not a skid.
+                if a.dot(normal) < self.params.launch_along_dot {
+                    (a + normal * self.params.launch_run_lift).normalize_or(normal)
+                } else {
+                    a
+                }
+            }
             _ => (normal + Vec2::Y * self.params.launch_lift).normalize_or(normal),
         };
         let speed = self.params.jump_speed * (1.0 + (self.params.coil_max_power - 1.0) * power);

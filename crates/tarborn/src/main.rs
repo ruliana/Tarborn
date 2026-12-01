@@ -12,6 +12,7 @@ mod music;
 mod rooms;
 mod screens;
 mod toggles;
+mod toolbar;
 mod tunable;
 use tunable::Watched;
 mod version;

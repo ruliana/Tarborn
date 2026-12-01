@@ -424,8 +424,6 @@ pub struct EnemyParams {
     pub ledge_probe_ahead: f32,
     pub ledge_probe_below: f32,
     pub ledge_probe_radius: f32,
-    /// Line of sight is checked at points this far apart.
-    pub sight_step: f32,
     pub patrol_range: f32,
     pub surprise_time: f32,
     pub dizzy_time: f32,
@@ -1304,12 +1302,7 @@ impl Enemy {
                 direction * (r + p.ledge_probe_ahead),
                 -(r + p.ledge_probe_below),
             );
-        let solid_at = |at: Vec2| {
-            level
-                .solids
-                .iter()
-                .any(|s| s.penetration(at, p.ledge_probe_radius).is_some())
-        };
+        let solid_at = |at: Vec2| level.overlaps(at, p.ledge_probe_radius);
         !solid_at(ahead) && solid_at(below)
     }
 
@@ -1355,13 +1348,4 @@ impl Enemy {
             }
         }
     }
-}
-
-/// True if nothing in the level blocks the straight line from `a` to `b`.
-pub fn line_of_sight(level: &Level, a: Vec2, b: Vec2, step: f32) -> bool {
-    let steps = (a.distance(b) / step).ceil().max(1.0) as usize;
-    (1..steps).all(|i| {
-        let p = a.lerp(b, i as f32 / steps as f32);
-        level.solids.iter().all(|s| s.penetration(p, 0.0).is_none())
-    })
 }

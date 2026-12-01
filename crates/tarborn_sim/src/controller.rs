@@ -1064,11 +1064,8 @@ fn surface_turn_ahead(
 ) -> f32 {
     let nearest = |point: Vec2, reach: f32| {
         level
-            .solids
-            .iter()
-            .filter_map(|solid| solid.penetration(point, reach))
-            .max_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(n, depth)| (n, reach - depth))
+            .deepest(point, reach)
+            .map(|hit| (hit.normal, reach - hit.depth))
     };
     // How far Tar's centre is from the surface it grips.
     let far = params.cling_lookahead.max(f32::EPSILON); // math: a float epsilon
@@ -1085,11 +1082,7 @@ fn surface_turn_ahead(
         let ahead = at + heading * (step * i as f32).min(params.cling_lookahead);
         // Inside a solid, the surface has turned into Tar's way: an inside
         // corner, nothing to hold back for.
-        if level
-            .solids
-            .iter()
-            .any(|solid| solid.penetration(ahead, 0.0).is_some())
-        {
+        if level.overlaps(ahead, 0.0) {
             break;
         }
         let Some((felt, _)) = nearest(ahead, reach) else {

@@ -578,19 +578,16 @@ fn draw(
     // Spikes: a zigzag along the top of each hazard.
     let spike = Color::srgb(0.95, 0.25, 0.25);
     for hazard in sim.hazards.iter().filter(|_| lines) {
-        let (min, max) = hazard
+        let corners: Vec<Vec2> = hazard
             .vertices
             .iter()
-            .fold((Vec2::MAX, Vec2::MIN), |(lo, hi), v| {
-                (lo.min(*v), hi.max(*v))
-            });
-        let teeth = ((max.x - min.x) / 0.3).ceil().max(1.0) as usize;
-        let width = (max.x - min.x) / teeth as f32;
-        let points = (0..=teeth * 2).map(|i| {
-            let x = min.x + width * i as f32 * 0.5;
-            let y = if i % 2 == 1 { max.y } else { min.y };
-            Vec2::new(x, y) * PIXELS_PER_METER
-        });
+            .map(|v| *v * PIXELS_PER_METER)
+            .collect();
+        let teeth = visuals::spike_teeth(&corners, 0.3 * PIXELS_PER_METER);
+        let points = teeth
+            .iter()
+            .flat_map(|t| [t[0], t[2]])
+            .chain(teeth.last().map(|t| t[1]));
         gizmos.linestrip_2d(points, spike);
     }
 

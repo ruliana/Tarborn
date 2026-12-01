@@ -131,6 +131,12 @@
     // leaps straight off it instead, lifted by launch_lift.
     launch_into_dot: 0.2,
     launch_lift: 0.5,
+    // A burst aimed along its surface (the stick flat while running: less
+    // than launch_along_dot of the aim points off it) is tipped off by
+    // launch_run_lift, so a burst while moving is a launch, not a skid.
+    // 2.0 tips a flat aim to 63 degrees; 0 turns this off.
+    launch_along_dot: 0.2,
+    launch_run_lift: 2.0,
     // Share of sideways speed kept as a slam starts.
     slam_keep_x: 0.2,
     // Added to the time a lunge needs to reach its target.

@@ -104,13 +104,11 @@ struct EditorUi {
     zoom_min: f32,
     zoom_max: f32,
     zoom_step: f32,
-    drag_slack: f32,
     pan_speed: f32,
     new_screens: (u32, u32),
     playtest_restart: f32,
     enemies: Vec<EnemyKind>,
-    arc_sweeps: Vec<f32>,
-    arc_thicknesses: Vec<f32>,
+    arc_thicknesses: Vec<u32>,
     tools: Vec<ToolInfo>,
     colors: Colors,
     grid_major_every: i32,
@@ -174,7 +172,6 @@ fn build_checker() -> Checker {
 #[derive(Clone, Copy, Debug)]
 struct Drag {
     world: Vec2,
-    pixel: Vec2,
 }
 
 #[derive(Resource)]
@@ -182,6 +179,9 @@ pub struct EditSession {
     ui: EditorUi,
     editor: Editor,
     tool: Tool,
+    /// The tool the clicks so far belong to; switching tools drops them.
+    armed: Tool,
+    /// The first click of a two-click tool, waiting for its second.
     drag: Option<Drag>,
     erase: Option<Drag>,
     /// Panning: the pointer's pixel position and the camera centre when it began.
@@ -192,7 +192,9 @@ pub struct EditSession {
     /// The pointer in metres, when it is over the map.
     cursor: Option<Vec2>,
     enemy: usize,
-    sweep: usize,
+    /// The arc being placed: the centre, then the start, as clicked.
+    arc_pts: Vec<Vec2>,
+    arc_flip: bool,
     thickness: usize,
     ceiling: bool,
     socket_kind: SocketKind,
@@ -281,13 +283,15 @@ impl EditSession {
             ui,
             editor,
             tool: Tool::Ground,
+            armed: Tool::Ground,
             drag: None,
             erase: None,
             pan: None,
             center: Vec2::ZERO,
             cursor: None,
             enemy: 0,
-            sweep: 1,
+            arc_pts: Vec::new(),
+            arc_flip: false,
             thickness: 0,
             ceiling: false,
             socket_kind: SocketKind::Walk,
@@ -374,25 +378,22 @@ impl EditSession {
         ((lo / s).floor() * s, ((hi / s).floor() + Vec2::ONE) * s)
     }
 
-    /// The arc a drag from `from` to `to` describes: centre, outer radius,
-    /// and the arc's start and end angles in degrees.
-    fn arc_of(&self, from: Vec2, to: Vec2) -> Option<(Vec2, f32, f32, f32, f32)> {
-        let s = self.step();
-        let center = self.editor.snap(from);
-        let d = to - center;
-        let radius = (d.length() / s).round() * s;
-        if radius < s {
+    /// The arc being placed, as far as the clicks and the pointer define
+    /// it: centre, inner and outer radius, start and end angles in degrees.
+    fn arc_of(&self, pointer: Vec2) -> Option<(Vec2, f32, f32, f32, f32)> {
+        let [center, start] = self.arc_pts[..] else {
             return None;
-        }
-        let sweep = *self.ui.arc_sweeps.get(self.sweep)?;
-        let mid = d.y.atan2(d.x).to_degrees();
-        let thick = self.ui.arc_thicknesses.get(self.thickness).copied()?;
-        let inner = if thick <= 0.0 {
+        };
+        let (c, radius, from, to) =
+            self.editor
+                .arc_points(center, start, pointer, self.arc_flip)?;
+        let squares = *self.ui.arc_thicknesses.get(self.thickness)?;
+        let inner = if squares == 0 {
             0.0
         } else {
-            (radius - thick).max(0.0)
+            (radius - squares as f32 * self.step()).max(0.0)
         };
-        Some((center, inner, radius, mid - sweep * 0.5, mid + sweep * 0.5))
+        Some((c, inner, radius, from, to))
     }
 
     /// Starts the bots on every route of the chunk as it is now, one task
@@ -606,6 +607,12 @@ fn editor_input(
     if let Some(tool) = s.pending_tool.take() {
         s.tool = tool;
     }
+    if s.armed != s.tool {
+        s.armed = s.tool;
+        s.drag = None;
+        s.erase = None;
+        s.arc_pts.clear();
+    }
     if ctrl {
         if keys.just_pressed(KeyCode::KeyZ) {
             if shift {
@@ -643,6 +650,7 @@ fn editor_input(
                 && let Some(info) = s.ui.tools.get(i)
             {
                 s.tool = info.tool;
+                s.arc_pts.clear();
             }
         }
         if keys.just_pressed(KeyCode::KeyG) {
@@ -656,6 +664,7 @@ fn editor_input(
         }
         if keys.just_pressed(KeyCode::KeyC) {
             s.ceiling = !s.ceiling;
+            s.arc_flip = !s.arc_flip;
         }
         if keys.just_pressed(KeyCode::KeyT) {
             s.thickness = (s.thickness + 1) % s.ui.arc_thicknesses.len().max(1);
@@ -676,12 +685,8 @@ fn editor_input(
             }
         };
         for (key, back) in [(KeyCode::BracketLeft, true), (KeyCode::BracketRight, false)] {
-            if keys.just_pressed(key) {
-                match s.tool {
-                    Tool::Enemy => s.enemy = cycle(s.enemy, s.ui.enemies.len(), back),
-                    Tool::Arc => s.sweep = cycle(s.sweep, s.ui.arc_sweeps.len(), back),
-                    _ => {}
-                }
+            if keys.just_pressed(key) && s.tool == Tool::Enemy {
+                s.enemy = cycle(s.enemy, s.ui.enemies.len(), back);
             }
         }
         if keys.just_pressed(KeyCode::KeyF) || keys.just_pressed(KeyCode::Home) {
@@ -738,11 +743,13 @@ fn editor_input(
     if over_bar && !mouse.pressed(MouseButton::Left) {
         s.drag = None;
     }
-    // Left button: the current tool.
+    // Left button: the current tool. Every tool works by clicks: one for a
+    // thing, two for a box, a ramp, an opening or a stretch of spikes, three
+    // for an arc.
     if mouse.just_pressed(MouseButton::Left) && !over_bar {
-        s.drag = Some(Drag { world, pixel });
-        match s.tool {
-            Tool::Enemy => {
+        let first = s.drag.take();
+        match (s.tool, first) {
+            (Tool::Enemy, _) => {
                 let kind =
                     s.ui.enemies
                         .get(s.enemy)
@@ -750,68 +757,63 @@ fn editor_input(
                         .unwrap_or(EnemyKind::Grub);
                 s.editor
                     .add_enemy(kind, world, if shift { -1.0 } else { 1.0 });
-                s.drag = None;
             }
-            Tool::Drop => {
+            (Tool::Drop, _) => {
                 s.editor.add_pickup(world, shift);
-                s.drag = None;
             }
-            Tool::Spawn => {
+            (Tool::Spawn, _) => {
                 s.editor.set_spawn(world);
-                s.drag = None;
             }
-            _ => {}
-        }
-    }
-    if mouse.just_released(MouseButton::Left)
-        && let Some(drag) = s.drag.take()
-    {
-        let moved = drag.pixel.distance(pixel) > s.ui.drag_slack;
-        let (a, b) = (drag.world, world);
-        match s.tool {
-            Tool::Ground | Tool::Spikes => {
-                let (lo, hi) = s.cells(a, if moved { b } else { a });
-                if s.tool == Tool::Ground {
-                    s.editor.paint_box(lo, hi);
+            (Tool::Arc, _) => {
+                if s.arc_pts.len() < 2 {
+                    s.arc_pts.push(world);
                 } else {
-                    s.editor.paint_hazard(lo, hi);
+                    if let Some((c, inner, outer, from, to)) = s.arc_of(world) {
+                        s.editor.add_arc(c, inner, outer, from, to);
+                    }
+                    s.arc_pts.clear();
                 }
             }
-            Tool::Slope if moved => {
+            // Spikes: one click covers the whole surface; Shift-click, then
+            // click, covers just the stretch between.
+            (Tool::Spikes, None) if shift => s.drag = Some(Drag { world }),
+            (Tool::Spikes, None) => {
+                s.editor.add_spikes(world, None);
+            }
+            (Tool::Spikes, Some(a)) => {
+                s.editor.add_spikes(a.world, Some(world));
+            }
+            (_, None) => s.drag = Some(Drag { world }),
+            (Tool::Ground, Some(a)) => {
+                let (lo, hi) = s.cells(a.world, world);
+                s.editor.paint_box(lo, hi);
+            }
+            (Tool::Slope, Some(a)) => {
                 let hang = if s.ceiling {
                     Hang::Ceiling
                 } else {
                     Hang::Floor
                 };
-                s.editor.add_slope(a, b, hang);
+                s.editor.add_slope(a.world, world, hang);
             }
-            Tool::Arc if moved => {
-                if let Some((c, inner, outer, from, to)) = s.arc_of(a, b) {
-                    s.editor.add_arc(c, inner, outer, from, to);
-                }
-            }
-            Tool::Socket => {
+            (Tool::Socket, Some(a)) => {
                 let kind = s.socket_kind;
-                s.editor.add_socket(a, if moved { b } else { a }, kind);
+                s.editor.add_socket(a.world, world, kind);
             }
-            _ => {}
         }
     }
-    // Right button: erase a box, or remove the thing under a click.
+    // Right button, the same way: click removes what is under the pointer,
+    // or marks one corner of a box to cut away, and a second click cuts it.
+    // A right click while something is half placed calls that off instead.
     if mouse.just_pressed(MouseButton::Right) && !over_bar {
-        s.erase = Some(Drag { world, pixel });
-    }
-    if mouse.just_released(MouseButton::Right)
-        && let Some(drag) = s.erase.take()
-    {
-        if drag.pixel.distance(pixel) > s.ui.drag_slack {
-            let (lo, hi) = s.cells(drag.world, world);
+        if !s.arc_pts.is_empty() || s.drag.is_some() {
+            s.arc_pts.clear();
+            s.drag = None;
+        } else if let Some(first) = s.erase.take() {
+            let (lo, hi) = s.cells(first.world, world);
             s.editor.erase_box(lo, hi);
         } else if !s.editor.delete_at(world) {
-            // Nothing there to remove: cut the cell, so the right button
-            // always undoes the left.
-            let (lo, hi) = s.cells(world, world);
-            s.editor.erase_box(lo, hi);
+            s.erase = Some(Drag { world });
         }
     }
     if keys.just_pressed(KeyCode::Delete)
@@ -1074,11 +1076,46 @@ fn editor_draw(
             col,
         );
     };
+    if s.tool == Tool::Arc
+        && let Some(&center) = s.arc_pts.first()
+    {
+        let center = s.editor.snap(center);
+        gizmos.circle_2d(px(center), 0.15 * PIXELS_PER_METER, preview);
+        match s.arc_pts.get(1) {
+            None => {
+                gizmos.line_2d(px(center), px(world), preview);
+            }
+            Some(&start) => {
+                gizmos.line_2d(px(center), px(start), preview);
+                if let Some((c, inner, outer, from, to)) = s.arc_of(world) {
+                    let n = ((to - from).abs() / 6.0).ceil().max(2.0) as usize;
+                    let at_r = |r: f32, k: usize| {
+                        let deg = from + (to - from) * k as f32 / n as f32;
+                        px(c + Vec2::from_angle(deg.to_radians()) * r)
+                    };
+                    gizmos.linestrip_2d((0..=n).map(|k| at_r(outer, k)), preview);
+                    if inner > 0.0 {
+                        gizmos.linestrip_2d((0..=n).map(|k| at_r(inner, k)), preview);
+                    }
+                    gizmos.line_2d(px(c), px(world), preview);
+                }
+            }
+        }
+    }
+    // Spikes: the surface they would cover, lit before the click.
+    if s.tool == Tool::Spikes && s.drag.is_none() {
+        for (a, b) in s.editor.surface_at(world).unwrap_or_default() {
+            gizmos.line_2d(px(a), px(b), preview);
+        }
+    }
     if let Some(drag) = s.drag {
         match s.tool {
-            Tool::Ground | Tool::Spikes => {
+            Tool::Ground => {
                 let (lo, hi) = s.cells(drag.world, world);
                 boxed(&mut gizmos, lo, hi, preview);
+            }
+            Tool::Spikes => {
+                gizmos.line_2d(px(drag.world), px(world), preview);
             }
             Tool::Slope => {
                 let (a, b) = (s.editor.snap(drag.world), at);
@@ -1090,20 +1127,6 @@ fn editor_draw(
                         [lo, Vec2::new(hi.x, lo.y), hi]
                     };
                     outline(&mut gizmos, &tri, preview);
-                }
-            }
-            Tool::Arc => {
-                if let Some((center, inner, outer, from, to)) = s.arc_of(drag.world, world) {
-                    let n = ((to - from).abs() / 6.0).ceil().max(2.0) as usize;
-                    let at_r = |r: f32, k: usize| {
-                        let deg = from + (to - from) * k as f32 / n as f32;
-                        px(center + Vec2::from_angle(deg.to_radians()) * r)
-                    };
-                    gizmos.linestrip_2d((0..=n).map(|k| at_r(outer, k)), preview);
-                    if inner > 0.0 {
-                        gizmos.linestrip_2d((0..=n).map(|k| at_r(inner, k)), preview);
-                    }
-                    gizmos.line_2d(px(center), px(world), preview);
                 }
             }
             Tool::Socket => {
@@ -1474,12 +1497,12 @@ fn update_ui(
                     .unwrap_or_default()
             }
             Tool::Arc => format!(
-                ": {} deg{}",
-                s.ui.arc_sweeps.get(s.sweep).copied().unwrap_or(0.0),
+                ": {}{}",
                 match s.ui.arc_thicknesses.get(s.thickness) {
-                    Some(t) if *t > 0.0 => format!(", {t} m"),
-                    _ => String::new(),
-                }
+                    Some(n) if *n > 0 => format!("{n} thick"),
+                    _ => "solid".to_string(),
+                },
+                if s.arc_flip { ", long way" } else { "" }
             ),
             Tool::Slope if s.ceiling => ": ceiling".to_string(),
             Tool::Socket => format!(": {:?}", s.socket_kind).to_lowercase(),
@@ -1512,7 +1535,7 @@ mod tests {
     fn the_built_in_screen_parses_and_its_tools_have_keys() {
         let ui: EditorUi = ron::from_str(BUILT_IN).expect("editor.ron parses");
         assert!(ui.tools.len() <= 9, "digit keys 1-9 pick tools");
-        assert!(!ui.enemies.is_empty() && !ui.arc_sweeps.is_empty());
+        assert!(!ui.enemies.is_empty() && !ui.arc_thicknesses.is_empty());
         assert!(ui.check_lines >= 12);
         assert!(!ui.band_names.is_empty());
     }

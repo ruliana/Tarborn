@@ -53,6 +53,9 @@ pub struct Sign {
     /// eight directions): size as a share of the board's height.
     pub arrow: Rgb,
     pub arrow_size: f32,
+    /// A tutorial sign's lesson number: digit height as a share of the
+    /// board's height.
+    pub number_size: f32,
 }
 
 /// How a solid is colored by how deep inside it a point is.

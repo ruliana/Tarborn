@@ -170,6 +170,7 @@ struct EditorUi {
     grid_major_every: i32,
     cursor_arm: f32,
     cursor_px: u32,
+    preview_px: u32,
     layer: i32,
     check_debounce: f32,
     auto_check_native: bool,
@@ -690,7 +691,7 @@ impl Plugin for EditorPlugin {
         app.init_gizmo_group::<EditorGizmos>()
             .insert_resource(EditSession::new())
             .init_resource::<BotDrive>()
-            .add_systems(Startup, (spawn_ui, editor_gizmo_width))
+            .add_systems(Startup, spawn_ui)
             .add_systems(
                 Update,
                 (
@@ -698,6 +699,7 @@ impl Plugin for EditorPlugin {
                     editor_sync,
                     editor_check,
                     editor_camera,
+                    editor_gizmo_width,
                     editor_draw,
                     update_ui,
                     toolbar_style,
@@ -1170,16 +1172,83 @@ fn haloed(
     }
 }
 
-fn outline(gizmos: &mut Gizmos<EditorGizmos>, vertices: &[Vec2], c: Color) {
-    if let Some(first) = vertices.first() {
-        gizmos.linestrip_2d(
-            vertices
-                .iter()
-                .chain(std::iter::once(first))
-                .map(|v| px(*v)),
-            c,
-        );
+/// How the editor draws what it adds to the map: a core `width` pixels wide
+/// with a one pixel halo of a contrasting colour all round it, so it reads on
+/// pale ground and on dark. `unit` is one screen pixel in the units of the
+/// points.
+#[derive(Clone, Copy)]
+struct Pen {
+    core: Color,
+    halo: Color,
+    unit: f32,
+    width: u32,
+}
+
+impl Pen {
+    fn new((core, halo): (Rgba, Rgba), unit: f32, width: u32) -> Self {
+        Self {
+            core: color(core),
+            halo: color(halo),
+            unit,
+            width: width.max(1),
+        }
     }
+
+    /// The same pen in another core colour.
+    fn with_core(self, core: Rgba) -> Self {
+        Self {
+            core: color(core),
+            ..self
+        }
+    }
+
+    /// A line through `points` (not closed).
+    fn strip(&self, gizmos: &mut Gizmos<EditorGizmos>, points: &[Vec2]) {
+        let spread = (self.width as f32 - 1.0) * 0.5 * self.unit;
+        let edge = (self.width as f32 - 1.0) * 0.5;
+        // Two rings a half pixel apart, so the halo is a full pixel wide
+        // however the lines fall on the screen's pixels.
+        for ring in [edge + 1.0, edge + 1.5] {
+            for k in 0..8 {
+                let d = Vec2::from_angle(k as f32 * std::f32::consts::FRAC_PI_4) * ring * self.unit;
+                gizmos.linestrip_2d(points.iter().map(|p| *p + d), self.halo);
+            }
+        }
+        let mut offsets = vec![Vec2::ZERO];
+        if spread > 0.0 {
+            offsets.extend([Vec2::X, -Vec2::X, Vec2::Y, -Vec2::Y].map(|d| d * spread));
+        }
+        for d in offsets {
+            gizmos.linestrip_2d(points.iter().map(|p| *p + d), self.core);
+        }
+    }
+
+    fn line(&self, gizmos: &mut Gizmos<EditorGizmos>, a: Vec2, b: Vec2) {
+        self.strip(gizmos, &[a, b]);
+    }
+
+    /// A closed outline.
+    fn closed(&self, gizmos: &mut Gizmos<EditorGizmos>, points: &[Vec2]) {
+        if let Some(first) = points.first() {
+            let mut all = points.to_vec();
+            all.push(*first);
+            self.strip(gizmos, &all);
+        }
+    }
+
+    /// A circle of `radius` round `at`.
+    fn ring(&self, gizmos: &mut Gizmos<EditorGizmos>, at: Vec2, radius: f32) {
+        let points: Vec<Vec2> = (0..16)
+            .map(|k| at + Vec2::from_angle(k as f32 * std::f32::consts::TAU / 16.0) * radius)
+            .collect();
+        self.closed(gizmos, &points);
+    }
+}
+
+/// An outline of metre-space vertices.
+fn outline(gizmos: &mut Gizmos<EditorGizmos>, vertices: &[Vec2], pen: &Pen) {
+    let points: Vec<Vec2> = vertices.iter().map(|v| px(*v)).collect();
+    pen.closed(gizmos, &points);
 }
 
 fn shape_vertices(shape: &Shape) -> Vec<Vec2> {
@@ -1253,7 +1322,7 @@ fn editor_draw(
     outline(
         &mut gizmos,
         &[min, Vec2::new(max.x, min.y), max, Vec2::new(min.x, max.y)],
-        color(c.bounds),
+        &Pen::new((c.bounds, c.cursor_halo), s.scale, 1),
     );
 
     // Openings: a bar across each socket with an arrow into the chunk.
@@ -1288,7 +1357,14 @@ fn editor_draw(
     let Some(world) = s.cursor else { return };
     // What a right click would remove, shown before it happens.
     if s.drag.is_none() && s.erase.is_none() {
-        let faint = color((c.erase.0, c.erase.1, c.erase.2, c.erase.3 * 0.5));
+        let faint = Pen::new(
+            (
+                (c.erase.0, c.erase.1, c.erase.2, c.erase.3 * 0.6),
+                c.cursor_halo,
+            ),
+            s.scale,
+            s.ui.preview_px,
+        );
         match s.editor.pick(world) {
             Some(tarborn_pcg::editor::Picked::Feature(i)) => {
                 for (_, shape) in s
@@ -1299,14 +1375,14 @@ fn editor_draw(
                     .chain(&s.editor.built.hazards)
                     .filter(|(f, _)| *f == i)
                 {
-                    outline(&mut gizmos, &shape_vertices(shape), faint);
+                    outline(&mut gizmos, &shape_vertices(shape), &faint);
                 }
                 for (_, _, shape) in s.editor.built.coats.iter().filter(|(f, ..)| *f == i) {
-                    outline(&mut gizmos, &shape_vertices(shape), faint);
+                    outline(&mut gizmos, &shape_vertices(shape), &faint);
                 }
             }
             Some(tarborn_pcg::editor::Picked::Enemy(i)) => {
-                gizmos.circle_2d(px(chunk.enemies[i].at), 0.6 * PIXELS_PER_METER, faint);
+                faint.ring(&mut gizmos, px(chunk.enemies[i].at), 0.6 * PIXELS_PER_METER);
             }
             _ => {}
         }
@@ -1315,22 +1391,15 @@ fn editor_draw(
     // reads on pale ground and on dark.
     let at = s.editor.snap(world);
     let arm = s.ui.cursor_arm;
-    let ink = (c.cursor_core, c.cursor_halo);
-    let halo = s.scale;
+    let cursor = Pen::new((c.cursor_core, c.cursor_halo), s.scale, s.ui.cursor_px);
     for (da, db) in [(Vec2::X, -Vec2::X), (Vec2::Y, -Vec2::Y)] {
-        haloed(
-            &mut gizmos,
-            px(at + da * arm),
-            px(at + db * arm),
-            ink,
-            halo,
-            s.ui.cursor_px,
-        );
+        cursor.line(&mut gizmos, px(at + da * arm), px(at + db * arm));
     }
 
     // Previews of the drag in progress.
-    let preview = color(c.preview);
-    let boxed = |gizmos: &mut Gizmos<EditorGizmos>, lo: Vec2, hi: Vec2, col: Color| {
+    let preview = Pen::new((c.preview, c.cursor_halo), s.scale, s.ui.preview_px);
+    let erase = preview.with_core(c.erase);
+    let boxed = |gizmos: &mut Gizmos<EditorGizmos>, lo: Vec2, hi: Vec2, col: &Pen| {
         outline(
             gizmos,
             &[lo, Vec2::new(hi.x, lo.y), hi, Vec2::new(lo.x, hi.y)],
@@ -1341,16 +1410,16 @@ fn editor_draw(
         && let Some(&center) = s.arc_pts.first()
     {
         let center = s.editor.snap(center);
-        gizmos.circle_2d(px(center), 0.15 * PIXELS_PER_METER, preview);
+        preview.ring(&mut gizmos, px(center), 0.15 * PIXELS_PER_METER);
         match s.arc_pts.get(1) {
             None => {
-                gizmos.line_2d(px(center), px(world), preview);
+                preview.line(&mut gizmos, px(center), px(world));
             }
             Some(&start) => {
-                gizmos.line_2d(px(center), px(start), preview);
+                preview.line(&mut gizmos, px(center), px(start));
                 if let Some(arc) = s.arc_of(world) {
                     for polygon in arc.ground(&s.editor.chunk_params) {
-                        outline(&mut gizmos, &polygon, preview);
+                        outline(&mut gizmos, &polygon, &preview);
                     }
                 }
             }
@@ -1359,16 +1428,16 @@ fn editor_draw(
     // Spikes: the surface they would cover, lit before the click.
     if s.tool == Tool::Surface && s.drag.is_none() {
         for (a, b) in s.editor.surface_at(world).unwrap_or_default() {
-            gizmos.line_2d(px(a), px(b), preview);
+            preview.line(&mut gizmos, px(a), px(b));
         }
     }
     if let Some(drag) = s.drag {
         match s.tool {
             Tool::Ground => {
-                boxed(&mut gizmos, s.editor.snap(drag.world), at, preview);
+                boxed(&mut gizmos, s.editor.snap(drag.world), at, &preview);
             }
             Tool::Surface => {
-                gizmos.line_2d(px(drag.world), px(world), preview);
+                preview.line(&mut gizmos, px(drag.world), px(world));
             }
             Tool::Slope => {
                 let (a, b) = (s.editor.snap(drag.world), at);
@@ -1380,18 +1449,18 @@ fn editor_draw(
                         base: if s.ceiling { hi.y } else { lo.y },
                     };
                     for polygon in ramp.ground(&s.editor.chunk_params) {
-                        outline(&mut gizmos, &polygon, preview);
+                        outline(&mut gizmos, &polygon, &preview);
                     }
                 }
             }
             Tool::Socket => {
-                gizmos.line_2d(px(drag.world), px(world), preview);
+                preview.line(&mut gizmos, px(drag.world), px(world));
             }
             _ => {}
         }
     }
     if let Some(drag) = s.erase {
-        boxed(&mut gizmos, s.editor.snap(drag.world), at, color(c.erase));
+        boxed(&mut gizmos, s.editor.snap(drag.world), at, &erase);
     }
 }
 
@@ -1416,9 +1485,11 @@ enum Label {
     Words,
 }
 
-/// The editor's lines are one pixel wide; thicker ones are drawn side by side.
-fn editor_gizmo_width(mut store: ResMut<GizmoConfigStore>) {
-    store.config_mut::<EditorGizmos>().0.line.width = 1.0;
+/// A gizmo line is one physical pixel wide by default; the editor's pens count
+/// in logical pixels, so one stroke is as many physical pixels as the screen
+/// has per logical one. Thicker lines are drawn side by side.
+fn editor_gizmo_width(window: Single<&Window>, mut store: ResMut<GizmoConfigStore>) {
+    store.config_mut::<EditorGizmos>().0.line.width = window.scale_factor();
 }
 
 fn spawn_ui(mut commands: Commands, session: Res<EditSession>, mut images: ResMut<Assets<Image>>) {

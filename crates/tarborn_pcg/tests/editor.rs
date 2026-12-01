@@ -388,3 +388,17 @@ fn the_rules_that_must_agree_do_agree() {
     let realise = tarborn_pcg::RealiseParams::default();
     assert_eq!(realise.spike_height, chunk.spike_height);
 }
+
+#[test]
+fn one_click_on_the_top_of_a_box_covers_it_with_spikes() {
+    let mut e = blank();
+    assert!(e.paint_box(V(8.0, 1.0), V(12.0, 2.0)));
+    // A click a little above the box's top edge, as a mouse lands.
+    assert!(e.add_spikes(V(10.1, 2.25), None), "no surface found");
+    assert!(!e.chunk.hazards.is_empty());
+    let (lo, hi) = hazard_span(&e);
+    assert!(
+        (lo.x - 8.0).abs() < 0.1 && (hi.x - 12.0).abs() < 0.1,
+        "{lo} {hi}"
+    );
+}

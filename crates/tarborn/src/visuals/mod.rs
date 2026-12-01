@@ -317,10 +317,12 @@ fn apply_look(
 
 // ---------------------------------------------------------------- level
 
-/// The solids the level mesh was last built from, and the tuning it used.
+/// What the level mesh was last built from (the solids and the spikes: all
+/// `level_fill` reads), and the tuning it used.
 #[derive(Default)]
 struct BuiltLevel {
     solids: Vec<Vec<Vec2>>,
+    hazards: Vec<Vec<Vec2>>,
     tuning: Option<VisualTuning>,
     lines: Option<Lines>,
 }
@@ -344,8 +346,15 @@ fn build_level(
         .iter()
         .map(|s| s.vertices.clone())
         .collect();
+    let hazards: Vec<Vec<Vec2>> = game
+        .sim
+        .hazards
+        .iter()
+        .map(|s| s.vertices.clone())
+        .collect();
     let lines = Lines::dressing(&tuning, &ink_choice);
     if built.solids == solids
+        && built.hazards == hazards
         && built.tuning.as_ref() == Some(&*tuning)
         && built.lines == Some(lines)
     {
@@ -356,6 +365,7 @@ fn build_level(
         *handle = mesh;
     }
     built.solids = solids;
+    built.hazards = hazards;
     built.tuning = Some(tuning.clone());
     built.lines = Some(lines);
 }

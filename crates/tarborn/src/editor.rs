@@ -586,6 +586,14 @@ impl EditSession {
         }
     }
 
+    /// What to say when a click found no surface to cover.
+    fn no_surface(&self) -> String {
+        format!(
+            "No surface within {} m of the click",
+            self.editor.params.pick_radius
+        )
+    }
+
     /// Does what a key or a toolbar button asks.
     fn act(&mut self, action: Action, signals: &mut Signals) {
         match action {
@@ -934,10 +942,14 @@ fn editor_input(
             // click, covers just the stretch between.
             (Tool::Spikes, None) if shift => s.drag = Some(Drag { world }),
             (Tool::Spikes, None) => {
-                s.editor.add_spikes(world, None);
+                if !s.editor.add_spikes(world, None) {
+                    s.status = s.no_surface();
+                }
             }
             (Tool::Spikes, Some(a)) => {
-                s.editor.add_spikes(a.world, Some(world));
+                if !s.editor.add_spikes(a.world, Some(world)) {
+                    s.status = s.no_surface();
+                }
             }
             (_, None) => s.drag = Some(Drag { world }),
             (Tool::Ground, Some(a)) => {

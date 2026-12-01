@@ -11,8 +11,6 @@
     zoom_min: 0.2,
     zoom_max: 3.0,
     zoom_step: 0.12,
-    // Pixels the pointer must travel with a button down to count as a drag.
-    drag_slack: 6.0,
     // Metres a pan key moves the camera per second at zoom 1.
     pan_speed: 22.0,
     // A new chunk's size in screens.
@@ -26,13 +24,13 @@
     arc_thicknesses: [1, 2, 3, 0],
     // The tools on the palette, in order: number key, name, what it does.
     tools: [
-        (tool: Ground, label: "Ground", help: "Drag a box of ground.   Right-drag cuts it away, right-click removes what is under the pointer."),
-        (tool: Slope, label: "Slope", help: "Drag from the foot to the top of a ramp.   C flips it to a ceiling slope."),
+        (tool: Ground, label: "Ground", help: "Click two corners for a box of ground.   Right-click removes what is under the pointer; on empty space, right-click two corners to cut a box away."),
+        (tool: Slope, label: "Slope", help: "Click the foot, then the top of a ramp.   C flips it to a ceiling slope."),
         (tool: Arc, label: "Arc", help: "Click the centre, where the arc begins, then where it ends.   T sets the thickness in squares, C takes the long way round, right-click cancels."),
-        (tool: Spikes, label: "Spikes", help: "Click a surface to cover it with spikes up to the next angle (arcs count as one surface), or drag along it to cover just that stretch. Anything tagged hazard kills for good."),
+        (tool: Spikes, label: "Spikes", help: "Click a surface to cover it with spikes up to the next angle (arcs count as one surface), or Shift-click one end and click the other to cover just that stretch. Anything tagged hazard kills for good."),
         (tool: Enemy, label: "Enemy", help: "Click to place.   [ ] picks the kind, Shift-click faces it left."),
         (tool: Drop, label: "Tar", help: "Click to place a heal drop, Shift-click for a rich one."),
-        (tool: Socket, label: "Opening", help: "Drag along the border to open a socket.   K picks walk, drop or climb."),
+        (tool: Socket, label: "Opening", help: "Click two points along the border to open a socket.   K picks walk, drop or climb."),
         (tool: Spawn, label: "Start", help: "Click to place where Tar starts."),
     ],
     colors: (

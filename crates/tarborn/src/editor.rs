@@ -104,7 +104,6 @@ struct EditorUi {
     zoom_min: f32,
     zoom_max: f32,
     zoom_step: f32,
-    drag_slack: f32,
     pan_speed: f32,
     new_screens: (u32, u32),
     playtest_restart: f32,
@@ -173,7 +172,6 @@ fn build_checker() -> Checker {
 #[derive(Clone, Copy, Debug)]
 struct Drag {
     world: Vec2,
-    pixel: Vec2,
 }
 
 #[derive(Resource)]
@@ -181,6 +179,9 @@ pub struct EditSession {
     ui: EditorUi,
     editor: Editor,
     tool: Tool,
+    /// The tool the clicks so far belong to; switching tools drops them.
+    armed: Tool,
+    /// The first click of a two-click tool, waiting for its second.
     drag: Option<Drag>,
     erase: Option<Drag>,
     /// Panning: the pointer's pixel position and the camera centre when it began.
@@ -282,6 +283,7 @@ impl EditSession {
             ui,
             editor,
             tool: Tool::Ground,
+            armed: Tool::Ground,
             drag: None,
             erase: None,
             pan: None,
@@ -605,6 +607,12 @@ fn editor_input(
     if let Some(tool) = s.pending_tool.take() {
         s.tool = tool;
     }
+    if s.armed != s.tool {
+        s.armed = s.tool;
+        s.drag = None;
+        s.erase = None;
+        s.arc_pts.clear();
+    }
     if ctrl {
         if keys.just_pressed(KeyCode::KeyZ) {
             if shift {
@@ -735,11 +743,13 @@ fn editor_input(
     if over_bar && !mouse.pressed(MouseButton::Left) {
         s.drag = None;
     }
-    // Left button: the current tool.
+    // Left button: the current tool. Every tool works by clicks: one for a
+    // thing, two for a box, a ramp, an opening or a stretch of spikes, three
+    // for an arc.
     if mouse.just_pressed(MouseButton::Left) && !over_bar {
-        s.drag = Some(Drag { world, pixel });
-        match s.tool {
-            Tool::Enemy => {
+        let first = s.drag.take();
+        match (s.tool, first) {
+            (Tool::Enemy, _) => {
                 let kind =
                     s.ui.enemies
                         .get(s.enemy)
@@ -747,18 +757,14 @@ fn editor_input(
                         .unwrap_or(EnemyKind::Grub);
                 s.editor
                     .add_enemy(kind, world, if shift { -1.0 } else { 1.0 });
-                s.drag = None;
             }
-            Tool::Drop => {
+            (Tool::Drop, _) => {
                 s.editor.add_pickup(world, shift);
-                s.drag = None;
             }
-            Tool::Spawn => {
+            (Tool::Spawn, _) => {
                 s.editor.set_spawn(world);
-                s.drag = None;
             }
-            Tool::Arc => {
-                s.drag = None;
+            (Tool::Arc, _) => {
                 if s.arc_pts.len() < 2 {
                     s.arc_pts.push(world);
                 } else {
@@ -768,55 +774,46 @@ fn editor_input(
                     s.arc_pts.clear();
                 }
             }
-            _ => {}
-        }
-    }
-    if mouse.just_released(MouseButton::Left)
-        && let Some(drag) = s.drag.take()
-    {
-        let moved = drag.pixel.distance(pixel) > s.ui.drag_slack;
-        let (a, b) = (drag.world, world);
-        match s.tool {
-            Tool::Ground => {
-                let (lo, hi) = s.cells(a, if moved { b } else { a });
+            // Spikes: one click covers the whole surface; Shift-click, then
+            // click, covers just the stretch between.
+            (Tool::Spikes, None) if shift => s.drag = Some(Drag { world }),
+            (Tool::Spikes, None) => {
+                s.editor.add_spikes(world, None);
+            }
+            (Tool::Spikes, Some(a)) => {
+                s.editor.add_spikes(a.world, Some(world));
+            }
+            (_, None) => s.drag = Some(Drag { world }),
+            (Tool::Ground, Some(a)) => {
+                let (lo, hi) = s.cells(a.world, world);
                 s.editor.paint_box(lo, hi);
             }
-            Tool::Spikes => {
-                s.editor.add_spikes(a, moved.then_some(b));
-            }
-            Tool::Slope if moved => {
+            (Tool::Slope, Some(a)) => {
                 let hang = if s.ceiling {
                     Hang::Ceiling
                 } else {
                     Hang::Floor
                 };
-                s.editor.add_slope(a, b, hang);
+                s.editor.add_slope(a.world, world, hang);
             }
-            Tool::Socket => {
+            (Tool::Socket, Some(a)) => {
                 let kind = s.socket_kind;
-                s.editor.add_socket(a, if moved { b } else { a }, kind);
+                s.editor.add_socket(a.world, world, kind);
             }
-            _ => {}
         }
     }
-    // Right button: erase a box, or remove the thing under a click.
-    if mouse.just_pressed(MouseButton::Right) && !over_bar && !s.arc_pts.is_empty() {
-        // A right click calls off an arc being placed.
-        s.arc_pts.clear();
-    } else if mouse.just_pressed(MouseButton::Right) && !over_bar {
-        s.erase = Some(Drag { world, pixel });
-    }
-    if mouse.just_released(MouseButton::Right)
-        && let Some(drag) = s.erase.take()
-    {
-        if drag.pixel.distance(pixel) > s.ui.drag_slack {
-            let (lo, hi) = s.cells(drag.world, world);
+    // Right button, the same way: click removes what is under the pointer,
+    // or marks one corner of a box to cut away, and a second click cuts it.
+    // A right click while something is half placed calls that off instead.
+    if mouse.just_pressed(MouseButton::Right) && !over_bar {
+        if !s.arc_pts.is_empty() || s.drag.is_some() {
+            s.arc_pts.clear();
+            s.drag = None;
+        } else if let Some(first) = s.erase.take() {
+            let (lo, hi) = s.cells(first.world, world);
             s.editor.erase_box(lo, hi);
         } else if !s.editor.delete_at(world) {
-            // Nothing there to remove: cut the cell, so the right button
-            // always undoes the left.
-            let (lo, hi) = s.cells(world, world);
-            s.editor.erase_box(lo, hi);
+            s.erase = Some(Drag { world });
         }
     }
     if keys.just_pressed(KeyCode::Delete)

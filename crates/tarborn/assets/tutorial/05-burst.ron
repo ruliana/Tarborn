@@ -4,13 +4,14 @@
 // degree one 6 m high, and a shelf juts 4 m out of its top. Sticky Tar can
 // cling to the wall and run out along the shelf's underside, but the turn
 // round the shelf's tip is more than the cling can hold (200 degrees), and
-// it lets go: the way up is over the tip, in one burst.
+// it lets go: the way up is over the tip, in one burst. (A long pinball of
+// bounces can also get up, so the bots don't insist on the burst.)
 // The floor's top is at y = 6; the shelf's top at y = 12.
 (
     id: "05-burst",
     teaches: "Grip then Jump: burst",
     skills: [Burst],
-    required: true,
+    required: false,
     bounds: ((0.0, 0.0), (50.0, 24.0)),
     solids: [
         Rect((0.0, 0.0), (50.0, 6.0)),

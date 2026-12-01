@@ -1,0 +1,33 @@
+// Lesson 4: Grip. Holding it shrinks Tar and makes it sticky: it clings to
+// walls and ceilings and rolls along them. The wall here leans out over the
+// floor: sticking is the easy way up (the bots can also climb it by a long
+// chain of bounces). The floor's top is at y = 6; the ledge at the top at y = 24.
+// The cling is meant to turn less than 200 degrees round a corner: the wall
+// to the ledge is a turn of about 110.
+(
+    id: "04-grip",
+    teaches: "Grip: stick and climb",
+    skills: [Grip],
+    required: false,
+    bounds: ((0.0, 0.0), (50.0, 34.0)),
+    solids: [
+        Rect((0.0, 0.0), (50.0, 6.0)),
+        Rect((0.0, 9.0), (1.0, 33.0)),
+        Rect((49.0, 27.0), (50.0, 33.0)),
+        Rect((0.0, 33.0), (50.0, 34.0)),
+        // A wall 18 m high, leaning out 6 m, with the ledge on top.
+        Poly([(32.0, 6.0), (50.0, 6.0), (50.0, 24.0), (26.0, 24.0)]),
+    ],
+    sockets: [
+        (side: Left, at: 7.5, width: 3.0, kind: Walk),
+        (side: Right, at: 25.5, width: 3.0, kind: Climb),
+    ],
+    notices: [
+        (
+            at: (8.0, 6.0),
+            title: "Grip",
+            text: "Hold Grip (K, Shift, or a pad trigger): Tar shrinks and sticks.\nWhile you hold it, walls and ceilings are floors: roll up the leaning wall.",
+            reach: 10.0,
+        ),
+    ],
+)

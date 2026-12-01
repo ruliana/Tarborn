@@ -1,9 +1,8 @@
 // Lesson 4: Grip. Holding it shrinks Tar and makes it sticky: it clings to
-// walls and ceilings and rolls along them. The wall here leans out over the
-// floor: sticking is the easy way up (the bots can also climb it by a long
-// chain of bounces). The floor's top is at y = 6; the ledge at the top at y = 24.
-// The cling is meant to turn less than 200 degrees round a corner: the wall
-// to the ledge is a turn of about 110.
+// walls and ceilings and rolls along them. The wall is a plain 90 degree
+// one, 18 m high, and its top curves over in a smooth arc onto the ledge, so
+// the cling follows it all the way up (a turn of 90 degrees, well under the
+// 200 degree limit). The floor's top is at y = 6; the ledge's at y = 24.
 (
     id: "04-grip",
     teaches: "Grip: stick and climb",
@@ -15,8 +14,11 @@
         Rect((0.0, 9.0), (1.0, 33.0)),
         Rect((49.0, 27.0), (50.0, 33.0)),
         Rect((0.0, 33.0), (50.0, 34.0)),
-        // A wall 18 m high, leaning out 6 m, with the ledge on top.
-        Poly([(32.0, 6.0), (50.0, 6.0), (50.0, 24.0), (26.0, 24.0)]),
+        // The wall, 90 degrees, with its top corner rounded: a quarter
+        // circle 3 m in radius round (31, 21), then the ledge.
+        Rect((28.0, 6.0), (50.0, 21.0)),
+        Rect((31.0, 21.0), (50.0, 24.0)),
+        Cap(center: (31.0, 21.0), radius: 3.0, from: 90.0, to: 180.0, base: 21.0, segments: 8),
     ],
     sockets: [
         (side: Left, at: 7.5, width: 3.0, kind: Walk),
@@ -26,7 +28,7 @@
         (
             at: (8.0, 6.0),
             title: "Grip",
-            text: "Hold Grip (K, Shift, or a pad trigger): Tar shrinks and sticks.\nWhile you hold it, walls and ceilings are floors: roll up the leaning wall.",
+            text: "Hold Grip (K, Shift, or a pad trigger): Tar shrinks and sticks.\nWhile you hold it, walls and ceilings are floors: roll up the wall.",
             reach: 10.0,
         ),
     ],

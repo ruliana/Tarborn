@@ -213,7 +213,7 @@ fn a_guard_winds_up_before_it_swings() {
         if windup_at.is_none() && sim.enemies[0].state == State::Attacking(AttackPhase::Windup) {
             windup_at = Some(t);
         }
-        if events.iter().any(|e| matches!(e, Event::PlayerHurt { .. })) {
+        if events.iter().any(|e| matches!(e, Event::PlayerHurt)) {
             hurt_at = Some(t);
             break;
         }
@@ -295,7 +295,7 @@ fn a_grub_runs_away_from_the_player() {
     let events = run(&mut sim, Intent::default(), 2.0);
     let grub = &sim.enemies[0];
     assert!(grub.position.x > 5.0, "only got to {}", grub.position.x);
-    assert!(!events.iter().any(|e| matches!(e, Event::PlayerHurt { .. })));
+    assert!(!events.iter().any(|e| matches!(e, Event::PlayerHurt)));
 }
 
 #[test]

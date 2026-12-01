@@ -30,8 +30,6 @@
         Rect((0.0, 0.0), (22.0, 2.0)),
     ],
     hazards: [],
-    pickups: [],
-    overheal: [],
     enemies: [
         (
             kind: Guard,

@@ -61,7 +61,6 @@ fn the_player_starts_on_the_middle_platform() {
     run(&mut sim, Intent::default(), 1.0);
     let at = sim.blob.center();
     assert!(at.y > 8.0 && at.x.abs() < 3.0, "at {at}");
-    assert!(!sim.dead);
 }
 
 #[test]
@@ -171,7 +170,7 @@ fn getting_hurt_breaks_the_combo() {
         *p -= v(0.0, ARENA_SPAWN.y - 1.0);
     }
     let events = run(&mut sim, Intent::default(), 0.5);
-    assert!(events.iter().any(|e| matches!(e, Event::PlayerHurt { .. })));
+    assert!(events.iter().any(|e| matches!(e, Event::PlayerHurt)));
     assert_eq!(sim.combo.count, 0);
 }
 
@@ -195,9 +194,6 @@ fn a_minute_of_button_mashing_in_the_arena_does_not_break_anything() {
         }
         intent.jump_pressed = next() % 20 == 0;
         sim.step(intent);
-        if sim.dead {
-            sim = Sim::arena_room();
-        }
         for enemy in &sim.enemies {
             assert!(enemy.position.is_finite(), "{enemy:?}");
         }

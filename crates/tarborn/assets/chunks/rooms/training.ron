@@ -24,7 +24,6 @@
     hazards: [
         Rect((-19.0, 0.0), (-15.0, 0.3)),
     ],
-    pickups: [],
     enemies: [
         (
             kind: Guard,

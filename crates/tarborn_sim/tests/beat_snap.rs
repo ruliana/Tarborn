@@ -61,7 +61,6 @@ fn fight(snap: BeatSnap, bpm: f32, seconds: f32) -> (Sim, Vec<Windup>) {
                 s.1 += DT;
             }
         }
-        sim.health = sim.max_health;
         for (i, e) in sim.enemies.iter().enumerate() {
             let windup = State::Attacking(AttackPhase::Windup);
             if e.state == windup && before[i] != windup {

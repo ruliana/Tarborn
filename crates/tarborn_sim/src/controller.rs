@@ -362,13 +362,7 @@ pub enum Event {
         enemy: usize,
         at: Vec2,
     },
-    PlayerHurt {
-        health: u32,
-    },
-    PlayerDied,
-    Healed {
-        health: u32,
-    },
+    PlayerHurt,
 }
 
 /// How the player hit something. Each has its own damage and rebound.

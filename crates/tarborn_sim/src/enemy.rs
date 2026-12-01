@@ -125,9 +125,6 @@ pub struct Enemy {
     /// A body that is out stays in the world, solid, and wakes when it runs
     /// out.
     pub out: f32,
-    /// Its tar drop was already given, so waking and passing out again
-    /// doesn't pay twice.
-    pub looted: bool,
     pub home: Vec2,
     pub on_ground: bool,
     /// Where it last saw its target.
@@ -565,7 +562,6 @@ impl Enemy {
             hit_cooldown: 0.0,
             dead: false,
             out: 0.0,
-            looted: false,
             home: position,
             on_ground: false,
             target: None,

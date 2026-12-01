@@ -264,7 +264,7 @@ fn picking_prefers_things_over_ground_and_the_topmost_solid() {
 fn the_chunk_round_trips_through_ron_as_the_generator_writes_it() {
     let mut e = blank();
     e.add_slope(V(6.0, 1.0), V(10.0, 3.0), Hang::Floor);
-    e.add_pickup(V(12.0, 2.0), false);
+    e.add_enemy(EnemyKind::Grub, V(12.0, 2.0), 1.0);
     let text = e.chunk.to_ron();
     assert_eq!(tarborn_pcg::Chunk::from_ron(&text).unwrap(), e.chunk);
 }

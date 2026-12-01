@@ -14,9 +14,6 @@
     ),
 
     combat: (
-        // Player health pips, and how many extra a rich drop can give.
-        max_health: 2,
-        overheal_cap: 2,
         // Extra reach beyond the shapes when checking contact. Generous.
         hit_reach: 0.12,
         lunge_damage: 25.0,
@@ -40,7 +37,6 @@
         stun_time: 1.0,
         hurt_invulnerability: 1.0,
         hurt_knockback: (6.0, 10.0),
-        pickup_radius: 0.4,
         // Thrown enemies: damage to what they hit is the first number plus
         // the second per m/s. A throw is a low push: it carries this share of the screen's width
         // on level ground, never aimed steeper than max_lift (min_lift keeps

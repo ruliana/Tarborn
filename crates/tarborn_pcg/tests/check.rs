@@ -50,8 +50,6 @@ fn hall(wall: f32) -> Chunk {
         bounds: (v(0.0, 0.0), v(16.0, 8.0)),
         solids,
         hazards: vec![],
-        pickups: vec![],
-        overheal: vec![],
         enemies: vec![],
         sockets: vec![walk(Side::Left, 3.0), walk(Side::Right, 3.0)],
         reward_slots: vec![],
@@ -159,7 +157,6 @@ fn a_proven_route_replays_from_the_start_the_checker_gives() {
     for tick in 0..p.scores.length as u64 {
         sim.step(p.tape.intent(tick));
     }
-    assert!(!sim.dead);
     assert!(
         sim.blob.center().x > chunk.bounds.1.x,
         "Tar ended at {}, short of the exit at {}",

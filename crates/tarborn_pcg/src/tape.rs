@@ -130,10 +130,9 @@ pub struct Run {
     pub events: Vec<(u64, Event)>,
     /// The beats performed, in order.
     pub beats: Vec<Beat>,
-    pub died: bool,
 }
 
-/// Plays `tape` for `ticks` ticks (stopping early if the blob dies) and
+/// Plays `tape` for `ticks` ticks and
 /// reports the beats performed. `sim` is left in its final state.
 pub fn play(sim: &mut Sim, tape: &Tape, ticks: u64, params: &BeatParams) -> Run {
     play_until(sim, tape, ticks, params, |_| false)
@@ -168,10 +167,6 @@ pub fn play_after(
         detector.observe(tick, sim, intent, &events);
         run.events.extend(events.into_iter().map(|e| (tick, e)));
         run.ticks = tick + 1;
-        if sim.dead {
-            run.died = true;
-            break;
-        }
         if done(sim) {
             break;
         }

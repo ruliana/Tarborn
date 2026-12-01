@@ -37,7 +37,6 @@ pub enum Tool {
     Arc,
     Spikes,
     Enemy,
-    Drop,
     Socket,
     Spawn,
     Sign,
@@ -111,7 +110,6 @@ struct EditorUi {
     zoom_step: f32,
     pan_speed: f32,
     new_screens: (u32, u32),
-    playtest_restart: f32,
     enemies: Vec<EnemyKind>,
     arc_thicknesses: Vec<u32>,
     tools: Vec<ToolInfo>,
@@ -820,9 +818,6 @@ fn editor_input(
                 s.editor
                     .add_enemy(kind, world, if shift { -1.0 } else { 1.0 });
             }
-            (Tool::Drop, _) => {
-                s.editor.add_pickup(world, shift);
-            }
             (Tool::Spawn, _) => {
                 s.editor.set_spawn(world);
             }
@@ -929,17 +924,13 @@ fn editor_sync(
     }
     s.was_playtest = playtest;
     let watching = s.watch.is_some();
-    if playtest && game.room == Room::Edit {
-        if watching {
-            // The bot's run is over, or it fell: back to editing.
-            let over = drive.0.as_ref().is_some_and(Drive::finished)
-                || (game.sim.dead && game.dead_for > s.ui.playtest_restart);
-            if over {
-                signals.0.push(Signal::Playtest(false));
-            }
-        } else if game.sim.dead && game.dead_for > s.ui.playtest_restart {
-            s.built = None;
-        }
+    // The bot's run is over: back to editing.
+    if playtest
+        && game.room == Room::Edit
+        && watching
+        && drive.0.as_ref().is_some_and(Drive::finished)
+    {
+        signals.0.push(Signal::Playtest(false));
     }
     let serial = s.watch.as_ref().map_or(0, |w| w.serial);
     let now = (s.editor.revision, playtest, serial);

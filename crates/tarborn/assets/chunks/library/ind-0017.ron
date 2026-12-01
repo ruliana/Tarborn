@@ -121,8 +121,6 @@
         ]),
     ],
     hazards: [],
-    pickups: [],
-    overheal: [],
     enemies: [],
     sockets: [
         (

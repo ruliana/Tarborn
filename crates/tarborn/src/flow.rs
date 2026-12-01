@@ -27,15 +27,11 @@ pub struct RunParams {
     pub exit_depth: f32,
     /// How thick the walls that close a stage's other openings are, in metres.
     pub seal_thickness: f32,
-    /// Carry the blob's health from one stage to the next.
-    pub keep_health: bool,
     /// Seconds to fade out after reaching a stage's exit, and to fade in.
     pub fade_out: f32,
     pub fade_in: f32,
     /// The loading screen shows for at least this long.
     pub loading_min: f32,
-    /// Seconds between dying and the run-over screen.
-    pub death_delay: f32,
     /// The run-over menu ignores Confirm for this long, so a held button
     /// doesn't skip it.
     pub run_over_min: f32,
@@ -215,14 +211,10 @@ pub enum Signal {
     Loaded,
     /// The stage or chunk asked for couldn't be built, for this reason.
     Failed(String),
-    /// The blob reached the stage's exit, with this much health.
-    Exit {
-        health: u32,
-    },
+    /// The blob reached the stage's exit.
+    Exit,
     /// The editor starts or stops playtesting its chunk.
     Playtest(bool),
-    /// The blob died.
-    Died,
     /// The longest combo so far in this stage.
     Combo(u32),
 }
@@ -230,13 +222,8 @@ pub enum Signal {
 /// What the game must do in answer.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Order {
-    /// Build stage `stage` of the run from `seed`, starting with `health`
-    /// if it carries over.
-    Load {
-        stage: usize,
-        seed: u64,
-        health: Option<u32>,
-    },
+    /// Build stage `stage` of the run from `seed`.
+    Load { stage: usize, seed: u64 },
     /// Open a debug room, fresh.
     OpenRoom(String),
     /// Build the chunk file at this path (relative to `assets/chunks/`, no
@@ -287,10 +274,7 @@ pub struct Flow {
     pub error: Option<String>,
     /// The editor is playing its chunk (Tab), rather than editing it.
     pub playtest: bool,
-    /// Health carried into the next stage.
-    carried: Option<u32>,
     loaded: bool,
-    dead: bool,
     /// The play timer when the game was paused, restored on resume.
     paused_at: f32,
     /// The music rating given to this stage, if any.
@@ -311,9 +295,7 @@ impl Flow {
             chunks: Vec::new(),
             error: None,
             playtest: false,
-            carried: None,
             loaded: false,
-            dead: false,
             paused_at: 0.0,
             rated: None,
         }
@@ -437,13 +419,11 @@ impl Flow {
 
     fn load(&mut self, orders: &mut Vec<Order>) {
         self.loaded = false;
-        self.dead = false;
         self.rated = None;
         self.enter(Screen::Loading, orders);
         orders.push(Order::Load {
             stage: self.stage,
             seed: self.seed,
-            health: self.carried,
         });
     }
 
@@ -451,13 +431,11 @@ impl Flow {
         self.mode = Mode::Run;
         self.stage = 0;
         self.stats = RunStats::default();
-        self.carried = None;
         self.load(orders);
     }
 
     fn open_room(&mut self, id: String, orders: &mut Vec<Order>) {
         self.mode = Mode::Room(id.clone());
-        self.dead = false;
         self.enter(Screen::Playing, orders);
         orders.push(Order::OpenRoom(id));
     }
@@ -468,7 +446,6 @@ impl Flow {
         };
         self.mode = Mode::Chunk(i);
         self.loaded = false;
-        self.dead = false;
         self.enter(Screen::Loading, orders);
         orders.push(Order::LoadChunk(path));
     }
@@ -476,7 +453,6 @@ impl Flow {
     fn load_tutorial(&mut self, orders: &mut Vec<Order>) {
         self.mode = Mode::Tutorial;
         self.loaded = false;
-        self.dead = false;
         self.enter(Screen::Loading, orders);
         orders.push(Order::LoadTutorial);
     }
@@ -507,7 +483,7 @@ impl Flow {
     pub fn update(&mut self, dt: f32, signals: &[Signal]) -> Vec<Order> {
         let mut orders = Vec::new();
         self.timer += dt;
-        if self.screen == Screen::Playing && self.mode == Mode::Run && !self.dead {
+        if self.screen == Screen::Playing && self.mode == Mode::Run {
             self.stats.time += dt;
         }
         for signal in signals {
@@ -517,16 +493,6 @@ impl Flow {
         match self.screen {
             Screen::Loading if self.loaded && self.timer >= p.loading_min => {
                 self.enter(Screen::Playing, &mut orders);
-            }
-            Screen::Playing if self.dead && self.timer >= p.death_delay => {
-                if let Mode::Chunk(i) = self.mode {
-                    self.load_chunk(i, &mut orders);
-                } else if self.mode == Mode::Tutorial {
-                    self.load_tutorial(&mut orders);
-                } else {
-                    self.stats.won = false;
-                    self.enter(Screen::RunOver, &mut orders);
-                }
             }
             Screen::Transition if self.timer >= p.fade_out && self.mode == Mode::Tutorial => {
                 self.quit(&mut orders);
@@ -588,20 +554,13 @@ impl Flow {
             (Screen::Playing, Signal::Combo(c)) => {
                 self.stats.best_combo = self.stats.best_combo.max(*c);
             }
-            (Screen::Playing, Signal::Exit { .. })
-                if matches!(self.mode, Mode::Chunk(_) | Mode::Tutorial) && !self.dead =>
+            (Screen::Playing, Signal::Exit)
+                if matches!(self.mode, Mode::Chunk(_) | Mode::Tutorial) =>
             {
                 self.enter(Screen::Transition, orders);
             }
-            (Screen::Playing, Signal::Exit { health }) if self.mode == Mode::Run && !self.dead => {
-                self.carried = self.params.keep_health.then_some(*health);
+            (Screen::Playing, Signal::Exit) if self.mode == Mode::Run => {
                 self.enter(Screen::Transition, orders);
-            }
-            (Screen::Playing, Signal::Died)
-                if !matches!(self.mode, Mode::Room(_)) && !self.dead =>
-            {
-                self.dead = true;
-                self.timer = 0.0;
             }
             (Screen::Playing, Signal::Back) => {
                 self.paused_at = self.timer;
@@ -686,11 +645,11 @@ mod tests {
         orders
     }
 
-    fn loads(orders: &[Order]) -> Vec<(usize, Option<u32>)> {
+    fn loads(orders: &[Order]) -> Vec<usize> {
         orders
             .iter()
             .filter_map(|o| match o {
-                Order::Load { stage, health, .. } => Some((*stage, *health)),
+                Order::Load { stage, .. } => Some(*stage),
                 _ => None,
             })
             .collect()
@@ -703,7 +662,7 @@ mod tests {
         assert_eq!(f.screen, Screen::Start);
         let orders = f.update(TICK, &[Signal::Confirm]);
         assert_eq!(f.screen, Screen::Loading);
-        assert_eq!(loads(&orders), [(0, None)]);
+        assert_eq!(loads(&orders), [0]);
         assert_eq!(f.fade(), 1.0);
 
         for stage in 0..3 {
@@ -719,18 +678,13 @@ mod tests {
             assert_eq!(f.fade(), 0.0);
             f.update(TICK, &[Signal::Combo(stage as u32 + 4)]);
 
-            f.update(
-                TICK,
-                &[Signal::Exit {
-                    health: 3 - stage as u32,
-                }],
-            );
+            f.update(TICK, &[Signal::Exit]);
             assert_eq!(f.screen, Screen::Transition);
             assert!(!f.simulating(), "input frozen during the fade");
             let orders = wait(&mut f, p.fade_out + 0.05);
             if stage < 2 {
                 assert_eq!(f.screen, Screen::Loading);
-                assert_eq!(loads(&orders), [(stage + 1, Some(3 - stage as u32))]);
+                assert_eq!(loads(&orders), [stage + 1]);
             }
         }
         assert_eq!(f.screen, Screen::RunOver);
@@ -748,38 +702,6 @@ mod tests {
     }
 
     #[test]
-    fn dying_ends_the_run_after_a_moment() {
-        let mut f = flow();
-        let p = f.params.clone();
-        f.update(TICK, &[Signal::Confirm]);
-        f.update(TICK, &[Signal::Loaded]);
-        wait(&mut f, p.loading_min + 0.1);
-        assert_eq!(f.screen, Screen::Playing);
-        f.update(TICK, &[Signal::Died]);
-        assert_eq!(f.screen, Screen::Playing);
-        // Reaching the exit while dead doesn't count.
-        f.update(TICK, &[Signal::Exit { health: 0 }]);
-        assert_eq!(f.screen, Screen::Playing);
-        wait(&mut f, p.death_delay + 0.05);
-        assert_eq!(f.screen, Screen::RunOver);
-        assert!(!f.stats.won);
-        assert_eq!(f.stats.cleared, 0);
-    }
-
-    #[test]
-    fn health_carries_only_when_asked() {
-        let mut f = flow();
-        let p = f.params.clone();
-        f.params.keep_health = false;
-        f.update(TICK, &[Signal::Confirm]);
-        f.update(TICK, &[Signal::Loaded]);
-        wait(&mut f, p.loading_min + 0.1);
-        f.update(TICK, &[Signal::Exit { health: 1 }]);
-        let orders = wait(&mut f, p.fade_out + 0.05);
-        assert_eq!(loads(&orders), [(1, None)]);
-    }
-
-    #[test]
     fn a_new_run_starts_fresh_with_the_chosen_seed() {
         let mut f = flow();
         f.update(TICK, &[Signal::Seed(7)]);
@@ -792,7 +714,7 @@ mod tests {
         f.update(TICK, &[Signal::Back]);
         assert_eq!(f.screen, Screen::Start, "Escape while loading");
         let orders = f.update(TICK, &[Signal::Down, Signal::Confirm]);
-        assert_eq!(loads(&orders), [(0, None)]);
+        assert_eq!(loads(&orders), [0]);
         assert_eq!(f.stats, RunStats::default());
     }
 
@@ -839,10 +761,6 @@ mod tests {
         assert_eq!(f.mode, Mode::Room("arena".into()));
         assert!(orders.contains(&Order::OpenRoom("arena".into())));
         assert_eq!(f.fade(), 0.0);
-        // Rooms restart on death by themselves: no run over.
-        f.update(TICK, &[Signal::Died]);
-        wait(&mut f, p.death_delay + 0.1);
-        assert_eq!(f.screen, Screen::Playing);
         // Escape pauses; Restart reopens the room; Quit goes to the start.
         f.update(TICK, &[Signal::Back]);
         assert_eq!(f.screen, Screen::Paused);
@@ -870,7 +788,7 @@ mod tests {
         collect(f.update(TICK, &[Signal::Confirm]));
         collect(f.update(TICK, &[Signal::Loaded]));
         collect(wait(&mut f, p.loading_min + 0.1));
-        collect(f.update(TICK, &[Signal::Exit { health: 3 }]));
+        collect(f.update(TICK, &[Signal::Exit]));
         collect(wait(&mut f, p.fade_out + 0.05));
         assert_eq!(
             seen,
@@ -881,6 +799,20 @@ mod tests {
                 Screen::Loading
             ]
         );
+    }
+
+    /// Reaches every stage's exit in turn, ending the run.
+    fn clear_every_stage(f: &mut Flow) {
+        let p = f.params.clone();
+        for _ in 0..p.stages.len() {
+            f.update(TICK, &[Signal::Exit]);
+            wait(f, p.fade_out + 0.05);
+            if f.screen == Screen::RunOver {
+                return;
+            }
+            f.update(TICK, &[Signal::Loaded]);
+            wait(f, p.loading_min + 0.1);
+        }
     }
 
     fn playing() -> Flow {
@@ -928,7 +860,7 @@ mod tests {
     fn restart_starts_the_run_over_from_the_first_stage() {
         let mut f = playing();
         let p = f.params.clone();
-        f.update(TICK, &[Signal::Combo(5), Signal::Exit { health: 1 }]);
+        f.update(TICK, &[Signal::Combo(5), Signal::Exit]);
         wait(&mut f, p.fade_out + 0.05);
         assert_eq!(f.stage, 1);
         f.update(TICK, &[Signal::Loaded]);
@@ -937,7 +869,7 @@ mod tests {
         assert_eq!(f.menu()[f.cursor], Item::Restart);
         let orders = f.update(TICK, &[Signal::Confirm]);
         assert_eq!(f.screen, Screen::Loading);
-        assert_eq!(loads(&orders), [(0, None)], "fresh health too");
+        assert_eq!(loads(&orders), [0]);
         assert_eq!(f.stats, RunStats::default());
     }
 
@@ -951,13 +883,8 @@ mod tests {
         f.update(TICK, &[Signal::Loaded]);
         f.update(1.0, &[]);
         assert_eq!(f.screen, Screen::Playing);
-        // Dying reloads it; reaching the exit goes back to the title.
-        f.update(TICK, &[Signal::Died]);
-        let orders = f.update(f.params.death_delay + 0.1, &[]);
-        assert!(orders.contains(&Order::LoadTutorial));
-        f.update(TICK, &[Signal::Loaded]);
-        f.update(1.0, &[]);
-        f.update(TICK, &[Signal::Exit { health: 3 }]);
+        // Reaching the exit goes back to the title.
+        f.update(TICK, &[Signal::Exit]);
         f.update(f.params.fade_out + 0.1, &[]);
         assert_eq!(f.screen, Screen::Start);
     }
@@ -977,7 +904,7 @@ mod tests {
         f.update(TICK, &[Signal::Hover(99)]);
         assert_eq!(f.cursor, 2, "off the menu is ignored");
         let orders = f.update(TICK, &[Signal::Pick(1)]);
-        assert_eq!(loads(&orders), [(0, None)]);
+        assert_eq!(loads(&orders), [0]);
     }
 
     #[test]
@@ -1001,8 +928,7 @@ mod tests {
     fn run_over_offers_another_go_or_the_title() {
         let mut f = playing();
         let p = f.params.clone();
-        f.update(TICK, &[Signal::Died]);
-        wait(&mut f, p.death_delay + 0.05);
+        clear_every_stage(&mut f);
         assert_eq!(f.screen, Screen::RunOver);
         assert_eq!(
             f.menu(),
@@ -1015,7 +941,7 @@ mod tests {
         );
         wait(&mut f, p.run_over_min);
         let orders = f.update(TICK, &[Signal::Confirm]);
-        assert_eq!(loads(&orders), [(0, None)]);
+        assert_eq!(loads(&orders), [0]);
     }
 
     #[test]
@@ -1036,8 +962,9 @@ mod tests {
         assert_eq!(f.screen, Screen::Paused, "rating doesn't leave the menu");
         assert!(f.label(Item::RateMusic(1)).ends_with(&p.texts.rated));
         assert_eq!(f.label(Item::RateMusic(-1)), p.texts.music_disliked);
-        f.update(TICK, &[Signal::Back, Signal::Died]);
-        wait(&mut f, p.death_delay + p.run_over_min + 0.1);
+        f.update(TICK, &[Signal::Back]);
+        clear_every_stage(&mut f);
+        wait(&mut f, p.run_over_min + 0.1);
         assert_eq!(f.screen, Screen::RunOver);
         let didnt = f
             .menu()
@@ -1045,8 +972,9 @@ mod tests {
             .position(|i| *i == Item::RateMusic(-1))
             .unwrap();
         let orders = f.update(TICK, &[Signal::Pick(didnt)]);
+        // The run ended after its last stage, so that is the one rated.
         assert!(orders.contains(&Order::RateMusic {
-            stage: 0,
+            stage: 2,
             rating: -1
         }));
         // A new stage starts unrated.
@@ -1087,15 +1015,8 @@ mod tests {
         assert_eq!(f.screen, Screen::Playing);
         assert_eq!(f.stats.time, 0.0, "not a run");
 
-        // Dying replays the chunk instead of ending a run.
-        f.update(TICK, &[Signal::Died]);
-        let orders = wait(&mut f, p.death_delay + 0.05);
-        assert!(orders.contains(&Order::LoadChunk("stages/b".into())));
-        f.update(TICK, &[Signal::Loaded]);
-        wait(&mut f, p.loading_min + 0.1);
-
         // The exit fades back to the list, with the cursor on the chunk.
-        f.update(TICK, &[Signal::Exit { health: 3 }]);
+        f.update(TICK, &[Signal::Exit]);
         assert_eq!(f.screen, Screen::Transition);
         wait(&mut f, p.fade_out + 0.05);
         assert_eq!(f.screen, Screen::Chunks);

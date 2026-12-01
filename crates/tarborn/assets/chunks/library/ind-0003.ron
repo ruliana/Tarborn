@@ -77,8 +77,6 @@
         ]),
     ],
     hazards: [],
-    pickups: [],
-    overheal: [],
     enemies: [
         (
             kind: Guard,

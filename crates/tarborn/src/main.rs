@@ -23,8 +23,7 @@ use bevy::app::RunFixedMainLoopSystems;
 use bevy::prelude::*;
 use camera::{CameraParams, CameraRig, Subject};
 use tarborn_sim::{
-    ARENA_SPAWN, AttackPhase, DT, Enemy, Event, Intent, Phase, Sim, State, TICKS_PER_SECOND,
-    TarModes,
+    ARENA_SPAWN, AttackPhase, Enemy, Event, Intent, Phase, Sim, State, TICKS_PER_SECOND, TarModes,
 };
 use toggles::{AddToggle, Toggles};
 use visuals::{Ink, Look, VisualTuning};
@@ -32,7 +31,6 @@ use visuals::{Ink, Look, VisualTuning};
 const PIXELS_PER_METER: f32 = 48.0;
 const SPAWN: Vec2 = Vec2::new(0.0, 2.0);
 const STICK_DEADZONE: f32 = 0.2;
-const RESTART_DELAY: f32 = 1.0;
 
 fn main() {
     App::new()
@@ -134,8 +132,6 @@ struct Game {
     previous: Vec<Vec2>,
     /// Enemy positions before the latest tick.
     previous_enemies: Vec<Vec2>,
-    /// Seconds since the player died; the room restarts after a moment.
-    dead_for: f32,
     /// Simulation events since the camera last looked, for screen shake.
     events: Vec<Event>,
     /// Simulation events since the visuals last looked, for stains and faces.
@@ -172,7 +168,6 @@ impl Game {
             reported: false,
             previous: sim.blob.positions.clone(),
             previous_enemies: sim.enemies.iter().map(|e| e.position).collect(),
-            dead_for: 0.0,
             events: Vec::new(),
             visual_events: Vec::new(),
             fresh: true,
@@ -342,18 +337,6 @@ fn tick(
     };
     latch.jump_pressed = false;
     let game = &mut *game;
-    if game.sim.dead {
-        game.dead_for += DT;
-        if game.room == Room::Stage {
-            if !game.reported {
-                game.reported = true;
-                signals.0.push(flow::Signal::Died);
-            }
-        } else if game.room != Room::Edit && game.dead_for > RESTART_DELAY {
-            *game = Game::new(game.room);
-        }
-        return;
-    }
     if game.reported {
         return;
     }
@@ -377,9 +360,7 @@ fn tick(
             .is_some_and(|exit| exit.reached(&game.sim))
         {
             game.reported = true;
-            signals.0.push(flow::Signal::Exit {
-                health: game.sim.health,
-            });
+            signals.0.push(flow::Signal::Exit);
         }
     }
     sound.observe(&game.sim, &events);
@@ -487,7 +468,7 @@ pub(crate) fn follow_camera(
     let subject = Subject {
         position: center,
         // Frozen during hitstop, so the zoom doesn't react to the stop.
-        velocity: if game.sim.in_hitstop() || game.sim.dead {
+        velocity: if game.sim.in_hitstop() {
             Vec2::ZERO
         } else {
             game.sim.blob.velocity()
@@ -512,9 +493,7 @@ fn tar_state_color(game: &Game, latch: &InputLatch, now: f32) -> Option<Color> {
     let sim = &game.sim;
     // Blink while invulnerable after being hurt; white while lunging.
     let blink = ((now * 16.0) as u32).is_multiple_of(2);
-    if sim.dead {
-        Some(Color::srgb(0.4, 0.4, 0.4))
-    } else if sim.controller.invulnerable() {
+    if sim.controller.invulnerable() {
         Some(Color::WHITE)
     } else if sim.controller.is_shrunk() {
         // Green deepening to red as the shrink charges.
@@ -591,22 +570,6 @@ fn draw(
         gizmos.linestrip_2d(points, spike);
     }
 
-    // Tar drops that heal, and the bigger ones that heal past the maximum.
-    for pickup in sim.pickups.iter().filter(|_| lines) {
-        gizmos.circle_2d(
-            *pickup * PIXELS_PER_METER,
-            0.2 * PIXELS_PER_METER,
-            Color::srgb(0.95, 0.75, 0.3),
-        );
-    }
-    for pickup in sim.overheal.iter().filter(|_| lines) {
-        gizmos.circle_2d(
-            *pickup * PIXELS_PER_METER,
-            0.32 * PIXELS_PER_METER,
-            Color::srgb(0.95, 0.75, 0.3),
-        );
-    }
-
     for (i, enemy) in sim.enemies.iter().enumerate() {
         if enemy.alive() {
             draw_enemy(
@@ -649,19 +612,6 @@ fn draw(
     };
     let half = Vec2::new(window.width(), window.height()) * 0.5 * zoom;
     let view = camera.translation.truncate();
-    // Health pips in the top-left corner of the screen.
-    let corner = view + Vec2::new(-half.x, half.y) + Vec2::new(24.0, -24.0) * zoom;
-    // Pips past the maximum (from rich drops) are drawn bigger.
-    for i in 0..sim.max_health.max(sim.health) {
-        let at = corner + Vec2::X * (i as f32 * 22.0 * zoom);
-        let color = if i < sim.health {
-            Color::srgb(0.95, 0.75, 0.3)
-        } else {
-            Color::srgb(0.3, 0.3, 0.3)
-        };
-        let size = if i >= sim.max_health { 10.0 } else { 8.0 };
-        gizmos.circle_2d(at, size * zoom, ink.apply(color));
-    }
     draw_hud(&mut gizmos, sim, view, half, zoom, ink);
 
     if !lines {

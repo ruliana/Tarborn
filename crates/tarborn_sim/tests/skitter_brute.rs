@@ -38,7 +38,7 @@ fn flat_floor() -> Level {
 }
 
 fn hurt(events: &[Event]) -> bool {
-    events.iter().any(|e| matches!(e, Event::PlayerHurt { .. }))
+    events.iter().any(|e| matches!(e, Event::PlayerHurt))
 }
 
 /// The player falling from above, with `enemy` on the floor to the right.
@@ -148,7 +148,7 @@ fn a_skitter_pounces_on_the_player_and_staying_small_does_not_help() {
         let mut sim = settled_with(vec![facing(Enemy::skitter(v(4.0, 0.3)), -1.0)]);
         let events = run(&mut sim, hold, 2.5);
         assert!(
-            events.iter().any(|e| matches!(e, Event::PlayerHurt { .. })),
+            events.iter().any(|e| matches!(e, Event::PlayerHurt)),
             "never bit: {:?}",
             sim.enemies[0].state
         );

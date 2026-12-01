@@ -308,12 +308,6 @@ pub struct Chunk {
     /// Regions that hurt on touch, such as spikes.
     #[serde(default)]
     pub hazards: Vec<Shape>,
-    /// Tar drops that heal.
-    #[serde(default)]
-    pub pickups: Vec<Vec2>,
-    /// Drops that give health above the maximum.
-    #[serde(default)]
-    pub overheal: Vec<Vec2>,
     #[serde(default)]
     pub enemies: Vec<EnemySlot>,
     #[serde(default)]
@@ -412,17 +406,11 @@ impl Chunk {
         let inside_solid = |p: Vec2| solids.iter().any(|s| s.penetration(p, 0.0).is_some());
         let in_bounds = |p: Vec2| p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y;
 
-        // Spawn, pickups and reward slots must be in open space. Enemies only
+        // Spawn and reward slots must be in open space. Enemies only
         // need to be inside the chunk: their bodies settle onto the ground
         // themselves (the training room's dummy starts in the slope).
         let mut points: Vec<(String, Vec2, bool)> = Vec::new();
         points.extend(self.spawn.map(|p| ("spawn".to_string(), p, true)));
-        points.extend(
-            self.pickups
-                .iter()
-                .enumerate()
-                .map(|(i, &p)| (format!("pickup {i}"), p, true)),
-        );
         points.extend(
             self.reward_slots
                 .iter()
@@ -544,8 +532,6 @@ impl Chunk {
         let mut sim = Sim::new(self.level(), spawn);
         sim.enemies = self.enemies.iter().map(EnemySlot::enemy).collect();
         sim.hazards = self.hazards.iter().map(Shape::solid).collect();
-        sim.pickups = self.pickups.clone();
-        sim.overheal = self.overheal.clone();
         if let Some(view) = self.view {
             sim.view = view;
         }
@@ -605,8 +591,6 @@ impl Chunk {
             bounds,
             solids: sim.level.solids.iter().map(Shape::from_solid).collect(),
             hazards: sim.hazards.iter().map(Shape::from_solid).collect(),
-            pickups: sim.pickups.clone(),
-            overheal: sim.overheal.clone(),
             enemies: sim.enemies.iter().map(slot).collect(),
             sockets: Vec::new(),
             reward_slots: Vec::new(),

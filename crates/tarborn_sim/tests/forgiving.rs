@@ -239,7 +239,7 @@ fn spit_arriving_in(sim: &mut Sim, seconds: f32) {
 }
 
 fn hurt(events: &[Event]) -> bool {
-    events.iter().any(|e| matches!(e, Event::PlayerHurt { .. }))
+    events.iter().any(|e| matches!(e, Event::PlayerHurt))
 }
 
 fn dodged(events: &[Event]) -> bool {

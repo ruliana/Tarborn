@@ -56,8 +56,6 @@ pub enum Picked {
     Solid(usize),
     Hazard(usize),
     Enemy(usize),
-    Pickup(usize),
-    Overheal(usize),
     Socket(usize),
     Via(usize),
     Spawn,
@@ -127,8 +125,6 @@ impl Editor {
                 Shape::Rect(v(size.x - w, w + o), v(size.x, size.y - w)),
             ],
             hazards: vec![],
-            pickups: vec![],
-            overheal: vec![],
             enemies: vec![],
             sockets: vec![],
             reward_slots: vec![],
@@ -579,17 +575,6 @@ impl Editor {
         })
     }
 
-    pub fn add_pickup(&mut self, at: Vec2, overheal: bool) -> bool {
-        let at = self.snap(at);
-        self.edit(|e| {
-            if overheal {
-                e.chunk.overheal.push(at)
-            } else {
-                e.chunk.pickups.push(at)
-            }
-        })
-    }
-
     pub fn set_spawn(&mut self, at: Vec2) -> bool {
         let at = self.snap(at);
         self.edit(|e| e.chunk.spawn = Some(at))
@@ -671,18 +656,6 @@ impl Editor {
                 .map(|(i, e)| (Picked::Enemy(i), e.at)),
         );
         points.extend(
-            c.pickups
-                .iter()
-                .enumerate()
-                .map(|(i, &q)| (Picked::Pickup(i), q)),
-        );
-        points.extend(
-            c.overheal
-                .iter()
-                .enumerate()
-                .map(|(i, &q)| (Picked::Overheal(i), q)),
-        );
-        points.extend(
             c.notices
                 .iter()
                 .enumerate()
@@ -737,12 +710,6 @@ impl Editor {
                 }
                 Picked::Enemy(i) => {
                     c.enemies.remove(i);
-                }
-                Picked::Pickup(i) => {
-                    c.pickups.remove(i);
-                }
-                Picked::Overheal(i) => {
-                    c.overheal.remove(i);
                 }
                 Picked::Via(i) => {
                     c.via.remove(i);

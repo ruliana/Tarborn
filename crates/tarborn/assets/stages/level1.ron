@@ -34,8 +34,7 @@
     // instead. Back to 1 after the full sweep.)
     min_paths: 2,
     min_loops: 0,
-    // - every harder way is shorter by this share, or pays more (holds a
-    //   reward the easy way doesn't),
+    // - every harder way is shorter by this share,
     harder_margin: 0.1,
     // - difficulty rises along the way: the mean band of the last third of
     //   the easy way is at least the first third's,
@@ -45,9 +44,6 @@
     min_shortcuts: 1,
     // Paths counted up to this many (the search stops enumerating there).
     path_limit: 64,
-    // Rewards in reward slots on harder ways: health back, or extra health
-    // above the maximum, by weight.
-    rewards: (heal: 3.0, overheal: 1.0),
     // Spawn this far inside the entrance.
     spawn_inset: 2.5,
     // The exit pocket: a short corridor past the exit opening, where the

@@ -76,10 +76,6 @@ pub struct TarLook {
     pub rim_strength: f32,
     pub rim_power: f32,
     pub tint_body: f32,
-    pub pickup_radius: f32,
-    /// Drops that heal past the maximum are drawn this many times bigger.
-    #[serde(default = "overheal_scale")]
-    pub overheal_scale: f32,
     /// A pale line just inside the ink, so a dark line reads on a dark body.
     pub ink_gap: InkGap,
 }
@@ -127,10 +123,6 @@ pub struct LineStyle {
     /// A line is never wider than this share of its shape's smallest
     /// radius, so small things don't drown in ink.
     pub max_share: f32,
-}
-
-fn overheal_scale() -> f32 {
-    1.6
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]

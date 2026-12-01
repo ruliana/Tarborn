@@ -43,14 +43,8 @@ fn scripted(t: u64) -> Intent {
 /// Everything about the world that can differ between two runs.
 fn snapshot(sim: &Sim) -> String {
     format!(
-        "{:?} {:?} {:?} {:?} {} {} {:?}",
-        sim.blob.positions,
-        sim.blob.velocities,
-        sim.enemies,
-        sim.projectiles,
-        sim.health,
-        sim.dead,
-        sim.arena,
+        "{:?} {:?} {:?} {:?} {:?}",
+        sim.blob.positions, sim.blob.velocities, sim.enemies, sim.projectiles, sim.arena,
     )
 }
 
@@ -68,7 +62,6 @@ fn room_files_rebuild_the_hand_built_rooms() {
         let loaded = room(id).sim();
         same_solids(&loaded.level.solids, &built.level.solids, id);
         assert_eq!(loaded.hazards, built.hazards, "{id}: hazards differ");
-        assert_eq!(loaded.pickups, built.pickups, "{id}: pickups differ");
         assert_eq!(loaded.enemies, built.enemies, "{id}: enemies differ");
         assert_eq!(loaded.view, built.view, "{id}: view differs");
         assert_eq!(loaded.arena, built.arena, "{id}: waves differ");
@@ -151,8 +144,6 @@ fn corridor() -> Chunk {
             Shape::Rect(v(0.0, 5.0), v(10.0, 6.0)),
         ],
         hazards: vec![],
-        pickups: vec![],
-        overheal: vec![],
         enemies: vec![],
         sockets: vec![
             Socket {

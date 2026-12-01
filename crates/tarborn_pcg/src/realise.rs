@@ -392,8 +392,6 @@ impl Realiser {
             bounds: (Vec2::ZERO, size),
             solids: Vec::new(),
             hazards: Vec::new(),
-            pickups: Vec::new(),
-            overheal: Vec::new(),
             enemies: Vec::new(),
             sockets: Vec::new(),
             reward_slots: Vec::new(),

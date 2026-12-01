@@ -82,8 +82,6 @@
     hazards: [
         Rect((52.0, 0.5), (61.0, 0.8)),
     ],
-    pickups: [],
-    overheal: [],
     enemies: [
         (
             kind: Grub,

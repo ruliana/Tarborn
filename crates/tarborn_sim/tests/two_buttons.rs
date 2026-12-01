@@ -388,8 +388,5 @@ fn spit_hits_any_enemy_in_its_way() {
         "{events:?}"
     );
     assert!(sim.enemies[1].health < 1000.0);
-    assert_eq!(
-        sim.health, sim.max_health,
-        "the spit got through to the player"
-    );
+    assert!(!sim.stunned(), "the spit got through to the player");
 }

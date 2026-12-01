@@ -24,13 +24,6 @@ use crate::chunk::{Chunk, EnemySlot, Meta, Pacifist, Route, Shape, Side, Socket}
 use crate::realise::{Raster, RealiseParams, Rect};
 use crate::{ChunkError, Rng};
 
-/// How rewards are picked for reward slots, by weight.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Rewards {
-    pub heal: f32,
-    pub overheal: f32,
-}
-
 /// A stage file, `assets/stages/<stage>.ron`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct StageParams {
@@ -53,7 +46,6 @@ pub struct StageParams {
     pub min_sticky: usize,
     pub min_shortcuts: usize,
     pub path_limit: usize,
-    pub rewards: Rewards,
     pub spawn_inset: f32,
     pub exit_pocket: f32,
     pub fight_signs: FightSigns,
@@ -97,7 +89,8 @@ pub struct FightSigns {
     pub min_saves: f32,
     /// Only where the player chooses: a socket with two ways on or more.
     pub forks_only: bool,
-    /// How far inside the socket the sign stands, past its reward slot.
+    /// How far inside the socket the sign stands, past its reward slot (the
+    /// point just inside each socket).
     pub inset: f32,
     /// How far below the reward slot the sign looks for floor to stand on.
     pub max_drop: f32,
@@ -592,7 +585,6 @@ impl<'a> Assembler<'a> {
             &node_of,
             (0, entrance),
             &exits,
-            rng,
         ))
     }
 
@@ -726,7 +718,7 @@ impl<'a> Assembler<'a> {
         (n, edges, node_of)
     }
 
-    /// Checks the rules, places rewards and builds the geometry.
+    /// Checks the rules and builds the geometry.
     #[allow(clippy::too_many_arguments)]
     fn finish(
         &self,
@@ -737,7 +729,6 @@ impl<'a> Assembler<'a> {
         node_of: &BTreeMap<(usize, usize), usize>,
         entrance_door: (usize, usize),
         exit_doors: &[(usize, usize)],
-        rng: &mut Rng,
     ) -> Stage {
         let p = self.stage;
         // Ways and difficulty are judged to the far exit; the fight rule to
@@ -761,10 +752,6 @@ impl<'a> Assembler<'a> {
             loops: b.joins.saturating_sub(b.placed.len().saturating_sub(1)),
             ..StageReport::default()
         };
-        // Rewards: just inside a socket a harder way comes in through and the
-        // easy way doesn't.
-        let mut rewarded: BTreeSet<(usize, usize)> = BTreeSet::new();
-        let mut rewards: Vec<(Vec2, bool)> = Vec::new();
         match easy {
             None => broken.push("the exit can't be reached".to_string()),
             Some(easy) => {
@@ -772,35 +759,14 @@ impl<'a> Assembler<'a> {
                 if report.easy_band > p.max_easy_band {
                     broken.push(format!("the easiest way is band {}", report.easy_band));
                 }
-                let on_easy: BTreeSet<usize> =
-                    easy.iter().map(|e| e.to).chain([entrance]).collect();
                 let easy_len = length(easy);
                 for path in &paths {
                     if max_band(path) <= report.easy_band {
                         continue;
                     }
                     let shorter = length(path) <= easy_len * (1.0 - p.harder_margin);
-                    let off_easy = || path.iter().filter(|e| !on_easy.contains(&e.to));
-                    let mut pays = off_easy().any(|e| rewarded.contains(&(e.placed, e.route.to)));
-                    if !shorter && !pays {
-                        for e in off_easy() {
-                            let chunk = &self.library[b.placed[e.placed].chunk];
-                            if let Some(slot) =
-                                chunk.reward_slots.iter().find(|r| r.socket == e.route.to)
-                                && rewarded.insert((e.placed, e.route.to))
-                            {
-                                let at =
-                                    slot.at - chunk.bounds.0 + self.origin(b.placed[e.placed].cell);
-                                let w = &p.rewards;
-                                let over = rng.unit() * (w.heal + w.overheal) >= w.heal;
-                                rewards.push((at, over));
-                                pays = true;
-                                break;
-                            }
-                        }
-                    }
-                    if !shorter && !pays {
-                        broken.push("a harder way is neither shorter nor rewarded".to_string());
+                    if !shorter {
+                        broken.push("a harder way is not shorter".to_string());
                         break;
                     }
                 }
@@ -854,7 +820,7 @@ impl<'a> Assembler<'a> {
             }
         }
         report.broken = broken;
-        self.geometry(b, entrance_door, exit_doors, rewards, report)
+        self.geometry(b, entrance_door, exit_doors, report)
     }
 
     /// A sign just inside every socket the player can come in through, for
@@ -926,7 +892,6 @@ impl<'a> Assembler<'a> {
         b: &Build,
         entrance: (usize, usize),
         exit_doors: &[(usize, usize)],
-        rewards: Vec<(Vec2, bool)>,
         report: StageReport,
     ) -> Stage {
         let r = self.realise;
@@ -956,8 +921,6 @@ impl<'a> Assembler<'a> {
             bounds: (origin, origin + size),
             solids: Vec::new(),
             hazards: Vec::new(),
-            pickups: Vec::new(),
-            overheal: Vec::new(),
             enemies: Vec::new(),
             sockets: Vec::new(),
             reward_slots: Vec::new(),
@@ -1015,19 +978,11 @@ impl<'a> Assembler<'a> {
                     .iter()
                     .map(|e| EnemySlot { at: mv(e.at), ..*e }),
             );
-            stage.pickups.extend(chunk.pickups.iter().map(|q| mv(*q)));
             // Close every socket that leads nowhere.
             for (si, s) in chunk.sockets.iter().enumerate() {
                 if matches!(b.doors[pi][si], Door::Sealed | Door::Entrance) {
                     raster.fill(self.seal(chunk, s).shift(shift), true);
                 }
-            }
-        }
-        for (at, over) in rewards {
-            if over {
-                stage.overheal.push(at);
-            } else {
-                stage.pickups.push(at);
             }
         }
         // An exit pocket past each exit opening.

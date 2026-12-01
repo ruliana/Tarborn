@@ -163,19 +163,20 @@ pub struct FeelParams {
     pub splat_max_normal_y: f32,
     /// For this long after splatting, the soft body can't spring back off.
     pub splat_settle_time: f32,
-    /// CLINGING AROUND CORNERS. However many surfaces the blob crawls over
-    /// while it clings, the way they face may turn at most this much in
-    /// total (radians, one direction) from the surface it started on. Past
-    /// it Tar holds where it is and won't roll further the way that turns it
-    /// (rolling back is fine), so a wall to a ceiling (90 degrees) is fine
-    /// but a 270 degree wrap round an outer corner is not. Letting go of
-    /// Grip, or leaving the surface for `surface_memory`, starts a fresh cling.
-    pub max_cling_turn: f32,
-    /// Turning along a curve of at least this radius (metres) doesn't count
-    /// toward `max_cling_turn`: only tighter turns do. A square corner is
-    /// far tighter; a smooth round one (an arc, a pipe bend) lets Tar keep
-    /// going all the way round. Level makers read this to gate climbs.
-    pub gentle_turn_radius: f32,
+    /// CLINGING ROUND CORNERS. A corner has an open angle: the free space
+    /// on the side Tar is on (radians). Round an inside corner (a wall to a
+    /// ceiling) it is 90 degrees; round an outside corner (over the edge of a
+    /// block) it is 270. Tar feels the surface ahead of it, out to
+    /// `cling_lookahead` metres, and holds where it is if that surface turns
+    /// away to open wider than this. A gentle bend turns little in that
+    /// distance, so smooth round corners are fine: the tightest radius Tar
+    /// clings round is `FeelParams::tightest_cling_radius`.
+    pub max_open_angle: f32,
+    /// How far ahead along the surface Tar feels for a corner (metres).
+    pub cling_lookahead: f32,
+    /// Feeling reaches this many times as far from the surface as Tar's
+    /// centre is from it, so a corner it is about to go round is felt.
+    pub cling_reach: f32,
     /// Stick or roll input weaker than this doesn't count (no facing change,
     /// no climbing direction).
     pub stick_deadzone: f32,
@@ -203,21 +204,6 @@ impl Default for FeelParams {
     fn default() -> Self {
         Self::built_in().clone()
     }
-}
-
-/// One stretch of clinging to surfaces: how far their facing has turned.
-#[derive(Clone, Copy, Debug)]
-struct Cling {
-    /// Facing of the surface gripped last tick.
-    facing: Vec2,
-    /// Where the blob was last tick, to tell how far it went while turning.
-    at: Vec2,
-    /// Signed angle (radians) the facing has turned since the cling began,
-    /// not counting gentle curves.
-    turned: f32,
-    /// Which way the player was rolling (-1 or 1) while the turn last grew:
-    /// at the limit, rolling that way is held back.
-    advance: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -256,12 +242,11 @@ pub struct Controller {
     settle_left: f32,
     /// Seconds since the blob last gripped a wall or ceiling.
     off_surface_for: f32,
-    /// The cling in progress (see `limit_cling`).
-    cling: Option<Cling>,
     /// The player is pushing against the cling's limit (see `hold_at_cling_limit`).
     cling_blocked: bool,
-    /// How long the blob has been off every surface or without Grip.
-    unclung_for: f32,
+    /// The way Tar was being pushed when it was held back: it can't go on
+    /// that way, so its speed that way is taken away.
+    cling_heading: Vec2,
     /// The last bounce: the surface's normal, where the blob was, and seconds since.
     last_bounce: Option<(Vec2, Vec2, f32)>,
     /// The pinball chain: bounces so far, the first rebound's speed, how much
@@ -424,9 +409,8 @@ impl Controller {
             splatted: false,
             settle_left: 0.0,
             off_surface_for: 0.0,
-            cling: None,
             cling_blocked: false,
-            unclung_for: 0.0,
+            cling_heading: Vec2::ZERO,
         }
     }
 
@@ -611,8 +595,13 @@ impl Controller {
         }
 
         let impact = blob.velocity();
-        let grip = intent.modes.sticky;
-        let roll = self.surface_roll(blob, intent, dt);
+        let roll = self.surface_roll(blob, level, intent, dt);
+        if self.cling_blocked {
+            // Held at the edge: whatever speed Tar had that way stops with it.
+            let v = blob.velocity();
+            let on = v.dot(self.cling_heading).max(0.0);
+            blob.set_velocity(v - self.cling_heading * on);
+        }
         self.steer(blob, intent, dt);
         self.pinball.idle += dt;
         if self.pinball.idle > self.params.pinball_window || !intent.modes.bouncy {
@@ -637,7 +626,6 @@ impl Controller {
             events.push(Event::Bounced { normal });
         }
         self.splat(blob, intent.modes, dt);
-        self.limit_cling(blob, grip, roll, dt);
 
         if self.is_lunging() {
             self.lunge_left -= dt;
@@ -659,7 +647,7 @@ impl Controller {
     /// rolling one way can move the blob up, down or backwards, so the stick
     /// is read along the surface: up climbs a wall, and pushing into a wall
     /// climbs it too (pulling away goes down it). On a ceiling, left is left.
-    fn surface_roll(&mut self, blob: &Blob, intent: Intent, dt: f32) -> f32 {
+    fn surface_roll(&mut self, blob: &Blob, level: &Level, intent: Intent, dt: f32) -> f32 {
         if !intent.modes.sticky || self.is_lunging() || self.slamming {
             self.gripped = None;
             return intent.roll;
@@ -684,35 +672,35 @@ impl Controller {
         let along = stick.dot(travel);
         let into = stick.dot(-normal) * travel.y * self.params.wall_push_climb;
         let wanted = (along + into).clamp(-1.0, 1.0);
-        self.hold_at_cling_limit(wanted)
+        self.hold_at_cling_limit(blob, level, normal, wanted)
     }
 
-    /// At the limit of the cling's turning, rolling the way that turns it
-    /// further is held back to nothing; Tar stays gripped where it is.
-    fn hold_at_cling_limit(&mut self, wanted: f32) -> f32 {
+    /// Tar feels the surface ahead along the way it is pushed. If it turns
+    /// away so far that the corner opens wider than `max_open_angle`, the push
+    /// is held back to nothing and Tar stays gripped where it is.
+    fn hold_at_cling_limit(
+        &mut self,
+        blob: &Blob,
+        level: &Level,
+        normal: Vec2,
+        wanted: f32,
+    ) -> f32 {
         self.cling_blocked = false;
-        let Some(cling) = self.cling else {
+        if wanted.abs() <= self.params.stick_deadzone {
             return wanted;
-        };
-        let pushing = wanted.abs() > self.params.stick_deadzone;
-        if pushing
-            && cling.turned.abs() >= self.params.max_cling_turn
-            && wanted.signum() == cling.advance
-        {
+        }
+        let heading = Vec2::new(normal.y, -normal.x) * wanted.signum();
+        let opens = surface_turn_ahead(level, blob.center(), normal, heading, &self.params);
+        if opens + std::f32::consts::PI > self.params.max_open_angle {
             self.cling_blocked = true;
+            self.cling_heading = heading;
             return 0.0;
         }
         wanted
     }
 
-    /// How far the facing of the surfaces Tar clings to has turned (radians,
-    /// gentle curves not counted); 0 when not clinging.
-    pub fn cling_turn(&self) -> f32 {
-        self.cling.map_or(0.0, |cling| cling.turned)
-    }
-
-    /// True while the player pushes Tar on round a cling that has turned as
-    /// far as it may: Tar holds at the edge instead.
+    /// True while the player pushes Tar on toward a corner that opens wider
+    /// than it can cling round: Tar holds at the edge instead.
     pub fn cling_blocked(&self) -> bool {
         self.cling_blocked
     }
@@ -747,54 +735,6 @@ impl Controller {
             blob.set_velocity(normal * into + along * self.params.splat_slide_keep);
         } else if self.settle_left > 0.0 && v.dot(normal) > 0.0 {
             blob.set_velocity(v - normal * v.dot(normal));
-        }
-    }
-
-    /// Tar can only cling round so much turning: the facing of the surfaces
-    /// it grips, added up from where the cling began, may not pass
-    /// `max_cling_turn`. Net turning counts (round a pillar adds up, back and
-    /// forth cancels), and gentle curves (see `gentle_turn_radius`) don't
-    /// count. At the limit Tar holds (see `hold_at_cling_limit`)
-    /// until the player rolls back, lets go of Grip, or is off every surface
-    /// for `surface_memory`.
-    fn limit_cling(&mut self, blob: &Blob, grip: bool, roll: f32, dt: f32) {
-        let at = blob.center();
-        if grip && blob.touching_count() > 0 {
-            self.unclung_for = 0.0;
-        } else {
-            self.unclung_for += dt;
-            if self.unclung_for > self.params.surface_memory {
-                self.cling = None;
-            }
-        }
-        if !grip {
-            self.cling = None;
-            self.cling_blocked = false;
-            return;
-        }
-        let Some(facing) = blob.grip_normal() else {
-            return;
-        };
-        let cling = self.cling.get_or_insert(Cling {
-            facing,
-            at,
-            turned: 0.0,
-            advance: 0.0,
-        });
-        let turn = cling.facing.angle_to(facing);
-        let gone = cling.at.distance(at);
-        cling.facing = facing;
-        cling.at = at;
-        // Turning no faster than 1 / radius per metre travelled is a gentle curve.
-        let turn = if turn.abs() * self.params.gentle_turn_radius <= gone {
-            0.0
-        } else {
-            turn
-        };
-        let before = cling.turned;
-        cling.turned += turn;
-        if cling.turned.abs() > before.abs() && roll.abs() > self.params.stick_deadzone {
-            cling.advance = roll.signum();
         }
     }
 
@@ -1093,5 +1033,67 @@ impl Controller {
         self.steer_pause_left = self.params.steer_pause;
         let v = blob.velocity();
         blob.set_velocity(v * keep);
+    }
+}
+
+/// How far the surface under `at` turns away from the way it faces (`normal`)
+/// along the next `cling_lookahead` metres in the direction `heading`: the
+/// most it turns toward `heading`, in radians (0 for a flat or inward-turning
+/// surface). Round the outside of a block that is the corner's open angle
+/// less half a turn.
+fn surface_turn_ahead(
+    level: &Level,
+    at: Vec2,
+    normal: Vec2,
+    heading: Vec2,
+    params: &FeelParams,
+) -> f32 {
+    let nearest = |point: Vec2, reach: f32| {
+        level
+            .solids
+            .iter()
+            .filter_map(|solid| solid.penetration(point, reach))
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(n, depth)| (n, reach - depth))
+    };
+    // How far Tar's centre is from the surface it grips.
+    let far = params.cling_lookahead.max(f32::EPSILON); // math: a float epsilon
+    let Some((here, away)) = nearest(at, far) else {
+        return 0.0;
+    };
+    // The face Tar is on, rather than the blend of faces it touches at a corner.
+    let normal = if normal.dot(here) > 0.0 { here } else { normal };
+    let reach = away * params.cling_reach;
+    let step = away.max(f32::EPSILON); // math: a float epsilon
+    let steps = (params.cling_lookahead / step).ceil().max(1.0) as usize;
+    let mut most = 0.0f32;
+    for i in 1..=steps {
+        let ahead = at + heading * (step * i as f32).min(params.cling_lookahead);
+        // Inside a solid, the surface has turned into Tar's way: an inside
+        // corner, nothing to hold back for.
+        if level
+            .solids
+            .iter()
+            .any(|solid| solid.penetration(ahead, 0.0).is_some())
+        {
+            break;
+        }
+        let Some((felt, _)) = nearest(ahead, reach) else {
+            break;
+        };
+        // Positive when the surface turns toward `heading`.
+        let toward = normal.angle_to(felt) * normal.perp_dot(heading).signum();
+        most = most.max(toward);
+    }
+    most
+}
+
+impl FeelParams {
+    /// The tightest bend (radius, metres) Tar clings round, from what it
+    /// feels ahead: a bend of radius `r` turns `cling_lookahead / r` in that
+    /// distance, and Tar holds when that passes `max_open_angle` less half a
+    /// turn. Level makers read this to gate a climb.
+    pub fn tightest_cling_radius(&self) -> f32 {
+        self.cling_lookahead / (self.max_open_angle - std::f32::consts::PI).max(f32::EPSILON) // math: a float epsilon
     }
 }

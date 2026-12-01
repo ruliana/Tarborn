@@ -21,16 +21,15 @@
     playtest_restart: 1.0,
     // The enemy kinds the Enemy tool cycles through with [ and ].
     enemies: [Grub, Guard, Spitter, Skitter, Brute, Dummy],
-    // Arc tool: the sweeps in degrees ([ ] cycles) and strip
-    // thicknesses in metres (0 fills the arc).
-    arc_sweeps: [90.0, 180.0, 270.0, 360.0],
-    arc_thicknesses: [0.0, 1.0, 2.0],
+    // Arc tool: strip thicknesses in grid squares (T cycles; 0 is solid
+    // all the way to the centre).
+    arc_thicknesses: [1, 2, 3, 0],
     // The tools on the palette, in order: number key, name, what it does.
     tools: [
         (tool: Ground, label: "Ground", help: "Drag a box of ground.   Right-drag cuts it away, right-click removes what is under the pointer."),
         (tool: Slope, label: "Slope", help: "Drag from the foot to the top of a ramp.   C flips it to a ceiling slope."),
-        (tool: Arc, label: "Arc", help: "Drag from the centre outwards; the arc opens that way.   [ ] sets the sweep, T the thickness."),
-        (tool: Spikes, label: "Spikes", help: "Drag a box of spikes. Anything tagged hazard kills for good."),
+        (tool: Arc, label: "Arc", help: "Click the centre, where the arc begins, then where it ends.   T sets the thickness in squares, C takes the long way round, right-click cancels."),
+        (tool: Spikes, label: "Spikes", help: "Click a surface to cover it with spikes up to the next angle (arcs count as one surface), or drag along it to cover just that stretch. Anything tagged hazard kills for good."),
         (tool: Enemy, label: "Enemy", help: "Click to place.   [ ] picks the kind, Shift-click faces it left."),
         (tool: Drop, label: "Tar", help: "Click to place a heal drop, Shift-click for a rich one."),
         (tool: Socket, label: "Opening", help: "Drag along the border to open a socket.   K picks walk, drop or climb."),

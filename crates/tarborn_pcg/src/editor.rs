@@ -30,6 +30,10 @@ pub struct EditorParams {
     pub socket_width: f32,
     pub blank_wall: f32,
     pub blank_opening: f32,
+    pub spike_height: f32,
+    pub spike_corner_degrees: f32,
+    pub surface_probe: f32,
+    pub join_tolerance: f32,
 }
 
 impl Default for EditorParams {
@@ -320,6 +324,201 @@ impl Editor {
         self.edit(|e| e.chunk.solids.extend(shapes))
     }
 
+    /// The arc three clicked points describe: the centre, the point where
+    /// the arc begins (its distance from the centre is the radius, snapped
+    /// to the grid) and the point it ends towards. It takes the shorter way
+    /// round, or the longer one when `flip` is set. Returns the centre, the
+    /// radius and the start and end angles in degrees.
+    pub fn arc_points(
+        &self,
+        center: Vec2,
+        start: Vec2,
+        end: Vec2,
+        flip: bool,
+    ) -> Option<(Vec2, f32, f32, f32)> {
+        let s = self.step();
+        let center = self.snap(center);
+        let (a, b) = (start - center, end - center);
+        let radius = (a.length() / s).round() * s;
+        if radius < s || b.length() < s * 0.5 {
+            return None;
+        }
+        let from = a.y.atan2(a.x).to_degrees();
+        let mut sweep = (b.y.atan2(b.x).to_degrees() - from).rem_euclid(360.0);
+        if sweep > 180.0 {
+            sweep -= 360.0;
+        }
+        if flip {
+            sweep -= 360.0 * if sweep < 0.0 { -1.0 } else { 1.0 };
+        }
+        (sweep.abs() >= 1.0).then_some((center, radius, from, from + sweep))
+    }
+
+    /// A curved strip of ground `squares` grid squares thick on the inside
+    /// of the arc [`Self::arc_points`] describes; 0 squares fills it to the
+    /// centre.
+    pub fn add_arc_points(
+        &mut self,
+        center: Vec2,
+        start: Vec2,
+        end: Vec2,
+        squares: u32,
+        flip: bool,
+    ) -> bool {
+        let Some((center, radius, from, to)) = self.arc_points(center, start, end, flip) else {
+            return false;
+        };
+        let inner = if squares == 0 {
+            0.0
+        } else {
+            (radius - squares as f32 * self.step()).max(0.0)
+        };
+        self.add_arc(center, inner, radius, from, to)
+    }
+
+    /// The ground surface under `at` as a chain of edges, each running with
+    /// open air on its right. It follows the surface round slight bends
+    /// (arc pieces, ground made of several boxes) and stops at the first
+    /// angle sharper than `spike_corner_degrees`.
+    pub fn surface_at(&self, at: Vec2) -> Option<Vec<(Vec2, Vec2)>> {
+        let p = &self.params;
+        let mut edges: Vec<(Vec2, Vec2)> = Vec::new();
+        for solid in &self.chunk.solids {
+            let mut v = corners(solid);
+            let area: f32 = (0..v.len())
+                .map(|i| v[i].perp_dot(v[(i + 1) % v.len()]))
+                .sum();
+            if area < 0.0 {
+                v.reverse();
+            }
+            for i in 0..v.len() {
+                let (a, b) = (v[i], v[(i + 1) % v.len()]);
+                if (b - a).length() < 1e-4 {
+                    continue;
+                }
+                // The stretch of the edge with open air in front of it:
+                // what is left once every solid's share of the edge, seen
+                // from just outside it, is taken away.
+                let n = Vec2::new(b.y - a.y, a.x - b.x).normalize() * p.surface_probe;
+                let mut buried: Vec<(f32, f32)> = self
+                    .chunk
+                    .solids
+                    .iter()
+                    .filter_map(|s| clip(s, a + n, b + n))
+                    .collect();
+                buried.sort_by(|x, y| x.0.total_cmp(&y.0));
+                let mut seen = 0.0;
+                for (lo, hi) in buried.into_iter().chain([(1.0, 1.0)]) {
+                    if lo > seen && (lo - seen) * (b - a).length() > p.join_tolerance {
+                        edges.push((a + (b - a) * seen, a + (b - a) * lo));
+                    }
+                    seen = seen.max(hi);
+                }
+            }
+        }
+        let start = edges
+            .iter()
+            .map(|&e| (e, distance_to_segment(at, e.0, e.1)))
+            .filter(|(_, d)| *d <= p.pick_radius)
+            .min_by(|a, b| a.1.total_cmp(&b.1))?
+            .0;
+        let corner = p.spike_corner_degrees.to_radians().cos();
+        let (tol, mut chain) = (p.join_tolerance, vec![start]);
+        // Forward from the end of the chain, then backward from its start.
+        for forward in [true, false] {
+            for _ in 0..edges.len() {
+                let (a, b) = if forward {
+                    chain[chain.len() - 1]
+                } else {
+                    chain[0]
+                };
+                let (joint, dir) = if forward { (b, b - a) } else { (a, b - a) };
+                let next = edges
+                    .iter()
+                    .filter_map(|&(c, d)| {
+                        if distance_to_segment(joint, c, d) > tol {
+                            return None;
+                        }
+                        // The piece of that edge past the joint.
+                        let piece = if forward { (joint, d) } else { (c, joint) };
+                        let along = piece.1 - piece.0;
+                        if along.length() <= tol {
+                            return None;
+                        }
+                        let cos = dir.normalize().dot(along.normalize());
+                        (cos >= corner && (c, d) != (a, b)).then_some((piece, cos))
+                    })
+                    .max_by(|x, y| x.1.total_cmp(&y.1))
+                    .map(|(piece, _)| piece);
+                let Some(piece) = next else { break };
+                // Round a closed outline, stop where it began.
+                let closes = if forward { piece.1 } else { piece.0 }.distance(if forward {
+                    chain[0].0
+                } else {
+                    chain[chain.len() - 1].1
+                }) <= tol;
+                if forward {
+                    chain.push(piece);
+                } else {
+                    chain.insert(0, piece);
+                }
+                if closes {
+                    break;
+                }
+            }
+        }
+        Some(chain)
+    }
+
+    /// Spikes along the surface under `at` up to the next angle, or, when
+    /// `until` is given, only between the two points along it. Each edge
+    /// gets a thin hazard `spike_height` deep standing on it.
+    pub fn add_spikes(&mut self, at: Vec2, until: Option<Vec2>) -> bool {
+        let Some(chain) = self.surface_at(at) else {
+            return false;
+        };
+        let lengths: Vec<f32> = chain.iter().map(|(a, b)| a.distance(*b)).collect();
+        let along = |q: Vec2| {
+            let mut best = (f32::INFINITY, 0.0);
+            let mut done = 0.0;
+            for (&(a, b), &len) in chain.iter().zip(&lengths) {
+                let t = ((q - a).dot(b - a) / (len * len)).clamp(0.0, 1.0);
+                let d = q.distance(a + (b - a) * t);
+                if d < best.0 {
+                    best = (d, done + t * len);
+                }
+                done += len;
+            }
+            best.1
+        };
+        let total: f32 = lengths.iter().sum();
+        let (lo, hi) = match until {
+            Some(q) => {
+                let (s, t) = (along(at), along(q));
+                (s.min(t), s.max(t))
+            }
+            None => (0.0, total),
+        };
+        let height = self.params.spike_height;
+        let mut shapes = Vec::new();
+        let mut done = 0.0;
+        for (&(a, b), &len) in chain.iter().zip(&lengths) {
+            let (from, to) = ((lo - done).max(0.0), (hi - done).min(len));
+            done += len;
+            if to - from < self.params.min_extent.min(len) * 0.5 || to <= from {
+                continue;
+            }
+            let dir = (b - a) / len;
+            let (p, q) = (a + dir * from, a + dir * to);
+            let n = Vec2::new(dir.y, -dir.x) * height;
+            shapes.push(Shape::Poly(vec![q, p, p + n, q + n]));
+        }
+        if shapes.is_empty() {
+            return false;
+        }
+        self.edit(|e| e.chunk.hazards.extend(shapes))
+    }
+
     /// Spikes and the like: a hazard box between two corners.
     pub fn paint_hazard(&mut self, a: Vec2, b: Vec2) -> bool {
         let (min, max) = self.snap_box(a, b);
@@ -548,6 +747,42 @@ fn corners(shape: &Shape) -> Vec<Vec2> {
         Shape::Rect(min, max) => vec![*min, Vec2::new(max.x, min.y), *max, Vec2::new(min.x, max.y)],
         Shape::Poly(v) => v.clone(),
     }
+}
+
+/// The part of the segment `a`..`b` inside the convex shape, as the range
+/// of positions along it (0 at `a`, 1 at `b`).
+fn clip(shape: &Shape, a: Vec2, b: Vec2) -> Option<(f32, f32)> {
+    let mut v = corners(shape);
+    let area: f32 = (0..v.len())
+        .map(|i| v[i].perp_dot(v[(i + 1) % v.len()]))
+        .sum();
+    if area < 0.0 {
+        v.reverse();
+    }
+    let (mut lo, mut hi) = (0.0_f32, 1.0_f32);
+    let d = b - a;
+    for i in 0..v.len() {
+        let (p, q) = (v[i], v[(i + 1) % v.len()]);
+        // Inside is on the left of every edge of a counter-clockwise shape.
+        let (side, rate) = ((q - p).perp_dot(a - p), (q - p).perp_dot(d));
+        if rate.abs() < 1e-9 {
+            if side < 0.0 {
+                return None;
+            }
+        } else if rate > 0.0 {
+            lo = lo.max(-side / rate);
+        } else {
+            hi = hi.min(-side / rate);
+        }
+    }
+    (lo < hi).then_some((lo, hi))
+}
+
+/// How far `p` is from the segment `a`..`b`.
+fn distance_to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
+    let ab = b - a;
+    let t = ((p - a).dot(ab) / ab.length_squared().max(f32::EPSILON)).clamp(0.0, 1.0);
+    p.distance(a + ab * t)
 }
 
 /// Whether `p` is inside the convex shape.

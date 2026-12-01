@@ -108,6 +108,90 @@ fn arcs_are_fans_of_convex_pieces() {
 }
 
 #[test]
+fn arcs_follow_three_points_and_a_thickness_in_squares() {
+    let mut e = blank();
+    let n = e.chunk.solids.len();
+    // Centre, start on the right, end straight above: a quarter, the short way.
+    let (c, r, from, to) = e
+        .arc_points(V(10.0, 1.0), V(14.0, 1.0), V(10.0, 5.0), false)
+        .unwrap();
+    assert_eq!((c, r, from, to), (V(10.0, 1.0), 4.0, 0.0, 90.0));
+    // Flipped it goes the long way round, clockwise.
+    let (_, _, from, to) = e
+        .arc_points(V(10.0, 1.0), V(14.0, 1.0), V(10.0, 5.0), true)
+        .unwrap();
+    assert_eq!((from, to), (0.0, -270.0));
+    // Two squares thick is one metre on a half-metre grid.
+    assert!(e.add_arc_points(V(10.0, 1.0), V(14.0, 1.0), V(10.0, 5.0), 2, false));
+    assert_eq!(e.chunk.solids.len() - n, 6);
+    let Shape::Poly(p) = &e.chunk.solids[n] else {
+        panic!()
+    };
+    let inner = p
+        .iter()
+        .map(|v| v.distance(V(10.0, 1.0)))
+        .fold(f32::MAX, f32::min);
+    assert!((inner - 3.0).abs() < 1e-3, "{inner}");
+    // Zero squares fills it.
+    assert!(e.add_arc_points(V(10.0, 1.0), V(14.0, 1.0), V(10.0, 5.0), 0, false));
+    // Nonsense: no radius, or no sweep.
+    assert!(!e.add_arc_points(V(10.0, 1.0), V(10.0, 1.0), V(10.0, 5.0), 1, false));
+    assert!(!e.add_arc_points(V(10.0, 1.0), V(14.0, 1.0), V(15.0, 1.0), 1, false));
+}
+
+fn hazard_span(e: &Editor) -> (Vec2, Vec2) {
+    let mut lo = Vec2::splat(f32::MAX);
+    let mut hi = Vec2::splat(f32::MIN);
+    for h in &e.chunk.hazards {
+        let Shape::Poly(v) = h else { panic!("{h:?}") };
+        for p in v {
+            lo = lo.min(*p);
+            hi = hi.max(*p);
+        }
+    }
+    (lo, hi)
+}
+
+#[test]
+fn spikes_cover_a_surface_up_to_the_next_angle() {
+    let mut e = blank();
+    // A block on the floor makes square corners either side of the open floor.
+    e.paint_box(V(12.0, 1.0), V(15.0, 4.0));
+    assert!(e.add_spikes(V(6.0, 1.0), None));
+    let (lo, hi) = hazard_span(&e);
+    // Small: a fraction of a square deep, and only the floor up to the block.
+    assert!(
+        (hi.y - 1.3).abs() < 1e-3 && (lo.y - 1.0).abs() < 1e-3,
+        "{lo} {hi}"
+    );
+    assert!((hi.x - 12.0).abs() < 0.1, "{hi}");
+    assert!(lo.x < 2.0, "{lo}");
+    assert!(e.problems().is_empty(), "{:?}", e.problems());
+    // Dragging covers only the stretch between the two points.
+    let mut e = blank();
+    assert!(e.add_spikes(V(5.0, 1.0), Some(V(9.0, 1.0))));
+    let (lo, hi) = hazard_span(&e);
+    assert!(
+        (lo.x - 5.0).abs() < 1e-3 && (hi.x - 9.0).abs() < 1e-3,
+        "{lo} {hi}"
+    );
+    // Nothing near: nothing placed.
+    assert!(!e.add_spikes(V(10.0, 8.0), None));
+}
+
+#[test]
+fn spikes_follow_an_arc_as_one_surface_and_the_top_of_a_wall_too() {
+    let mut e = blank();
+    assert!(e.add_arc(V(10.0, 1.0), 0.0, 4.0, 0.0, 180.0));
+    assert!(e.add_spikes(V(10.0, 5.0), None));
+    let (lo, hi) = hazard_span(&e);
+    // The whole dome is covered (x from 6 to 14), and it ends where the dome meets the floor.
+    assert!(lo.x < 6.2 && hi.x > 13.8, "{lo} {hi}");
+    assert!(hi.y < 5.31 + 1e-3, "{hi}");
+    assert!(e.problems().is_empty(), "{:?}", e.problems());
+}
+
+#[test]
 fn sockets_snap_to_a_border_and_deleting_one_renumbers_the_routes() {
     let mut e = blank();
     // Drag along the top border: a drop socket.

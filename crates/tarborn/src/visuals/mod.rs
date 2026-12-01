@@ -367,24 +367,15 @@ fn level_fill(sim: &Sim, tuning: &VisualTuning, lines: &Lines) -> Fill {
     // Spikes as filled teeth.
     let hazard = srgb(look.hazard);
     for spikes in &sim.hazards {
-        let (lo, hi) = spikes
+        let corners: Vec<Vec2> = spikes
             .vertices
             .iter()
-            .fold((Vec2::MAX, Vec2::MIN), |(lo, hi), v| {
-                (lo.min(*v), hi.max(*v))
-            });
-        let (lo, hi) = (lo * PIXELS_PER_METER, hi * PIXELS_PER_METER);
-        let teeth = ((hi.x - lo.x) / look.spike_width).ceil().max(1.0) as usize;
-        let w = (hi.x - lo.x) / teeth as f32;
-        let top = lo.y.max(hi.y - look.spike_height).max(lo.y + 1.0);
-        let tooth = |k: usize| {
-            let x = lo.x + w * k as f32;
-            [
-                Vec2::new(x, lo.y),
-                Vec2::new(x + w, lo.y),
-                Vec2::new(x + w * 0.5, hi.y.max(top)),
-            ]
-        };
+            .map(|v| *v * PIXELS_PER_METER)
+            .collect();
+        let teeth = spike_teeth(&corners, look.spike_width);
+        let w = teeth.first().map_or(1.0, |t| t[0].distance(t[1]));
+        let tooth = |k: usize| teeth[k];
+        let teeth = teeth.len();
         // Halo, then ink, behind every tooth first, so neighbours share one
         // zigzag line.
         let line = lines.weight(Tier::Outline, w * 0.5);
@@ -403,6 +394,35 @@ fn level_fill(sim: &Sim, tuning: &VisualTuning, lines: &Lines) -> Fill {
         }
     }
     fill
+}
+
+/// The teeth of a spike hazard. A hazard is a convex shape whose first edge
+/// is the base it stands on (a box's bottom, or a strip hugging a slope or
+/// an arc); teeth about `width` wide stand along that edge, pointing to the
+/// shape's far side. Works in whatever unit the corners are in.
+pub(crate) fn spike_teeth(corners: &[Vec2], width: f32) -> Vec<[Vec2; 3]> {
+    let [a, b, ..] = corners[..] else {
+        return Vec::new();
+    };
+    let base = b - a;
+    let len = base.length();
+    if len <= f32::EPSILON {
+        return Vec::new();
+    }
+    let dir = base / len;
+    let up = Vec2::new(-dir.y, dir.x);
+    let height = corners
+        .iter()
+        .map(|c| (*c - a).dot(up))
+        .fold(0.0_f32, f32::max);
+    let count = (len / width).ceil().max(1.0) as usize;
+    let step = base / count as f32;
+    (0..count)
+        .map(|k| {
+            let p = a + step * k as f32;
+            [p, p + step, p + step * 0.5 + up * height]
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------- actors

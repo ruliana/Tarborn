@@ -21,4 +21,13 @@
     // sockets, in metres. Size comes from the realiser's screen size.
     blank_wall: 1.0,
     blank_opening: 3.0,
+    // Spikes stand this deep on the surface they cover, in metres.
+    spike_height: 0.3,
+    // Spikes follow a surface round bends up to this many degrees (above
+    // the arc piece step, so a curve is one surface); a sharper corner ends them.
+    spike_corner_degrees: 20.0,
+    // How far outside an edge to look to tell open air from buried ground.
+    surface_probe: 0.05,
+    // Edges whose ends are this close count as joined.
+    join_tolerance: 0.05,
 )

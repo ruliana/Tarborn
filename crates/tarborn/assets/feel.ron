@@ -96,16 +96,17 @@
     splat_slide_keep: 0.3,
     splat_max_normal_y: 0.5,
     splat_settle_time: 0.15,
-    // CLINGING AROUND CORNERS. Over a stretch of clinging, the surfaces the
-    // blob grips may turn at most this much in total, one way, from the first
-    // (radians; 3.4906585 = 200 degrees). A wall to a ceiling (90) is fine; a
-    // 270 degree wrap round an outer corner makes the grip let go. Releasing
-    // Grip or leaving the surface starts a fresh cling.
-    max_cling_turn: 3.4906585, // 200 degrees
-    // Turning along a curve this wide (radius, metres) or wider doesn't
-    // count: a smooth round corner lets Tar keep going. A square corner
-    // turns far tighter than this.
-    gentle_turn_radius: 3.0,
+    // CLINGING ROUND CORNERS. A corner's open angle is the free space on
+    // Tar's side (radians): 90 degrees for a wall into a ceiling, 270 round
+    // the edge of a block. Tar feels the surface cling_lookahead metres
+    // ahead (reaching cling_reach times as far from the surface as its centre
+    // is) and holds where it is if the corner opens wider than max_open_angle
+    // (4.5378561 = 260 degrees, i.e. walls meeting at 100: a 90 degree block
+    // corner is too much). Smooth round corners turn little in that distance
+    // and pass; the tightest radius is lookahead / (open angle - 180 degrees).
+    max_open_angle: 4.5378561, // 260 degrees
+    cling_lookahead: 1.0,
+    cling_reach: 1.5,
 
     // GRABBING. Only in the air: touching an enemy while airborne with Grip
     // held (or a lunge arriving with Grip held) grabs it, from this much

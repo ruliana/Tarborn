@@ -82,8 +82,11 @@ fn bursting_off_the_floor() {
 }
 
 #[test]
-fn sticking_to_a_wall_then_dropping_off_its_top() {
-    let run = run(&climb_the_pillar(), 400);
+fn sticking_to_a_wall_then_letting_go() {
+    // Tar holds at the edge of the pillar's top, it can't wrap over it: it
+    // lets go of Grip instead and drops.
+    let tape = climb_the_pillar().at(200, Buttons::NONE);
+    let run = run(&tape, 400);
     let k = kinds(&run);
     let wall = k.iter().position(|&x| x == BeatKind::StickWall);
     let drop = k.iter().position(|&x| x == BeatKind::Drop);
@@ -92,9 +95,9 @@ fn sticking_to_a_wall_then_dropping_off_its_top() {
 
 #[test]
 fn sticking_to_the_ceiling() {
-    // Climb the pillar, hold still on it, then burst up and right from it to
-    // the ceiling, keeping Grip held.
-    let aim = b(Vec2::new(0.5, 1.0)).with_grip();
+    // Climb the pillar (Tar holds at the edge of its top), hold still on it,
+    // then burst up and right from it to the ceiling, keeping Grip held.
+    let aim = b(Vec2::new(1.0, 1.0)).with_grip();
     let tape = climb_the_pillar()
         .at(200, Buttons::NONE.with_grip())
         .at(280, aim.with_jump())

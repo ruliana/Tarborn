@@ -141,6 +141,7 @@ pub const NAMES: &[&str] = &[
     "launch",
     "slam",
     "bounce",
+    "spring",
     "hit_lunge",
     "hit_slam",
     "hit_shockwave",

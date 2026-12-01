@@ -36,25 +36,11 @@ pub enum Tool {
     Ground,
     Slope,
     Arc,
-    Spikes,
-    Oil,
-    Cushion,
+    Surface,
     Enemy,
     Socket,
     Spawn,
     Sign,
-}
-
-impl Tool {
-    /// The surface property a tool lays along a surface, if it does.
-    fn property(self) -> Option<SurfaceProperty> {
-        match self {
-            Tool::Spikes => Some(SurfaceProperty::Spikes),
-            Tool::Oil => Some(SurfaceProperty::Slippery),
-            Tool::Cushion => Some(SurfaceProperty::Bouncy),
-            _ => None,
-        }
-    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -170,6 +156,7 @@ struct EditorUi {
     pan_speed: f32,
     new_screens: (u32, u32),
     enemies: Vec<EnemyKind>,
+    surfaces: Vec<SurfaceProperty>,
     arc_thicknesses: Vec<u32>,
     tools: Vec<ToolInfo>,
     actions: Vec<ActionInfo>,
@@ -266,6 +253,8 @@ pub struct EditSession {
     /// The pointer in metres, when it is over the map.
     cursor: Option<Vec2>,
     enemy: usize,
+    /// Which property the Surface tool lays, an index into `ui.surfaces`.
+    surface: usize,
     /// The arc being placed: the centre, then the start, as clicked.
     arc_pts: Vec<Vec2>,
     arc_flip: bool,
@@ -369,6 +358,7 @@ impl EditSession {
             center: Vec2::ZERO,
             cursor: None,
             enemy: 0,
+            surface: 0,
             arc_pts: Vec::new(),
             arc_flip: false,
             thickness: 0,
@@ -601,6 +591,15 @@ impl EditSession {
     }
 
     /// What to say when a click found no surface to cover.
+    /// The property the Surface tool lays now.
+    fn property(&self) -> SurfaceProperty {
+        self.ui
+            .surfaces
+            .get(self.surface)
+            .copied()
+            .unwrap_or(SurfaceProperty::Spikes)
+    }
+
     fn no_surface(&self) -> String {
         format!(
             "No surface within {} m of the click",
@@ -850,6 +849,9 @@ fn editor_input(
             if keys.just_pressed(key) && s.tool == Tool::Enemy {
                 s.enemy = cycle(s.enemy, s.ui.enemies.len(), back);
             }
+            if keys.just_pressed(key) && s.tool == Tool::Surface {
+                s.surface = cycle(s.surface, s.ui.surfaces.len(), back);
+            }
         }
         if keys.just_pressed(KeyCode::KeyF) || keys.just_pressed(KeyCode::Home) {
             s.frame(size);
@@ -954,17 +956,14 @@ fn editor_input(
             }
             // Spikes, oil, cushions: one click covers the whole surface;
             // Shift-click, then click, covers just the stretch between.
-            (tool, None) if tool.property().is_some() && shift => s.drag = Some(Drag { world }),
-            (tool, None) if tool.property().is_some() => {
-                if !s.editor.add_surface(tool.property().unwrap(), world, None) {
+            (Tool::Surface, None) if shift => s.drag = Some(Drag { world }),
+            (Tool::Surface, None) => {
+                if !s.editor.add_surface(s.property(), world, None) {
                     s.status = s.no_surface();
                 }
             }
-            (tool @ (Tool::Spikes | Tool::Oil | Tool::Cushion), Some(a)) => {
-                if !s
-                    .editor
-                    .add_surface(tool.property().unwrap(), a.world, Some(world))
-                {
+            (Tool::Surface, Some(a)) => {
+                if !s.editor.add_surface(s.property(), a.world, Some(world)) {
                     s.status = s.no_surface();
                 }
             }
@@ -1358,7 +1357,7 @@ fn editor_draw(
         }
     }
     // Spikes: the surface they would cover, lit before the click.
-    if s.tool.property().is_some() && s.drag.is_none() {
+    if s.tool == Tool::Surface && s.drag.is_none() {
         for (a, b) in s.editor.surface_at(world).unwrap_or_default() {
             gizmos.line_2d(px(a), px(b), preview);
         }
@@ -1368,7 +1367,7 @@ fn editor_draw(
             Tool::Ground => {
                 boxed(&mut gizmos, s.editor.snap(drag.world), at, preview);
             }
-            tool if tool.property().is_some() => {
+            Tool::Surface => {
                 gizmos.line_2d(px(drag.world), px(world), preview);
             }
             Tool::Slope => {
@@ -1866,6 +1865,7 @@ fn tool_state(s: &EditSession) -> String {
                 .map(|k| format!("{k:?}"))
                 .unwrap_or_default()
         }
+        Tool::Surface => format!("{:?}", s.property()).to_lowercase(),
         Tool::Arc => format!(
             "{}{}",
             match s.ui.arc_thicknesses.get(s.thickness) {

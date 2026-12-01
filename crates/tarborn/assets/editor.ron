@@ -65,7 +65,7 @@
         // The cursor: a bright core with a thin dark halo.
         cursor_core: (1.0, 0.85, 0.3, 1.0),
         cursor_halo: (0.04, 0.03, 0.02, 0.95),
-        preview: (1.0, 0.82, 0.4, 0.85),
+        preview: (1.0, 0.78, 0.15, 1.0),
         erase: (0.95, 0.3, 0.3, 0.9),
         socket_walk: (0.45, 0.85, 0.5, 1.0),
         socket_drop: (0.45, 0.7, 0.95, 1.0),
@@ -89,10 +89,12 @@
     // Grid: every this many cells a stronger line, and the dots at corners.
     grid_major_every: 4,
     // The cursor cross's arm length in metres.
-    cursor_arm: 0.7,
+    cursor_arm: 0.9,
     // The cursor's core is this many pixels wide (grid lines are one); the
     // halo either side of both is always one pixel.
-    cursor_px: 2,
+    cursor_px: 3,
+    // The wireframe shown while building, same idea.
+    preview_px: 2,
     // The toolbar's layer: above the menu overlay (100), which would
     // otherwise take every click, and below the toggle menu (110).
     layer: 105,

@@ -21,7 +21,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      # Every test, each in its own process, as many at once as the runner
+      # has cores: `cargo test` runs test files one after another, and the
+      # slow ones (bots searching the full sim) then wait in line.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      - run: cargo nextest run --workspace --no-fail-fast
+      # nextest doesn't run doc-tests.
+      - run: cargo test --workspace --doc
 
   # Builds the browser version and plays it headless (web/smoke.mjs): the
   # PR only merges if the web game gets from Start to a playing stage. The
@@ -33,9 +41,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
+      # One cache for every web build (this job and web.yml): a pull
+      # request can only read caches saved on main or on its own branch,
+      # and on main only web.yml runs (auto-merge starts it), so its build
+      # is the one that keeps the engine compiled for the next PR.
       - uses: Swatinem/rust-cache@v2
         with:
-          key: web
+          shared-key: web
       - name: Install wasm-bindgen (the version in Cargo.lock)
         run: |
           version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')

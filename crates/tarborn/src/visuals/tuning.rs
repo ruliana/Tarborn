@@ -45,6 +45,9 @@ pub struct VisualTuning {
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct LevelLook {
+    /// How far a drawn polygon may stray from the true arc it stands for,
+    /// in metres. The simulation uses the arcs themselves.
+    pub arc_tolerance: f32,
     pub hazard: Rgb,
     pub spike_width: f32,
     pub spike_height: f32,

@@ -355,7 +355,7 @@ fn build_level(
         .level
         .solids
         .iter()
-        .map(|s| s.vertices.clone())
+        .map(|s| s.outline(tuning.level.arc_tolerance))
         .collect();
     let hazards: Vec<Vec<Vec2>> = game
         .sim

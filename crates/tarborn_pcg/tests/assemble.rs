@@ -68,7 +68,7 @@ fn every_seed_gives_a_playable_first_level() {
             assert!(half.min_element() > 0.0, "seed {seed}: exit region {half}");
             let inside = |s: &Shape| match s {
                 Shape::Rect(a, b) => at.cmpgt(*a).all() && at.cmplt(*b).all(),
-                Shape::Poly(_) => false,
+                Shape::Poly(_) | Shape::Curved(..) => false,
             };
             assert!(
                 !chunk.solids.iter().any(inside),
@@ -116,7 +116,7 @@ fn signs_stand_where_fighting_is_the_quick_way() {
         let solid = |p: Vec2| {
             built.chunk.solids.iter().any(|s| match s {
                 Shape::Rect(a, b) => p.cmpgt(*a).all() && p.cmplt(*b).all(),
-                Shape::Poly(_) => false,
+                Shape::Poly(_) | Shape::Curved(..) => false,
             })
         };
         for sign in &built.signs {

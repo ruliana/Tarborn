@@ -78,9 +78,10 @@ impl SolidGrid {
     pub fn build(level: &Level, cell: f32) -> Option<Self> {
         let cell = cell.max(0.02);
         let (mut lo, mut hi) = (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
-        for v in level.solids.iter().flat_map(|s| &s.vertices) {
-            lo = lo.min(*v);
-            hi = hi.max(*v);
+        for s in &level.solids {
+            let (a, b) = s.bounds();
+            lo = lo.min(a);
+            hi = hi.max(b);
         }
         if lo.x > hi.x {
             return None;
@@ -89,11 +90,7 @@ impl SolidGrid {
         let height = ((hi.y - lo.y) / cell).ceil() as usize + 1;
         let mut solid = vec![false; width * height];
         for s in &level.solids {
-            let (mut a, mut b) = (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
-            for v in &s.vertices {
-                a = a.min(*v);
-                b = b.max(*v);
-            }
+            let (a, b) = s.bounds();
             let (x0, y0) = (cell_index(a.x - lo.x, cell), cell_index(a.y - lo.y, cell));
             let (x1, y1) = (
                 cell_index(b.x - lo.x, cell).min(width - 1),
@@ -102,7 +99,7 @@ impl SolidGrid {
             for y in y0..=y1 {
                 for x in x0..=x1 {
                     let centre = lo + Vec2::new(x as f32 + 0.5, y as f32 + 0.5) * cell;
-                    if inside_convex(&s.vertices, centre) {
+                    if s.penetration(centre, 0.0).is_some() {
                         solid[y * width + x] = true;
                     }
                 }
@@ -174,14 +171,6 @@ fn cell_index(v: f32, cell: f32) -> usize {
     (v / cell).floor().max(0.0) as usize
 }
 
-fn inside_convex(vertices: &[Vec2], p: Vec2) -> bool {
-    let n = vertices.len();
-    (0..n).all(|i| {
-        let (a, b) = (vertices[i], vertices[(i + 1) % n]);
-        (b - a).perp_dot(p - a) >= 0.0
-    })
-}
-
 fn fingerprint(level: &Level, cell: f32) -> u64 {
     // FNV-1a over the vertex bits: cheap, and any edit changes it.
     let mut h: u64 = 0xcbf29ce484222325 ^ cell.to_bits() as u64;
@@ -195,6 +184,9 @@ fn fingerprint(level: &Level, cell: f32) -> u64 {
         for v in &s.vertices {
             eat(v.x.to_bits());
             eat(v.y.to_bits());
+        }
+        for b in &s.bulges {
+            eat(b.to_bits());
         }
     }
     h

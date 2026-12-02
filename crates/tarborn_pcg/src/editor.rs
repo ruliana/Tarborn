@@ -323,7 +323,7 @@ impl Editor {
         let center = self.snap(center);
         let (a, b) = (start - center, end - center);
         let radius = (a.length() / s).round() * s;
-        if radius < s || b.length() < s * 0.5 {
+        if radius < s.max(self.chunk_params.min_arc_radius) || b.length() < s * 0.5 {
             return None;
         }
         let snap = self.params.arc_angle_snap.max(0.0);
@@ -357,10 +357,13 @@ impl Editor {
         flip: bool,
     ) -> Option<Feature> {
         let (center, radius, from, to) = self.arc_points(center, start, end, flip)?;
-        let thickness = if squares == 0 {
+        // A strip too thick to leave an arc of the minimum radius on its
+        // inside is filled to the centre instead.
+        let wanted = squares as f32 * self.step();
+        let thickness = if squares == 0 || radius - wanted < self.chunk_params.min_arc_radius {
             -radius
         } else {
-            -(squares as f32 * self.step()).min(radius)
+            -wanted
         };
         Some(Feature::Arc {
             center,
@@ -394,7 +397,7 @@ impl Editor {
         let p = &self.params;
         let mut edges: Vec<(Vec2, Vec2)> = Vec::new();
         for solid in &self.chunk.solids {
-            let mut v = corners(solid);
+            let mut v = corners(solid, self.chunk_params.arc_tolerance);
             let area: f32 = (0..v.len())
                 .map(|i| v[i].perp_dot(v[(i + 1) % v.len()]))
                 .sum();
@@ -415,7 +418,7 @@ impl Editor {
                     .chunk
                     .solids
                     .iter()
-                    .filter_map(|s| clip(s, a + n, b + n))
+                    .filter_map(|s| clip(s, a + n, b + n, self.chunk_params.arc_tolerance))
                     .collect();
                 buried.sort_by(|x, y| x.0.total_cmp(&y.0));
                 let mut seen = 0.0;
@@ -704,7 +707,7 @@ impl Editor {
         let hit = |list: &[(usize, Shape)]| {
             list.iter()
                 .rev()
-                .find(|(_, s)| contains(s, p))
+                .find(|(_, s)| contains(s, p, self.chunk_params.snap_epsilon))
                 .map(|(f, _)| *f)
         };
         let coats: Vec<(usize, Shape)> = self
@@ -782,17 +785,20 @@ impl Editor {
     }
 }
 
-fn corners(shape: &Shape) -> Vec<Vec2> {
+/// The corners of the shape, with its arcs drawn as chords within
+/// `tolerance` (for finding edges to lay surfaces along).
+fn corners(shape: &Shape, tolerance: f32) -> Vec<Vec2> {
     match shape {
         Shape::Rect(min, max) => vec![*min, Vec2::new(max.x, min.y), *max, Vec2::new(min.x, max.y)],
         Shape::Poly(v) => v.clone(),
+        Shape::Curved(..) => shape.solid().outline(tolerance),
     }
 }
 
 /// The part of the segment `a`..`b` inside the convex shape, as the range
 /// of positions along it (0 at `a`, 1 at `b`).
-fn clip(shape: &Shape, a: Vec2, b: Vec2) -> Option<(f32, f32)> {
-    let mut v = corners(shape);
+fn clip(shape: &Shape, a: Vec2, b: Vec2, tolerance: f32) -> Option<(f32, f32)> {
+    let mut v = corners(shape, tolerance);
     let area: f32 = (0..v.len())
         .map(|i| v[i].perp_dot(v[(i + 1) % v.len()]))
         .sum();
@@ -826,12 +832,10 @@ fn distance_to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
 }
 
 /// Whether `p` is inside the convex shape.
-fn contains(shape: &Shape, p: Vec2) -> bool {
-    let v = corners(shape);
-    let n = v.len();
-    let side = |i: usize| (v[(i + 1) % n] - v[i]).perp_dot(p - v[i]);
-    let signs: Vec<f32> = (0..n).map(side).collect();
-    signs.iter().all(|&s| s >= 0.0) || signs.iter().all(|&s| s <= 0.0)
+/// (A point on the shape's edge, within `slack`, counts: a click on the seam
+/// between two pieces of one curve still finds it.)
+fn contains(shape: &Shape, p: Vec2, slack: f32) -> bool {
+    shape.solid().penetration(p, slack).is_some()
 }
 
 /// The box `lo`..`hi` with the box `cut_lo`..`cut_hi` taken out, as up to

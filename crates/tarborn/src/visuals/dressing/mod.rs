@@ -217,12 +217,19 @@ struct Built {
     hangers: Vec<build::Hanger>,
 }
 
-fn solids_px(game: &Game) -> Vec<Vec<Vec2>> {
+/// The level's solids as pixel polygons, arcs drawn within `tolerance`
+/// metres of true.
+fn solids_px(game: &Game, tolerance: f32) -> Vec<Vec<Vec2>> {
     game.sim
         .level
         .solids
         .iter()
-        .map(|s| s.vertices.iter().map(|v| *v * PIXELS_PER_METER).collect())
+        .map(|s| {
+            s.outline(tolerance)
+                .iter()
+                .map(|v| *v * PIXELS_PER_METER)
+                .collect()
+        })
         .collect()
 }
 
@@ -263,7 +270,7 @@ fn rebuild(
     if look.is_changed() || dressing.is_changed() {
         clear.0 = srgb(set.background);
     }
-    let solids = solids_px(&game);
+    let solids = solids_px(&game, tuning.level.arc_tolerance);
     let signs: Vec<Sign> = game
         .exit
         .as_ref()

@@ -451,7 +451,7 @@ impl Realiser {
             };
             let at = o + Vec2::new(point.x, floor + p.reward_height) + inward * p.reward_inset;
             let in_slanted = chunk.solids.iter().any(|s| match s {
-                Shape::Poly(_) => s.solid().penetration(at, 0.0).is_some(),
+                Shape::Poly(_) | Shape::Curved(..) => s.solid().penetration(at, 0.0).is_some(),
                 Shape::Rect(..) => false,
             });
             if !raster.solid_at(at) && !in_slanted {

@@ -1251,8 +1251,14 @@ fn outline(gizmos: &mut Gizmos<EditorGizmos>, vertices: &[Vec2], pen: &Pen) {
     pen.closed(gizmos, &points);
 }
 
-fn shape_vertices(shape: &Shape) -> Vec<Vec2> {
-    shape.solid().vertices
+/// A shape's outline as a polygon, its arcs drawn within `tolerance` of true.
+fn shape_vertices(shape: &Shape, tolerance: f32) -> Vec<Vec2> {
+    shape.solid().outline(tolerance)
+}
+
+/// A solid's outline as a polygon, its arcs drawn within `tolerance` of true.
+fn solid_outline(solid: &tarborn_sim::Solid, tolerance: f32) -> Vec<Vec2> {
+    solid.outline(tolerance)
 }
 
 fn editor_draw(
@@ -1375,10 +1381,18 @@ fn editor_draw(
                     .chain(&s.editor.built.hazards)
                     .filter(|(f, _)| *f == i)
                 {
-                    outline(&mut gizmos, &shape_vertices(shape), &faint);
+                    outline(
+                        &mut gizmos,
+                        &shape_vertices(shape, s.editor.chunk_params.arc_tolerance),
+                        &faint,
+                    );
                 }
                 for (_, _, shape) in s.editor.built.coats.iter().filter(|(f, ..)| *f == i) {
-                    outline(&mut gizmos, &shape_vertices(shape), &faint);
+                    outline(
+                        &mut gizmos,
+                        &shape_vertices(shape, s.editor.chunk_params.arc_tolerance),
+                        &faint,
+                    );
                 }
             }
             Some(tarborn_pcg::editor::Picked::Enemy(i)) => {
@@ -1418,8 +1432,9 @@ fn editor_draw(
             Some(&start) => {
                 preview.line(&mut gizmos, px(center), px(start));
                 if let Some(arc) = s.arc_of(world) {
-                    for polygon in arc.ground(&s.editor.chunk_params) {
-                        outline(&mut gizmos, &polygon, &preview);
+                    for solid in arc.ground(&s.editor.chunk_params) {
+                        let tolerance = s.editor.chunk_params.arc_tolerance;
+                        outline(&mut gizmos, &solid_outline(&solid, tolerance), &preview);
                     }
                 }
             }
@@ -1448,8 +1463,9 @@ fn editor_draw(
                         to: hi,
                         base: if s.ceiling { hi.y } else { lo.y },
                     };
-                    for polygon in ramp.ground(&s.editor.chunk_params) {
-                        outline(&mut gizmos, &polygon, &preview);
+                    for solid in ramp.ground(&s.editor.chunk_params) {
+                        let tolerance = s.editor.chunk_params.arc_tolerance;
+                        outline(&mut gizmos, &solid_outline(&solid, tolerance), &preview);
                     }
                 }
             }

@@ -952,11 +952,15 @@ impl<'a> Assembler<'a> {
                 .iter()
                 .filter_map(|s| match s {
                     Shape::Rect(a, b) => Some(Rect::new(*a + shift, *b + shift)),
-                    Shape::Poly(_) => None,
+                    Shape::Poly(_) | Shape::Curved(..) => None,
                 })
                 .collect();
             slanted.extend(chunk.solids.iter().filter_map(|s| match s {
                 Shape::Poly(v) => Some(Shape::Poly(v.iter().map(|q| *q + shift).collect())),
+                Shape::Curved(v, b) => Some(Shape::Curved(
+                    v.iter().map(|q| *q + shift).collect(),
+                    b.clone(),
+                )),
                 Shape::Rect(..) => None,
             }));
             for y in 0..own.height {
@@ -973,12 +977,16 @@ impl<'a> Assembler<'a> {
             stage.hazards.extend(chunk.hazards.iter().map(|h| match h {
                 Shape::Rect(a, b) => Shape::Rect(mv(*a), mv(*b)),
                 Shape::Poly(v) => Shape::Poly(v.iter().map(|p| mv(*p)).collect()),
+                Shape::Curved(v, b) => Shape::Curved(v.iter().map(|p| mv(*p)).collect(), b.clone()),
             }));
             stage.coats.extend(chunk.coats.iter().map(|c| Coat {
                 kind: c.kind,
                 shape: match &c.shape {
                     Shape::Rect(a, b) => Shape::Rect(mv(*a), mv(*b)),
                     Shape::Poly(v) => Shape::Poly(v.iter().map(|p| mv(*p)).collect()),
+                    Shape::Curved(v, b) => {
+                        Shape::Curved(v.iter().map(|p| mv(*p)).collect(), b.clone())
+                    }
                 },
             }));
             stage.enemies.extend(

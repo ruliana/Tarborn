@@ -720,13 +720,21 @@ pub(crate) fn throw(sim: &mut Sim, aim: Vec2, events: &mut Vec<Event>) {
     };
     let facing = sim.controller.facing();
     let c = &sim.combat;
-    let mut direction = aim
+    let aimed = aim
         .try_normalize()
         .filter(|_| aim.length() > sim.controller.params.aim_deadzone)
         .unwrap_or(Vec2::new(facing, c.throw_default_lift).normalize());
-    // A low push: never steeper than `throw_max_lift`.
-    direction.y = direction.y.clamp(-c.throw_max_lift, c.throw_max_lift);
-    direction = direction.normalize_or(Vec2::X * facing);
+    // A low push: never steeper than `throw_max_lift` (the share of the
+    // push that goes up). Straight up has no side of its own, so it goes
+    // the way Tar faces; otherwise this would stay straight up, and a throw
+    // at that angle has no range.
+    let side = if aimed.x == 0.0 {
+        facing
+    } else {
+        aimed.x.signum()
+    };
+    let lift = aimed.y.clamp(-c.throw_max_lift, c.throw_max_lift);
+    let direction = Vec2::new(side * (1.0 - lift * lift).max(0.0).sqrt(), lift);
     sim.controller.spend_charge();
     // The speed that carries it `throw_range` of a screen over level ground.
     // math: the view is half the screen's size.

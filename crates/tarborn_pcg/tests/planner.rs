@@ -23,7 +23,14 @@ fn planner() -> Planner {
 /// Plans to each goal and checks the quickest solution: within budget, and
 /// replaying its tape from the start really gets there.
 fn reaches_all(id: &str, goals: &[Vec2]) {
-    let planner = planner();
+    // Only the quickest solution is checked, so stop at the first one: the
+    // search otherwise runs every iteration looking for more distinct ones
+    // (keeps_distinct_solutions covers that).
+    let params = PlannerParams {
+        solutions: 1,
+        ..PlannerParams::default()
+    };
+    let planner = Planner::new(params, BeatParams::default());
     let p = &planner.params;
     let start = room(id);
     let mut missed = Vec::new();
@@ -50,34 +57,27 @@ fn reaches_all(id: &str, goals: &[Vec2]) {
     assert!(missed.is_empty(), "{id}: missed {missed:?}");
 }
 
-#[test]
-fn reaches_every_target_in_the_training_room() {
-    let v = Vec2::new;
-    reaches_all(
-        "training",
-        &[
-            v(5.0, 1.0),  // up the slope, past the dummy
-            v(-3.5, 8.6), // on top of the pillar
-            v(-9.0, 6.0), // on the floating ledge
-            v(16.0, 4.8), // on the plateau
-            v(0.0, 11.3), // under the ceiling
-        ],
-    );
+/// One test per target, so the test runner plans them on separate threads.
+macro_rules! reaches {
+    ($($name:ident: $room:literal, $x:expr, $y:expr;)*) => {$(
+        #[test]
+        fn $name() {
+            reaches_all($room, &[Vec2::new($x, $y)]);
+        }
+    )*};
 }
 
-#[test]
-fn reaches_every_target_in_the_arena() {
-    let v = Vec2::new;
-    reaches_all(
-        "arena",
-        &[
-            v(-11.0, 6.2), // left ledge
-            v(11.0, 6.2),  // right ledge
-            v(-17.0, 0.6), // left floor
-            v(19.0, 3.2),  // on the right step
-            v(0.0, 15.0),  // under the ceiling
-        ],
-    );
+reaches! {
+    training_slope_past_the_dummy: "training", 5.0, 1.0; // up the slope, past the dummy
+    training_pillar_top: "training", -3.5, 8.6; // on top of the pillar
+    training_floating_ledge: "training", -9.0, 6.0; // on the floating ledge
+    training_plateau: "training", 16.0, 4.8; // on the plateau
+    training_under_ceiling: "training", 0.0, 11.3; // under the ceiling
+    arena_left_ledge: "arena", -11.0, 6.2; // left ledge
+    arena_right_ledge: "arena", 11.0, 6.2; // right ledge
+    arena_left_floor: "arena", -17.0, 0.6; // left floor
+    arena_right_step: "arena", 19.0, 3.2; // on the right step
+    arena_under_ceiling: "arena", 0.0, 15.0; // under the ceiling
 }
 
 #[test]

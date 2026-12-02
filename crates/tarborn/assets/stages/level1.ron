@@ -74,4 +74,23 @@
         pacifist_doors: 2,
         spine_share: 0.9,
     ),
+    // The mission grammar: the stage's abstract plan, before any chunk is
+    // placed (see tarborn_pcg::mission). It starts from a straight spine of
+    // `spine` chunks from entrance to the one exit and rewrites edges into
+    // loops, `rewrites` times, without going past `max_chunks`. A person can
+    // write the same plan by hand as a mission file.
+    // - FightOrAvoid: a short gated way (`fight` chunks) against a pacifist
+    //   way at least `saved` chunks longer (and up to `slack` more); they
+    //   rejoin, so there is still one exit.
+    // - StickyShortcut: a short sticky way (`short` chunks) against a plain
+    //   way `saved` (+ up to `slack`) chunks longer.
+    mission: Some((
+        spine: (4, 6),
+        max_chunks: 16,
+        rewrites: (1, 3),
+        rules: [
+            (rule: FightOrAvoid(fight: (1, 2), saved: 3, slack: 2), weight: 3.0, max_uses: 2),
+            (rule: StickyShortcut(short: (1, 2), saved: 2, slack: 2), weight: 1.0, max_uses: 2),
+        ],
+    )),
 )

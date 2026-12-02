@@ -17,6 +17,7 @@ pub mod generate;
 pub mod grammar;
 pub mod library;
 pub mod metrics;
+pub mod mission;
 pub mod planner;
 pub mod reach;
 pub mod realise;
@@ -40,6 +41,7 @@ pub use generate::{Accepted, GenerateParams, Generator, Outcome};
 pub use grammar::{
     Access, CellPlan, Derivation, Grammar, Opening, Proposer, Section, WeightedProposer,
 };
+pub use mission::{Mission, MissionGrammar, NodeKind, Way};
 pub use planner::{Goal, Plan, Planner, PlannerParams, Solution, vary_enemies};
 pub use reach::{MoveReach, ReachModel, ReachParams};
 pub use realise::{Raster, RealiseParams, Realised, Realiser, Rect};

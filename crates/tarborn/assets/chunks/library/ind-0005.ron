@@ -16,7 +16,8 @@
         )),
     ),
     bounds: ((0.0, 0.0), (44.0, 24.0)),
-    features: [
+    features: [],
+    solids: [
         Rect((0.0, 23.0), (44.0, 24.0)),
         Rect((0.0, 17.0), (1.0, 23.25)),
         Rect((43.0, 17.0), (44.0, 23.25)),
@@ -33,30 +34,22 @@
         Rect((14.5, 0.25), (30.5, 2.0)),
         Rect((39.0, 0.25), (44.0, 2.0)),
         Rect((0.0, 0.0), (44.0, 0.5)),
-        Hazard([
-            (5.5, 0.5),
-            (14.5, 0.5),
-            (14.5, 0.8),
-            (5.5, 0.8),
-        ]),
-        Hazard([
-            (30.5, 0.5),
-            (39.0, 0.5),
-            (39.0, 0.8),
-            (30.5, 0.8),
-        ]),
-        Patch(Slippery, [
-            (39.0, 2.0),
-            (43.0, 2.0),
-            (43.0, 2.12),
-            (39.0, 2.12),
-        ]),
         Poly([
             (25.566988, 13.75),
             (40.129166, 13.75),
             (33.598076, 15.5),
             (32.098076, 15.5),
         ]),
+    ],
+    hazards: [
+        Rect((5.5, 0.5), (14.5, 0.8)),
+        Rect((30.5, 0.5), (39.0, 0.8)),
+    ],
+    coats: [
+        (
+            kind: Slippery,
+            shape: Rect((39.0, 2.0), (43.0, 2.12)),
+        ),
     ],
     enemies: [],
     sockets: [
@@ -87,7 +80,7 @@
         (
             from: 0,
             to: 1,
-            scores: Some((diversity: 1.5, complexity: 4.0, difficulty: 0.23266053, novelty: 0.75132275, length: 481.0)),
+            scores: Some((diversity: 1.5, complexity: 4.0, difficulty: 0.23266053, novelty: 0.7581958, length: 481.0)),
             band: Some(0),
             shortcut: false,
             sticky: false,
@@ -96,7 +89,7 @@
         (
             from: 1,
             to: 0,
-            scores: Some((diversity: 0.8112781, complexity: 4.0, difficulty: 0.1927811, novelty: 0.7296296, length: 517.0)),
+            scores: Some((diversity: 0.8112781, complexity: 4.0, difficulty: 0.1927811, novelty: 0.70734125, length: 517.0)),
             band: Some(0),
             shortcut: false,
             sticky: false,

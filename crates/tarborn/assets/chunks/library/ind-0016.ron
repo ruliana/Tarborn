@@ -16,7 +16,8 @@
         )),
     ),
     bounds: ((0.0, 0.0), (22.0, 24.0)),
-    features: [
+    features: [],
+    solids: [
         Rect((0.0, 23.0), (22.0, 24.0)),
         Rect((0.0, 13.75), (1.0, 23.25)),
         Rect((21.0, 17.0), (22.0, 23.25)),
@@ -72,7 +73,7 @@
         (
             from: 0,
             to: 1,
-            scores: Some((diversity: 0.9182958, complexity: 3.0, difficulty: 0.2506047, novelty: 0.125, length: 338.0)),
+            scores: Some((diversity: 0.9182958, complexity: 3.0, difficulty: 0.2506047, novelty: 0.25, length: 338.0)),
             band: Some(0),
             shortcut: false,
             sticky: false,
@@ -81,7 +82,7 @@
         (
             from: 1,
             to: 0,
-            scores: Some((diversity: 2.663533, complexity: 11.0, difficulty: 0.82814753, novelty: 0.807954, length: 498.0)),
+            scores: Some((diversity: 2.663533, complexity: 11.0, difficulty: 0.82814753, novelty: 0.8420377, length: 498.0)),
             band: Some(2),
             shortcut: false,
             sticky: true,

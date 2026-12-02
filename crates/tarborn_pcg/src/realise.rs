@@ -390,7 +390,7 @@ impl Realiser {
             meta: Meta {
                 seed: d.seed,
                 derivation: d.to_string(),
-                generator: format!("tarborn_pcg realise v{}", GENERATOR_VERSION),
+                generator: generator_tag(),
                 set: Some(d.grammar.clone()),
                 source: Some(d.clone()),
             },
@@ -1277,7 +1277,12 @@ impl Realiser {
 }
 
 /// Bumped whenever realised geometry changes for the same derivation.
-pub const GENERATOR_VERSION: u32 = 1;
+pub const GENERATOR_VERSION: u32 = 2;
+
+/// What a chunk's `meta.generator` says when the current realiser made it.
+pub fn generator_tag() -> String {
+    format!("tarborn_pcg realise v{GENERATOR_VERSION}")
+}
 
 fn cell_min(d: &Derivation) -> (i32, i32) {
     d.cells.iter().fold((i32::MAX, i32::MAX), |m, c| {

@@ -98,6 +98,8 @@
         contact_slop: 0.03,
         gravity: (0.0, -30.0),
         solver_iterations: 8,
+        // How far past the points' box the solver looks for solids once per step.
+        broadphase_margin: 1.0,
         // 0..1 stiffness per solver iteration: edges, enclosed area, rest shape.
         edge_stiffness: 0.9,
         area_stiffness: 0.5,

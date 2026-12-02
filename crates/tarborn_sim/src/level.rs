@@ -944,6 +944,19 @@ impl Level {
         })
     }
 
+    /// The solids whose bounding box meets the box `lo`..`hi`, in level order,
+    /// so a caller that asks many questions in one small area can look at
+    /// these instead of the whole level.
+    pub fn near(&self, lo: Vec2, hi: Vec2) -> Vec<&Solid> {
+        self.solids
+            .iter()
+            .filter(|s| {
+                let (a, b) = s.bounds();
+                a.x <= hi.x && a.y <= hi.y && b.x >= lo.x && b.y >= lo.y
+            })
+            .collect()
+    }
+
     /// Whether a disc of `radius` at `point` touches any solid.
     pub fn overlaps(&self, point: Vec2, radius: f32) -> bool {
         self.contacts(point, radius).next().is_some()

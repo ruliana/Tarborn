@@ -7,7 +7,7 @@
 
 use glam::Vec2;
 
-use crate::level::{Level, SurfaceKind};
+use crate::level::{Level, Solid, SurfaceKind};
 
 /// Which tar properties the player is holding. They can be combined.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -76,6 +76,10 @@ pub struct BlobParams {
     pub contact_slop: f32,
     pub gravity: Vec2,
     pub solver_iterations: usize,
+    /// How far past the points' own box, in metres, the solver looks for
+    /// solids once per step instead of for every point on every iteration.
+    /// Must exceed how far one step's corrections can move a point.
+    pub broadphase_margin: f32,
     /// 0..1 stiffness of the perimeter edges, per solver iteration.
     pub edge_stiffness: f32,
     /// 0..1 stiffness of the enclosed-area (pressure) constraint, per iteration.
@@ -458,6 +462,14 @@ impl Blob {
         self.kinds.fill(SurfaceKind::Plain);
         let scale = self.scale;
         let offsets: Vec<Vec2> = self.rest_offsets.iter().map(|o| *o * scale).collect();
+        // Only the solids near the body can be touched this step.
+        let reach = surface.radius + surface.slop.max(surface.grip_range);
+        let (lo, hi) = self.scratch.iter().fold(
+            (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)),
+            |(lo, hi), q| (lo.min(*q), hi.max(*q)),
+        );
+        let margin = Vec2::splat(reach + p.broadphase_margin);
+        let near = level.near(lo - margin, hi + margin);
         for _ in 0..p.solver_iterations.max(1) {
             solve_edges(
                 &mut self.scratch,
@@ -478,7 +490,7 @@ impl Blob {
                 &self.held,
                 &mut self.contacts,
                 &mut self.kinds,
-                level,
+                &near,
             );
         }
 
@@ -660,11 +672,11 @@ impl Surface<'_> {
         held: &[Option<Vec2>],
         contacts: &mut [Option<Vec2>],
         kinds: &mut [SurfaceKind],
-        level: &Level,
+        solids: &[&Solid],
     ) {
         let reach = self.radius + self.slop.max(self.grip_range);
         for i in 0..points.len() {
-            for solid in &level.solids {
+            for solid in solids {
                 let Some((normal, depth)) = solid.penetration(points[i], reach) else {
                     continue;
                 };

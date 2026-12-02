@@ -20,6 +20,7 @@ pub mod metrics;
 pub mod planner;
 pub mod reach;
 pub mod realise;
+pub mod roles;
 pub mod tape;
 pub mod tutorial;
 pub mod verify;
@@ -42,6 +43,7 @@ pub use grammar::{
 pub use planner::{Goal, Plan, Planner, PlannerParams, Solution, vary_enemies};
 pub use reach::{MoveReach, ReachModel, ReachParams};
 pub use realise::{Raster, RealiseParams, Realised, Realiser, Rect};
+pub use roles::{Coverage, Role, RoleParams};
 pub use tape::{Buttons, Change, Run, Tape, play, play_until};
 pub use tutorial::{Notice, Piece, Skill, Span, Tutorial};
 pub use verify::{Tried, Verifier, VerifyParams};

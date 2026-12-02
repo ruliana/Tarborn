@@ -451,9 +451,29 @@ pub struct Solid {
     pub bulges: Vec<f32>,
     /// What touching it does.
     pub surface: SurfaceKind,
+    /// The smallest box holding the outline, arcs included. Worked out once
+    /// when the solid is built (the corners are fixed from then on), so that
+    /// a query can skip every solid it is nowhere near without walking edges.
+    bounds: (Vec2, Vec2),
 }
 
 impl Solid {
+    /// A solid from its corners and bulges with no checks, for callers that
+    /// validate it themselves.
+    pub fn unchecked(vertices: Vec<Vec2>, bulges: Vec<f32>) -> Self {
+        let mut solid = Self {
+            vertices,
+            bulges,
+            surface: SurfaceKind::Plain,
+            bounds: (Vec2::ZERO, Vec2::ZERO),
+        };
+        solid.bounds = solid.edges().map(|e| e.bounds()).fold(
+            (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)),
+            |(lo, hi), (a, b)| (lo.min(a), hi.max(b)),
+        );
+        solid
+    }
+
     /// Builds a solid from counter-clockwise vertices.
     ///
     /// # Panics
@@ -472,11 +492,7 @@ impl Solid {
             bulges.is_empty() || bulges.len() == vertices.len(),
             "one bulge per edge"
         );
-        let solid = Self {
-            vertices,
-            bulges,
-            surface: SurfaceKind::Plain,
-        };
+        let solid = Self::unchecked(vertices, bulges);
         assert!(
             solid.edges().count() >= 3 || !solid.bulges.is_empty(),
             "a solid needs at least three vertices"
@@ -644,8 +660,22 @@ impl Solid {
     /// normal turns with the point). Near a convex corner it slightly
     /// over-pushes, which is harmless for a soft body.
     pub fn penetration(&self, point: Vec2, radius: f32) -> Option<(Vec2, f32)> {
+        // Too far from the box to touch: no edge need be looked at.
+        let (lo, hi) = self.bounds;
+        if point.x + radius < lo.x
+            || point.y + radius < lo.y
+            || point.x - radius > hi.x
+            || point.y - radius > hi.y
+        {
+            return None;
+        }
         let mut best: Option<(Vec2, f32)> = None;
-        for edge in self.edges() {
+        let n = self.vertices.len();
+        for i in 0..n {
+            let from = self.vertices[i];
+            let to = self.vertices[(i + 1) % n];
+            let bulge = self.bulges.get(i).copied().unwrap_or(0.0);
+            let edge = Edge::new(from, to, bulge);
             let Some((normal, distance)) = edge.clearance(point) else {
                 continue;
             };
@@ -662,10 +692,7 @@ impl Solid {
 
     /// The smallest box holding the solid, arcs included.
     pub fn bounds(&self) -> (Vec2, Vec2) {
-        self.edges().map(|e| e.bounds()).fold(
-            (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)),
-            |(lo, hi), (a, b)| (lo.min(a), hi.max(b)),
-        )
+        self.bounds
     }
 
     /// The outline as a polygon whose edges stray from the true outline by at
@@ -915,6 +942,19 @@ impl Level {
                     depth,
                 })
         })
+    }
+
+    /// The solids whose bounding box meets the box `lo`..`hi`, in level order,
+    /// so a caller that asks many questions in one small area can look at
+    /// these instead of the whole level.
+    pub fn near(&self, lo: Vec2, hi: Vec2) -> Vec<&Solid> {
+        self.solids
+            .iter()
+            .filter(|s| {
+                let (a, b) = s.bounds();
+                a.x <= hi.x && a.y <= hi.y && b.x >= lo.x && b.y >= lo.y
+            })
+            .collect()
     }
 
     /// Whether a disc of `radius` at `point` touches any solid.

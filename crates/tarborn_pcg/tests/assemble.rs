@@ -193,7 +193,7 @@ fn a_stage_keeps_every_placed_chunks_inclined_and_curved_solids() {
     let slanted = |c: &Chunk| {
         c.solids
             .iter()
-            .filter(|s| matches!(s, Shape::Poly(_)))
+            .filter(|s| matches!(s, Shape::Poly(_) | Shape::Curved(..)))
             .count()
     };
     for seed in 0..8 {

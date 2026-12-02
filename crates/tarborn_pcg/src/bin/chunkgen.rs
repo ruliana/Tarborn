@@ -6,6 +6,7 @@
 //! cargo run --release -p tarborn_pcg --bin chunkgen                 # assets/pcg/generate.ron
 //! cargo run --release -p tarborn_pcg --bin chunkgen -- 40           # 40 candidates
 //! cargo run --release -p tarborn_pcg --bin chunkgen -- 40 --dry     # report only
+//! cargo run --release -p tarborn_pcg --bin chunkgen -- --redo       # the library's own derivations again
 //! ```
 //!
 //! Output: one file per chunk in `assets/chunks/library/`, the index in
@@ -58,9 +59,29 @@ fn main() {
     // Propose everything first, in order, so a run repeats exactly however
     // many threads share the work.
     let mut proposer = WeightedProposer::new(params.seed);
-    let derivations: Vec<_> = (0..params.candidates)
-        .filter_map(|_| proposer.propose(&grammar, None))
-        .collect();
+    // --redo: the derivations of the chunks already in the library, under
+    // their own ids, realised and verified again. Used when the realiser
+    // changes, so the library keeps what it holds and takes the new geometry.
+    let redo = args.iter().any(|a| a == "--redo");
+    let mut ids: Vec<String> = Vec::new();
+    let derivations: Vec<_> = if redo {
+        let index = tarborn_pcg::library::Library::load(&pcg.join("library.ron"))
+            .expect("--redo needs the library index");
+        let chunks = index
+            .load_chunks(&chunk_dir("library"), &chunk_params)
+            .expect("--redo needs the library chunks");
+        chunks
+            .into_iter()
+            .filter_map(|c| {
+                ids.push(c.id.clone());
+                c.meta.source
+            })
+            .collect()
+    } else {
+        (0..params.candidates)
+            .filter_map(|_| proposer.propose(&grammar, None))
+            .collect()
+    };
     let threads = if params.threads == 0 {
         std::thread::available_parallelism().map_or(4, |n| n.get())
     } else {
@@ -96,7 +117,9 @@ fn main() {
                         i
                     };
                     let Some(d) = derivations.get(i) else { break };
-                    let id = format!("{}-{:04}", &grammar.name[..3.min(grammar.name.len())], i);
+                    let id = ids.get(i).cloned().unwrap_or_else(|| {
+                        format!("{}-{:04}", &grammar.name[..3.min(grammar.name.len())], i)
+                    });
                     let outcome = generator.generate(d, &id);
                     let done = clock.elapsed().as_secs();
                     match &outcome {

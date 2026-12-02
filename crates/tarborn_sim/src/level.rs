@@ -674,6 +674,14 @@ impl Solid {
         self.edges().flat_map(|e| e.flatten(tolerance)).collect()
     }
 
+    /// The outline cut into convex polygons, for drawing: a solid with a
+    /// concave arc edge (the inside of a bowl's band) is not convex, and
+    /// the fills and clips that assume convex shapes would spill out of it.
+    /// The parts tile the outline exactly; a convex solid is one part.
+    pub fn convex_parts(&self, tolerance: f32) -> Vec<Vec<Vec2>> {
+        convex_parts(&self.outline(tolerance))
+    }
+
     /// The nearest point of the outline to `p`.
     pub fn closest_point(&self, p: Vec2) -> Vec2 {
         self.edges()
@@ -688,6 +696,130 @@ impl Solid {
             .filter_map(|e| e.raycast(origin, dir, max))
             .min_by(f32::total_cmp)
     }
+}
+
+// math: a float epsilon, under which a turn or an area counts as flat.
+const FLAT: f32 = 1e-6;
+
+fn signed_area(poly: &[Vec2]) -> f32 {
+    (0..poly.len())
+        .map(|i| poly[i].perp_dot(poly[(i + 1) % poly.len()]))
+        .sum::<f32>()
+        // math: the shoelace formula halves the sum.
+        * 0.5
+}
+
+fn is_convex(poly: &[Vec2]) -> bool {
+    let n = poly.len();
+    (0..n).all(|i| {
+        let (a, b, c) = (poly[i], poly[(i + 1) % n], poly[(i + 2) % n]);
+        (b - a).perp_dot(c - b) >= -FLAT
+    })
+}
+
+/// A simple polygon (counter-clockwise, or clockwise: it is turned round)
+/// cut into convex polygons that tile it: ears are clipped off, then
+/// neighbours that stay convex together are merged back.
+pub fn convex_parts(outline: &[Vec2]) -> Vec<Vec<Vec2>> {
+    let mut poly: Vec<Vec2> = outline.to_vec();
+    if poly.len() < 3 {
+        return Vec::new();
+    }
+    if signed_area(&poly) < 0.0 {
+        poly.reverse();
+    }
+    if is_convex(&poly) {
+        return vec![poly];
+    }
+    // Ear clipping.
+    let mut ring: Vec<usize> = (0..poly.len()).collect();
+    let mut parts: Vec<Vec<Vec2>> = Vec::new();
+    let inside = |a: Vec2, b: Vec2, c: Vec2, p: Vec2| {
+        (b - a).perp_dot(p - a) > FLAT
+            && (c - b).perp_dot(p - b) > FLAT
+            && (a - c).perp_dot(p - c) > FLAT
+    };
+    while ring.len() > 3 {
+        let n = ring.len();
+        let ear = (0..n).find(|&i| {
+            let (a, b, c) = (
+                poly[ring[(i + n - 1) % n]],
+                poly[ring[i]],
+                poly[ring[(i + 1) % n]],
+            );
+            (b - a).perp_dot(c - b) > FLAT
+                && ring
+                    .iter()
+                    .all(|&k| !inside(a, b, c, poly[k]) || poly[k] == a || poly[k] == c)
+        });
+        // A degenerate ring with no ear: drop its flattest corner.
+        let i = ear.unwrap_or(0);
+        let (a, b, c) = (
+            poly[ring[(i + n - 1) % n]],
+            poly[ring[i]],
+            poly[ring[(i + 1) % n]],
+        );
+        if (b - a).perp_dot(c - b) > FLAT {
+            parts.push(vec![a, b, c]);
+        }
+        ring.remove(i);
+    }
+    let last: Vec<Vec2> = ring.iter().map(|&k| poly[k]).collect();
+    if signed_area(&last) > FLAT {
+        parts.push(last);
+    }
+    // Merge neighbours across a shared edge while the result is convex.
+    loop {
+        let mut merged = None;
+        'search: for i in 0..parts.len() {
+            for j in i + 1..parts.len() {
+                if let Some(m) = join(&parts[i], &parts[j])
+                    && is_convex(&m)
+                {
+                    merged = Some((i, j, m));
+                    break 'search;
+                }
+            }
+        }
+        let Some((i, j, m)) = merged else { break };
+        parts.swap_remove(j);
+        parts[i] = m;
+    }
+    parts
+}
+
+/// Two counter-clockwise polygons glued along an edge they share (one runs
+/// it a to b, the other b to a), if they share one.
+fn join(p: &[Vec2], q: &[Vec2]) -> Option<Vec<Vec2>> {
+    let (n, m) = (p.len(), q.len());
+    for i in 0..n {
+        let (a, b) = (p[i], p[(i + 1) % n]);
+        for j in 0..m {
+            if q[j] == b && q[(j + 1) % m] == a {
+                let mut out: Vec<Vec2> = Vec::new();
+                // p from b round to a, then q from a round to b.
+                for k in 0..n {
+                    out.push(p[(i + 1 + k) % n]);
+                }
+                for k in 2..m {
+                    out.push(q[(j + k) % m]);
+                }
+                // Drop a vertex the join leaves in a straight line.
+                let mut k = 0;
+                while k < out.len() && out.len() > 3 {
+                    let len = out.len();
+                    let (a, b, c) = (out[(k + len - 1) % len], out[k], out[(k + 1) % len]);
+                    if (b - a).perp_dot(c - b).abs() < FLAT {
+                        out.remove(k);
+                    } else {
+                        k += 1;
+                    }
+                }
+                return Some(out);
+            }
+        }
+    }
+    None
 }
 
 /// Points on a circle from angle `from` to `to` (radians), both included.
@@ -826,6 +958,42 @@ pub struct Contact<'a> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_bowls_band_is_cut_into_convex_parts_that_tile_it() {
+        let v = Vec2::new;
+        // The ground under a bowl: an arc from (-4, 0) down to (0, -1) and up
+        // to (4, 0), its underside two metres lower.
+        let radius = 8.5;
+        let center = v(0.0, -1.0 + radius);
+        let rim = (4.0f32 / radius).asin();
+        let (from, to) = (
+            -std::f32::consts::FRAC_PI_2 - rim,
+            -std::f32::consts::FRAC_PI_2 + rim,
+        );
+        let mut outline = arc_points(center, radius, from, to, 12);
+        outline.extend(arc_points(center, radius + 2.0, to, from, 12));
+        let parts = convex_parts(&outline);
+        assert!(parts.len() > 1);
+        assert!(parts.iter().all(|p| is_convex(p)));
+        let whole = signed_area(&outline).abs();
+        let sum: f32 = parts.iter().map(|p| signed_area(p)).sum();
+        assert!((sum - whole).abs() < 1e-3 * whole, "{sum} vs {whole}");
+        // A point under the arc is in a part, one above it (in the air) is not.
+        let inside = |q: Vec2| {
+            parts.iter().any(|p| {
+                (0..p.len()).all(|i| (p[(i + 1) % p.len()] - p[i]).perp_dot(q - p[i]) >= 0.0)
+            })
+        };
+        assert!(inside(v(0.0, -1.5)));
+        assert!(!inside(v(0.0, -0.5)));
+    }
+
+    #[test]
+    fn a_convex_outline_is_one_part() {
+        let r = Solid::rect(Vec2::ZERO, Vec2::new(2.0, 1.0));
+        assert_eq!(r.convex_parts(0.01).len(), 1);
+    }
+
     use super::*;
 
     #[test]

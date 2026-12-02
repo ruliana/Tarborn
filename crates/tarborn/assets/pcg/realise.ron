@@ -79,14 +79,15 @@
     // goes (never deeper than the pit depth), per band.
     bowl_width: [8.0, 10.0, 12.0],
     bowl_depth: [1.0, 1.25, 1.5],
-    bowl_segments: 8,
     // Ramps up to a ledge instead of steps: the angle in degrees, per band.
     ramp_angle: [25.0, 35.0, 45.0],
     // Rounded corners where a floor meets a closed wall: the arc's radius
     // and how many flat pieces build it. Which cells get them is the
     // grammar's round_chance.
     fillet_radius: 2.0,
-    fillet_segments: 8,
+    // Arcs are bands round a circle; this much more thickness than the
+    // corner needs, so they overlap the ground they sit in.
+    arc_margin: 0.05,
     // Bumps on a traverse: up to this many, this tall and wide at most.
     bumps: 2,
     bump_height: 1.0,

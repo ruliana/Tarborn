@@ -217,19 +217,17 @@ struct Built {
     hangers: Vec<build::Hanger>,
 }
 
-/// The level's solids as pixel polygons, arcs drawn within `tolerance`
-/// metres of true.
+/// The level's solids as convex pixel polygons, arcs drawn within
+/// `tolerance` metres of true. A solid with a concave edge (the underside
+/// of a bowl's band) is cut into convex parts, because everything the
+/// dressing does with them (fan fills, clipping, the raster) assumes convex.
 fn solids_px(game: &Game, tolerance: f32) -> Vec<Vec<Vec2>> {
     game.sim
         .level
         .solids
         .iter()
-        .map(|s| {
-            s.outline(tolerance)
-                .iter()
-                .map(|v| *v * PIXELS_PER_METER)
-                .collect()
-        })
+        .flat_map(|s| s.convex_parts(tolerance))
+        .map(|part| part.iter().map(|v| *v * PIXELS_PER_METER).collect())
         .collect()
 }
 

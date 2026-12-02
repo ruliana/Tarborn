@@ -137,9 +137,16 @@ fn only(section: tarborn_pcg::Section) -> Grammar {
 
 fn slanted(chunk: &tarborn_pcg::Chunk) -> usize {
     chunk
-        .solids
+        .features
         .iter()
-        .filter(|s| matches!(s, Shape::Poly(_)))
+        .filter(|f| {
+            matches!(
+                f,
+                tarborn_pcg::Feature::Poly(_)
+                    | tarborn_pcg::Feature::Ramp { .. }
+                    | tarborn_pcg::Feature::Arc { .. }
+            )
+        })
         .count()
 }
 
@@ -256,4 +263,48 @@ fn ice_lays_oil_and_spring_a_cushion_in_the_pit() {
         }
         assert!(built > 10, "{section:?} built only {built} times");
     }
+}
+
+#[test]
+fn a_bowl_or_rounded_corner_is_one_exact_arc_for_the_editor() {
+    let r = realiser();
+    let mut grammar = only(tarborn_pcg::Section::Bowl);
+    grammar.round_chance = 1.0;
+    let (mut bowls, mut arcs) = (0, 0);
+    for (i, d) in derivations(&grammar, 31, 40, None).iter().enumerate() {
+        let out = r.realise(d, &format!("a{i}"));
+        let fell_back = out
+            .fallbacks
+            .iter()
+            .filter(|f| f.contains("bowl didn't fit"))
+            .count();
+        bowls += d.cells.len() - fell_back;
+        arcs += out
+            .chunk
+            .features
+            .iter()
+            .filter(|f| matches!(f, tarborn_pcg::Feature::Arc { .. }))
+            .count();
+        // No pile of triangles: nothing but boxes, arcs, ramps and hills.
+        assert!(
+            out.chunk
+                .features
+                .iter()
+                .all(|f| !matches!(f, tarborn_pcg::Feature::Curved(..))),
+            "{d}"
+        );
+        // And the compiled solids are exact arcs.
+        assert!(
+            out.chunk
+                .solids
+                .iter()
+                .any(|s| matches!(s, Shape::Curved(..)))
+                || out
+                    .chunk
+                    .features
+                    .iter()
+                    .all(|f| !matches!(f, tarborn_pcg::Feature::Arc { .. }))
+        );
+    }
+    assert!(arcs >= bowls && bowls > 10, "{arcs} arcs, {bowls} bowls");
 }

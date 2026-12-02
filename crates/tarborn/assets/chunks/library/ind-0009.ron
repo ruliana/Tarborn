@@ -16,8 +16,7 @@
         )),
     ),
     bounds: ((0.0, 0.0), (22.0, 12.0)),
-    features: [],
-    solids: [
+    features: [
         Rect((0.0, 11.0), (9.5, 12.0)),
         Rect((12.5, 11.0), (22.0, 12.0)),
         Rect((0.0, 1.75), (1.0, 11.25)),
@@ -26,46 +25,13 @@
         Rect((17.0, 7.0), (22.0, 7.5)),
         Rect((21.0, 5.0), (22.0, 7.25)),
         Rect((0.0, 0.0), (22.0, 2.0)),
-        Poly([
-            (1.0384295, 3.609819),
-            (1.0, 3.9999998),
-            (1.0, 2.0),
-        ]),
-        Poly([
-            (1.152241, 3.2346332),
-            (1.0384295, 3.609819),
-            (1.0, 2.0),
-        ]),
-        Poly([
-            (1.3370609, 2.8888593),
-            (1.152241, 3.2346332),
-            (1.0, 2.0),
-        ]),
-        Poly([
-            (1.5857867, 2.5857863),
-            (1.3370609, 2.8888593),
-            (1.0, 2.0),
-        ]),
-        Poly([
-            (1.88886, 2.3370605),
-            (1.5857867, 2.5857863),
-            (1.0, 2.0),
-        ]),
-        Poly([
-            (2.234633, 2.152241),
-            (1.88886, 2.3370605),
-            (1.0, 2.0),
-        ]),
-        Poly([
-            (2.6098192, 2.0384295),
-            (2.234633, 2.152241),
-            (1.0, 2.0),
-        ]),
-        Poly([
-            (3.0, 2.0),
-            (2.6098192, 2.0384295),
-            (1.0, 2.0),
-        ]),
+        Arc(
+            center: (3.0, 4.0),
+            radius: 2.0,
+            from: 180.0,
+            to: 270.0,
+            thickness: 0.8784271,
+        ),
     ],
     enemies: [
         (
@@ -109,16 +75,16 @@
         (
             from: 0,
             to: 1,
-            scores: Some((diversity: 2.2359264, complexity: 7.0, difficulty: 0.84372747, novelty: 0.7078431, length: 294.0)),
+            scores: Some((diversity: 2.2359264, complexity: 7.0, difficulty: 0.84372747, novelty: 0.78178257, length: 294.0)),
             band: Some(2),
             shortcut: false,
             sticky: false,
-            pacifist: Some(Through(length: 512.0)),
+            pacifist: Some(Through(length: 485.0)),
         ),
         (
             from: 1,
             to: 0,
-            scores: Some((diversity: 0.0, complexity: 1.0, difficulty: 0.44387037, novelty: 0.8657407, length: 224.0)),
+            scores: Some((diversity: 0.0, complexity: 1.0, difficulty: 0.44387037, novelty: 0.887963, length: 224.0)),
             band: Some(0),
             shortcut: false,
             sticky: false,

@@ -22,7 +22,10 @@ use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tarborn_sim::{EnemyKind, SurfaceKind};
 
-use crate::chunk::{Chunk, Coat, EnemySlot, Meta, RewardSlot, Shape, Side, Socket, SocketKind};
+use crate::chunk::{
+    Chunk, ChunkParams, Coat, EnemySlot, Meta, RewardSlot, Shape, Side, Socket, SocketKind,
+};
+use crate::feature::Feature;
 use crate::grammar::{Access, CellPlan, Derivation, Opening, Section};
 use crate::reach::ReachModel;
 use crate::{ChunkError, Rng};
@@ -71,10 +74,9 @@ pub struct RealiseParams {
     pub hill_min_height: f32,
     pub bowl_width: Vec<f32>,
     pub bowl_depth: Vec<f32>,
-    pub bowl_segments: usize,
     pub ramp_angle: Vec<f32>,
     pub fillet_radius: f32,
-    pub fillet_segments: usize,
+    pub arc_margin: f32,
     pub bumps: usize,
     pub bump_height: f32,
     pub bump_width: (f32, f32),
@@ -437,6 +439,12 @@ impl Realiser {
         }
         // Reward slots: just inside every socket. Assembly fills the ones a
         // harder way comes in through.
+        let chunk_params = ChunkParams::default();
+        let extra_ground: Vec<tarborn_sim::Solid> = chunk
+            .features
+            .iter()
+            .flat_map(|f| f.ground(&chunk_params))
+            .collect();
         for (i, &(cell, opening)) in d.sockets.iter().enumerate() {
             let o = self.origin(d, cell);
             let point = p.opening_point(opening);
@@ -450,27 +458,37 @@ impl Realiser {
                 _ => p.floor_low,
             };
             let at = o + Vec2::new(point.x, floor + p.reward_height) + inward * p.reward_inset;
-            let in_slanted = chunk.solids.iter().any(|s| match s {
-                Shape::Poly(_) | Shape::Curved(..) => s.solid().penetration(at, 0.0).is_some(),
-                Shape::Rect(..) => false,
-            });
-            if !raster.solid_at(at) && !in_slanted {
+            let in_extra = extra_ground
+                .iter()
+                .any(|g| g.penetration(at, 0.0).is_some());
+            if !raster.solid_at(at) && !in_extra {
                 chunk.reward_slots.push(RewardSlot { at, socket: i });
             }
         }
-        // The carved rectangles first, then the inclined and curved solids
-        // the cells added to sit on them.
-        let slanted = std::mem::take(&mut chunk.solids);
-        chunk.solids = raster
+        // The chunk is its features: the carved boxes, the hazards, and the
+        // inclined and curved ground the cells added to sit on them, each
+        // one thing for the editor to show and erase.
+        let extras = std::mem::take(&mut chunk.features);
+        chunk.features = raster
             .rects(p.overlap)
             .into_iter()
-            .map(|r| Shape::Rect(r.min, r.max))
-            .chain(slanted)
+            .map(|r| Feature::Rect(r.min, r.max))
+            .chain(hazards.into_iter().map(|r: Rect| {
+                Feature::Hazard(vec![
+                    r.min,
+                    Vec2::new(r.max.x, r.min.y),
+                    r.max,
+                    Vec2::new(r.min.x, r.max.y),
+                ])
+            }))
+            .chain(
+                std::mem::take(&mut chunk.coats)
+                    .into_iter()
+                    .map(|c| Feature::Patch(c.kind, c.shape.vertices())),
+            )
+            .chain(extras)
             .collect();
-        chunk.hazards = hazards
-            .into_iter()
-            .map(|r: Rect| Shape::Rect(r.min, r.max))
-            .collect();
+        chunk.compile(&chunk_params);
         out.chunk = chunk;
         out.raster = Some(raster);
         out
@@ -575,37 +593,28 @@ impl Realiser {
                 if !closed || has(Opening::Low(side)) || has(Opening::High(side)) {
                     continue;
                 }
-                let (corner, center, from, to) = if side == Side::Left {
-                    let c = v(x0, p.floor_low);
-                    (
-                        c,
-                        c + v(r_, r_),
-                        std::f32::consts::PI,
-                        1.5 * std::f32::consts::PI,
-                    )
+                let corner = v(if side == Side::Left { x0 } else { x1 }, p.floor_low);
+                let dx = if side == Side::Left { 1.0 } else { -1.0 };
+                let center = corner + v(dx * r_, r_);
+                // The quarter-circle the wall curves along into the floor.
+                let (from, to) = if side == Side::Left {
+                    (180.0, 270.0)
                 } else {
-                    let c = v(x1, p.floor_low);
-                    (
-                        c,
-                        c + v(-r_, r_),
-                        1.5 * std::f32::consts::PI,
-                        std::f32::consts::TAU,
-                    )
+                    (270.0, 360.0)
                 };
                 let zone = Rect::new(corner.min(center), corner.max(center));
                 if !placed.clear(&zone) {
                     continue;
                 }
-                for solid in tarborn_sim::level::fillet(
-                    corner + o,
-                    center + o,
-                    r_,
+                // Thick enough to fill the corner square, which reaches
+                // r * sqrt(2) from the centre.
+                chunk.features.push(Feature::Arc {
+                    center: center + o,
+                    radius: r_,
                     from,
                     to,
-                    p.fillet_segments,
-                ) {
-                    chunk.solids.push(Shape::from_solid(&solid));
-                }
+                    thickness: r_ * (std::f32::consts::SQRT_2 - 1.0) + p.arc_margin,
+                });
                 placed.keep_out.push(zone);
             }
         }
@@ -642,17 +651,12 @@ impl Realiser {
                     raster.fill(r(v(a, p.floor_low), v(b, p.floor_high)), true);
                     placed.keep_out.push(zone);
                     // The slope's face from the ledge's lip down to the floor,
-                    // sunk `overlap` into the solids it meets so the blob
-                    // rolls over the seams.
-                    let sink = p.overlap;
-                    let into = dir * sink;
-                    let lip = v(face, p.floor_high);
-                    let top = v(face - into, p.floor_high);
-                    let toe = v(foot + dir * sink / angle.tan(), p.floor_low - sink);
-                    let heel = v(face - into, p.floor_low - sink);
-                    chunk.solids.push(Shape::Poly(
-                        [top, heel, toe, lip].iter().map(|q| *q + o).collect(),
-                    ));
+                    // sunk below the floor so it overlaps what it stands on.
+                    chunk.features.push(Feature::Ramp {
+                        from: v(foot, p.floor_low) + o,
+                        to: v(face, p.floor_high) + o,
+                        base: p.floor_low - p.overlap + o.y,
+                    });
                     if side == Side::Left {
                         floor_l = foot;
                     } else {
@@ -1157,7 +1161,7 @@ impl Realiser {
             let (sink, lean) = (p.overlap, p.overlap / angle.tan());
             let base = p.floor_low - sink;
             let top = p.floor_low + height;
-            chunk.solids.push(Shape::Poly(
+            chunk.features.push(Feature::Poly(
                 [
                     v(a - lean, base),
                     v(a + total + lean, base),
@@ -1200,6 +1204,14 @@ impl Realiser {
         let slack = (room - width).max(0.0);
         // The circle through both rims and the bottom.
         let radius = (width * width * 0.25 + depth * depth) / (2.0 * depth);
+        // The cut's lower corners lie this much further from the circle's
+        // centre than the arc; the band must reach them, and may sink no
+        // deeper than the floor and the slab under it.
+        let corner = (width * width * 0.25 + radius * radius).sqrt();
+        let thickness = corner - radius + p.arc_margin;
+        if thickness > p.floor_low - depth + p.wall {
+            return false;
+        }
         for _ in 0..p.tries.max(1) {
             let a = left + p.landing + (rng.unit() * slack / p.grid).round() * p.grid;
             let b = a + width;
@@ -1216,30 +1228,16 @@ impl Realiser {
             );
             let mid = (a + b) * 0.5;
             let center = v(mid, p.floor_low - depth + radius);
-            let rim = (p.floor_low - center.y).atan2(width * 0.5);
-            let down = -std::f32::consts::FRAC_PI_2;
-            let sink = p.overlap;
-            // Left half: from the left rim (angle pi - rim) to the bottom.
-            // Right half: from the bottom to the right rim.
-            for (corner, from, to) in [
-                (
-                    v(a - sink, p.floor_low - depth - sink),
-                    -std::f32::consts::PI - rim,
-                    down,
-                ),
-                (v(b + sink, p.floor_low - depth - sink), down, rim),
-            ] {
-                for solid in tarborn_sim::level::fillet(
-                    corner + o,
-                    center + o,
-                    radius,
-                    from,
-                    to,
-                    p.bowl_segments,
-                ) {
-                    chunk.solids.push(Shape::from_solid(&solid));
-                }
-            }
+            // The arc runs from rim to rim under the bowl's lowest point;
+            // the band under it is thick enough to fill the cut's corners.
+            let half = (width * 0.5 / radius).asin().to_degrees();
+            chunk.features.push(Feature::Arc {
+                center: center + o,
+                radius,
+                from: -90.0 - half,
+                to: -90.0 + half,
+                thickness,
+            });
             placed.keep_out.push(space);
             return true;
         }

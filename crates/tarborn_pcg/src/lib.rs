@@ -11,6 +11,7 @@ pub mod assemble;
 pub mod beats;
 pub mod check;
 pub mod chunk;
+pub mod connector;
 pub mod editor;
 pub mod feature;
 pub mod generate;
@@ -36,6 +37,7 @@ pub use assemble::{
     Assembler, FightShortcut, FightSigns, Sign, Stage, StageExit, StageParams, StageReport,
 };
 pub use beats::{Beat, BeatDetector, BeatKind, BeatParams};
+pub use connector::{ConnectParams, Pair};
 pub use feature::Feature;
 pub use generate::{Accepted, GenerateParams, Generator, Outcome};
 pub use grammar::{

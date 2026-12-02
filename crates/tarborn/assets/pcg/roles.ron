@@ -15,10 +15,10 @@
     // by at least this many metres, or in kind (walk, drop, climb).
     adapter_min_offset: 2.0,
     // Connector: at most this many screens, no enemies, every route in this
-    // band or easier and passable for the pacifist. Its only job is to carry
+    // band or easier (band 1: a raised opening needs steps) and passable for the pacifist. Its only job is to carry
     // the way on.
     connector_max_screens: 2,
-    connector_max_band: 0,
+    connector_max_band: 1,
     // The library should hold at least this many chunks of each role; fewer
     // is reported as a gap for the generator to fill.
     min_per_role: 3,

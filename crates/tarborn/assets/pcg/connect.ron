@@ -1,0 +1,18 @@
+// The connector library: small, empty, easy chunks whose only job is to
+// carry the way on, so a loop can be closed by tiling a path of them
+// between two open sockets (see tarborn_pcg::connector).
+(
+    // Connectors wanted for every (entry, exit) opening pair.
+    per_pair: 1,
+    // Proposals tried for a pair that has none before it is reported as a gap.
+    attempts: 2,
+    // The proposer's seed, and worker threads (0 = one per core).
+    seed: 7,
+    threads: 0,
+    // What fills a connector's cell, tried in turn across attempts. A
+    // raised opening is reached by Steps. No enemies, ever.
+    sections: [Traverse, Traverse],
+    // Pairs given up on: every attempt failed, so the generator can't build
+    // them. They stay out of the table's gaps. Edit by hand or after a run.
+    skip: [],
+)

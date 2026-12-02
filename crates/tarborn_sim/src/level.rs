@@ -61,9 +61,9 @@ impl Edge {
         let length = chord.length();
         // math: the circle through both ends: R = L (1 + b^2) / 4|b|, and the
         // centre sits L (1 - b^2) / 4b to the left of the chord's midpoint.
-        let radius = length * (1.0 + bulge * bulge) / (4.0 * bulge.abs());
+        let radius = length * (1.0 + bulge * bulge) / (4.0 * bulge.abs()); // math: R = L (1 + b^2) / 4|b|
         let left = Vec2::new(-chord.y, chord.x) / length.max(f32::EPSILON); // math: a float epsilon
-        let center = (from + to) * 0.5 + left * (length * (1.0 - bulge * bulge) / (4.0 * bulge));
+        let center = (from + to) * 0.5 + left * (length * (1.0 - bulge * bulge) / (4.0 * bulge)); // math: midpoint plus L (1 - b^2) / 4b
         Edge::Arc {
             center,
             radius,

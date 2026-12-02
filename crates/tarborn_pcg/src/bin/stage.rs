@@ -3,7 +3,7 @@
 //! ```sh
 //! cargo run --release -p tarborn_pcg --bin stage -- level1 7        # one seed, with a map
 //! cargo run --release -p tarborn_pcg --bin stage -- level1 0 1000   # seeds 0 to 999, summary
-//! cargo run --release -p tarborn_pcg --bin stage -- level1 0 100 --mission   # the mission builder
+//! cargo run --release -p tarborn_pcg --bin stage -- level1 0 100 --mission   # the mission builder (--random: the old one)
 //! ```
 
 use std::time::Instant;
@@ -26,6 +26,9 @@ fn main() {
         StageParams::load(&assets.join(format!("stages/{name}.ron"))).expect("stage file");
     if std::env::args().any(|a| a == "--mission") {
         stage.builder = Builder::Mission;
+    }
+    if std::env::args().any(|a| a == "--random") {
+        stage.builder = Builder::Random;
     }
     let realise = RealiseParams::load(&assets.join("pcg/realise.ron")).unwrap_or_default();
     let index = Library::load(&assets.join("pcg/library.ron")).expect("library index");

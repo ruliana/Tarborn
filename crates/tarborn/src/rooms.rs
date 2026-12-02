@@ -160,9 +160,42 @@ pub fn library() -> Result<Vec<Chunk>, String> {
     }
 }
 
-/// Assembles a stage from the library.
+/// A role library (`connectors`, `forks`): chunks the mission builder places
+/// besides the main library, from disk or baked into the game.
+fn set(name: &str) -> Result<Vec<Chunk>, String> {
+    let params = params();
+    let dir = PathBuf::from(DIR);
+    let disk = Library::load(&dir.join(format!("pcg/{name}.ron")))
+        .and_then(|index| index.load_chunks(&dir.join(format!("chunks/{name}")), &params));
+    if let Ok(chunks) = disk {
+        return Ok(chunks);
+    }
+    let (_, text) = baked::SET_INDEXES
+        .iter()
+        .find(|(n, _)| *n == name)
+        .ok_or_else(|| format!("no {name} library has been generated"))?;
+    let index = Library::from_ron(text).map_err(|e| e.to_string())?;
+    index
+        .chunks
+        .iter()
+        .map(|entry| {
+            let (_, text) = baked::LIBRARY
+                .iter()
+                .find(|(n, _)| *n == entry.id)
+                .ok_or_else(|| format!("{name} chunk {} isn't built in", entry.id))?;
+            Chunk::from_ron(text).map_err(|e| e.to_string())
+        })
+        .collect()
+}
+
+/// Assembles a stage from the library (and, for the mission builder, the
+/// connectors and forks).
 fn assemble(stage: &StageParams, seed: u64) -> Result<(Sim, Exit), String> {
-    let chunks = library()?;
+    let mut chunks = library()?;
+    if stage.builder == tarborn_pcg::assemble::Builder::Mission {
+        chunks.extend(set("connectors")?);
+        chunks.extend(set("forks")?);
+    }
     let realise =
         RealiseParams::load(&PathBuf::from(DIR).join("pcg/realise.ron")).unwrap_or_default();
     let assembler = Assembler {

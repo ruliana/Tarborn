@@ -74,6 +74,10 @@
         pacifist_doors: 2,
         spine_share: 0.9,
     ),
+    // How the stage is built. Random: grow chunks from open doors and check
+    // the rules after. Mission: write the plan below first, then place
+    // chunks to realise it, closing loops with connectors.
+    builder: Random,
     // The mission grammar: the stage's abstract plan, before any chunk is
     // placed (see tarborn_pcg::mission). It starts from a straight spine of
     // `spine` chunks from entrance to the one exit and rewrites edges into

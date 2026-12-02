@@ -19,7 +19,11 @@ fn setup() -> (Vec<Chunk>, StageParams) {
             &ChunkParams::default(),
         )
         .unwrap();
-    let stage = StageParams::load(&assets_dir().join("stages/level1.ron")).unwrap();
+    // These test the random-growth builder, which the mission builder
+    // sits beside (see tests/embed.rs), whatever level1.ron picks.
+    let mut stage = StageParams::load(&assets_dir().join("stages/level1.ron")).unwrap();
+    stage.builder = tarborn_pcg::assemble::Builder::Random;
+    stage.min_loops = 0;
     (chunks, stage)
 }
 

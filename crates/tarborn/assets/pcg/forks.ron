@@ -1,0 +1,12 @@
+(
+    grammar: "industrial",
+    bands: [
+        0.6,
+        0.78,
+        1.0,
+    ],
+    chunks: [
+        (id: "frk-0000", cell: (3, 3, 1, 1), quality: 0.0, size: (44.0, 24.0)),
+        (id: "frk-0002", cell: (3, 3, 2, 2), quality: 0.0, size: (44.0, 24.0)),
+    ],
+)

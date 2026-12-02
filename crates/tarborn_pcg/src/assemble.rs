@@ -24,6 +24,9 @@ use crate::chunk::{Chunk, Coat, EnemySlot, Meta, Pacifist, Route, Shape, Side, S
 use crate::realise::{Raster, RealiseParams, Rect};
 use crate::{ChunkError, Rng};
 
+mod embed;
+pub use embed::failures as embed_failures;
+
 /// A stage file, `assets/stages/<stage>.ron`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct StageParams {
@@ -54,6 +57,20 @@ pub struct StageParams {
     /// random-growth builder ignores it.
     #[serde(default)]
     pub mission: Option<crate::mission::MissionGrammar>,
+    /// How stages are built.
+    #[serde(default)]
+    pub builder: Builder,
+}
+
+/// How a stage is put together.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Builder {
+    /// Random growth from open doors, then the rules are checked.
+    #[default]
+    Random,
+    /// A mission graph is written first, then embedded: chains of library
+    /// chunks, loops closed with connectors.
+    Mission,
 }
 
 /// The way through enemies is the short way, counted in chunks: the
@@ -323,6 +340,7 @@ impl<'a> Assembler<'a> {
     /// Builds the stage for `seed`: retries seeds until one meets every
     /// rule, keeping the best found.
     pub fn build(&self, seed: u64) -> Option<Stage> {
+        let mission = self.stage.builder == Builder::Mission;
         let mut best: Option<(Stage, usize)> = None;
         let p = self.stage;
         for k in 0..p.max_tries.max(p.retries).max(1) as u64 {
@@ -332,7 +350,12 @@ impl<'a> Assembler<'a> {
                 break;
             }
             let s = seed.wrapping_add(k.wrapping_mul(0x9e37_79b9));
-            let Some(mut stage) = self.attempt(s) else {
+            let attempt = if mission {
+                self.embed(s)
+            } else {
+                self.attempt(s)
+            };
+            let Some(mut stage) = attempt else {
                 continue;
             };
             stage.report.seed = seed;
@@ -816,10 +839,20 @@ impl<'a> Assembler<'a> {
         if f.min_chunks_saved > 0 {
             match report.pacifist_chunks {
                 None => broken.push("no way through without fighting".to_string()),
-                Some(q) if !f.met(report.fight_chunks, q) => broken.push(format!(
-                    "fight shortcut: {} chunks against {q}",
-                    report.fight_chunks
-                )),
+                // With a mission the plan fixes the share (the chunks both
+                // ways cross dilute it), so only the saving is judged.
+                Some(q)
+                    if !(if p.builder == Builder::Mission {
+                        q >= report.fight_chunks + f.min_chunks_saved
+                    } else {
+                        f.met(report.fight_chunks, q)
+                    }) =>
+                {
+                    broken.push(format!(
+                        "fight shortcut: {} chunks against {q}",
+                        report.fight_chunks
+                    ))
+                }
                 Some(_) => {}
             }
         }

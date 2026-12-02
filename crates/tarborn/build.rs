@@ -46,13 +46,38 @@ fn main() {
     } else {
         let _ = writeln!(out, "pub const LIBRARY_INDEX: Option<&str> = None;");
     }
-    for (name, dir) in [
-        ("LIBRARY", &library),
-        ("STAGES", &stages),
-        ("TUTORIAL", &tutorial),
+    // The role libraries the mission builder places besides the main one:
+    // their chunks join LIBRARY (ids are unique across sets), and their
+    // indexes are listed by set name.
+    let sets = ["connectors", "forks"];
+    let _ = writeln!(out, "pub const SET_INDEXES: &[(&str, &str)] = &[");
+    for set in sets {
+        let index = assets.join(format!("pcg/{set}.ron"));
+        println!("cargo:rerun-if-changed={}", index.display());
+        println!(
+            "cargo:rerun-if-changed={}",
+            assets.join(format!("chunks/{set}")).display()
+        );
+        if index.exists() {
+            let _ = writeln!(
+                out,
+                "    ({set:?}, include_str!({:?})),",
+                index.to_string_lossy().replace('\\', "/")
+            );
+        }
+    }
+    let _ = writeln!(out, "];");
+    let mut library_files = list(&library);
+    for set in sets {
+        library_files.extend(list(&assets.join(format!("chunks/{set}"))));
+    }
+    for (name, files) in [
+        ("LIBRARY", library_files),
+        ("STAGES", list(&stages)),
+        ("TUTORIAL", list(&tutorial)),
     ] {
         let _ = writeln!(out, "pub const {name}: &[(&str, &str)] = &[");
-        for (id, path) in list(dir) {
+        for (id, path) in files {
             println!("cargo:rerun-if-changed={path}");
             let _ = writeln!(out, "    ({id:?}, include_str!({path:?})),");
         }

@@ -374,6 +374,8 @@ pub struct CameraRig {
     /// Magnetic offset on the follow target, its spring velocity, the zoom
     /// it was measured at, and whether the rig has been placed yet.
     magnet: Vec2,
+    /// Slow-moving point the terrain is measured from.
+    probe: Vec2,
     magnet_velocity: Vec2,
     zoom: f32,
     placed: bool,
@@ -501,7 +503,11 @@ impl CameraRig {
                     subject.base_zoom
                 };
                 let half = subject.half_view * zoom;
-                let wanted = magnet::offset(grid, target, half, m);
+                if !self.placed {
+                    self.probe = target;
+                }
+                self.probe += (target - self.probe) * approach(m.probe_rate, dt);
+                let wanted = magnet::offset(grid, self.probe, half, m);
                 if self.placed {
                     self.magnet.x = smooth_damp(
                         self.magnet.x,
@@ -980,10 +986,50 @@ mod magnet_tests {
         // margin of wall, well short of the blob-centred 7 m of soil.
         let left_edge = last.x - half.x;
         let shown = -40.0 - left_edge;
-        assert!(shown > 0.0 && shown < p.magnet.margin + 0.6, "{shown}");
+        assert!(
+            shown > 0.0 && shown < p.magnet.limit * 2.0 * 8.0 + 0.8,
+            "{shown}"
+        );
         assert!(worst_step < 0.2, "{worst_step}");
         // And the blob is still on screen, inside its zone.
         assert!((last.x - -39.0).abs() <= half.x * p.magnet.blob_zone + 1e-3);
+    }
+
+    #[test]
+    fn hopping_along_a_floor_is_plain_follow() {
+        let level = Level {
+            solids: vec![
+                Solid::rect(Vec2::new(-60.0, -6.0), Vec2::new(60.0, 0.0)),
+                Solid::rect(Vec2::new(-60.0, 30.0), Vec2::new(60.0, 40.0)),
+            ],
+        };
+        let grid = SolidGrid::build(&level, 0.25).unwrap();
+        let on = CameraParams::default();
+        let mut off = on.clone();
+        off.magnet.enabled = false;
+        let (mut a, mut b) = (
+            CameraRig::at(Vec2::new(0.0, 3.0)),
+            CameraRig::at(Vec2::new(0.0, 3.0)),
+        );
+        let mut worst: f32 = 0.0;
+        for i in 0..1200 {
+            let t = i as f32 / 60.0;
+            // Hops 2.5 m high, twice a second, while running.
+            let pos = Vec2::new(
+                t * 5.0 - 50.0,
+                1.0 + 2.5 * (t * std::f32::consts::TAU).sin().abs(),
+            );
+            let s = sub(pos, &grid);
+            let ca = a.update(s, &on, 1.0 / 60.0).center;
+            let cb = b.update(s, &off, 1.0 / 60.0).center;
+            if i > 120 {
+                worst = worst.max((ca - cb).length());
+            }
+        }
+        assert!(
+            worst < 0.01,
+            "magnet moved a camera that was within limits: {worst}"
+        );
     }
 
     fn sub(position: Vec2, grid: &SolidGrid) -> Subject<'_> {

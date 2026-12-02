@@ -181,6 +181,42 @@ impl Mission {
         self.nodes.len() + self.edges.iter().map(|e| e.chunks.0).sum::<usize>()
     }
 
+    /// Edges leaving `name`, as indices.
+    pub fn out_edges(&self, name: &str) -> Vec<usize> {
+        (0..self.edges.len())
+            .filter(|&i| self.edges[i].from == name)
+            .collect()
+    }
+
+    /// The node where the two ways out of the split `name` first come
+    /// together again: the nearest node both can reach.
+    pub fn join_of(&self, name: &str) -> Option<String> {
+        let outs = self.out_edges(name);
+        let reach = |first: usize| -> Vec<(String, usize)> {
+            let mut seen = vec![(self.edges[first].to.clone(), 1usize)];
+            let mut i = 0;
+            while i < seen.len() {
+                let (n, d) = seen[i].clone();
+                for e in self.edges.iter().filter(|e| e.from == n) {
+                    if !seen.iter().any(|s| s.0 == e.to) {
+                        seen.push((e.to.clone(), d + 1));
+                    }
+                }
+                i += 1;
+            }
+            seen
+        };
+        let (a, b) = (reach(*outs.first()?), reach(*outs.get(1)?));
+        a.iter()
+            .filter_map(|(n, da)| {
+                b.iter()
+                    .find(|(m, _)| m == n)
+                    .map(|(_, db)| (da.max(db), n))
+            })
+            .min()
+            .map(|(_, n)| n.clone())
+    }
+
     /// Whether the plan is well formed: unique names, known endpoints, one
     /// start and one exit, the right number of edges at each node, edges
     /// that run the way the blob travels (so every node is on a way from the
@@ -361,6 +397,42 @@ pub struct MissionGrammar {
     /// Rewrites per mission, at least and at most.
     pub rewrites: (usize, usize),
     pub rules: Vec<Rule>,
+    /// How the embedder places the plan.
+    #[serde(default)]
+    pub embed: EmbedParams,
+}
+
+/// How the embedder places a mission: the numbers it searches with.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EmbedParams {
+    /// The longer way of a loop leaves this many of its chunks to
+    /// connectors: it grows real chunks toward the join, then tiles the
+    /// rest of the gap.
+    pub tile_reserve: usize,
+    /// The most connector tiles one loop closure may use.
+    pub max_tiles: usize,
+    /// Placements the tiling search may expand before it gives up.
+    pub expansions: usize,
+    /// Weight multiplier for a candidate chunk that brings a closing way
+    /// one cell nearer the join (and its inverse for one that takes it
+    /// further): steers the long way back to where it has to arrive.
+    pub steer: f32,
+    /// Weight multiplier for a chunk on a way the easy path may take whose
+    /// route is in the stage's easy bands: the easy way is built easy, not
+    /// found easy.
+    pub easy_bias: f32,
+}
+
+impl Default for EmbedParams {
+    fn default() -> Self {
+        Self {
+            tile_reserve: 1,
+            max_tiles: 6,
+            expansions: 300,
+            steer: 3.0,
+            easy_bias: 4.0,
+        }
+    }
 }
 
 impl MissionGrammar {

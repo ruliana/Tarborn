@@ -29,11 +29,10 @@
     // - the easiest way from entrance to exit stays at or below this band,
     max_easy_band: 1,
     // - at least this many ways from entrance to exit, and this many loops,
-    // (min_loops is 0 while the library is a small pilot: with 18 chunks
-    // stages rarely loop back, and the fight shortcut uses a second exit
-    // instead. Back to 1 after the full sweep.)
+    // (the mission builder closes its loops on purpose, so a stage without
+    // one breaks the rules)
     min_paths: 2,
-    min_loops: 0,
+    min_loops: 1,
     // - every harder way is shorter by this share,
     harder_margin: 0.1,
     // - difficulty rises along the way: the mean band of the last third of
@@ -74,6 +73,10 @@
         pacifist_doors: 2,
         spine_share: 0.9,
     ),
+    // How the stage is built. Random: grow chunks from open doors and check
+    // the rules after. Mission: write the plan below first, then place
+    // chunks to realise it, closing loops with connectors.
+    builder: Mission,
     // The mission grammar: the stage's abstract plan, before any chunk is
     // placed (see tarborn_pcg::mission). It starts from a straight spine of
     // `spine` chunks from entrance to the one exit and rewrites edges into

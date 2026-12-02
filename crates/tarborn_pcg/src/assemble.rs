@@ -50,6 +50,10 @@ pub struct StageParams {
     pub exit_pocket: f32,
     pub fight_signs: FightSigns,
     pub fight_shortcut: FightShortcut,
+    /// The mission grammar the mission-graph builder writes plans from; the
+    /// random-growth builder ignores it.
+    #[serde(default)]
+    pub mission: Option<crate::mission::MissionGrammar>,
 }
 
 /// The way through enemies is the short way, counted in chunks: the

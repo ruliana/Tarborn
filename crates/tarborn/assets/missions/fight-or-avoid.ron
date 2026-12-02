@@ -1,0 +1,11 @@
+// A hand-written mission: one loop, fight the short way or avoid the long
+// way, one exit. Chunk counts are ranges; the nodes are single chunks.
+(
+    nodes: [("in", Start), ("split", Fork), ("merge", Fork), ("out", Exit)],
+    edges: [
+        (from: "in", to: "split", chunks: (1, 2)),
+        (from: "split", to: "merge", chunks: (1, 1), way: Fight),
+        (from: "split", to: "merge", chunks: (4, 5), way: Pacifist),
+        (from: "merge", to: "out", chunks: (1, 2)),
+    ],
+)

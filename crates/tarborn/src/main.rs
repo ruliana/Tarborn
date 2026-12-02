@@ -547,10 +547,10 @@ fn draw(
     let lines = !look.filled();
     let ground = Color::srgb(0.55, 0.5, 0.45);
     for solid in game.sim.level.solids.iter().filter(|_| lines) {
-        let first = solid.vertices[0];
+        let outline = solid.outline(tuning.level.arc_tolerance);
+        let first = outline[0];
         gizmos.linestrip_2d(
-            solid
-                .vertices
+            outline
                 .iter()
                 .chain(std::iter::once(&first))
                 .map(|v| *v * PIXELS_PER_METER),
@@ -595,10 +595,10 @@ fn draw(
             tarborn_sim::SurfaceKind::Slippery => Color::srgb(0.3, 0.8, 0.5),
             _ => Color::srgb(0.4, 0.5, 0.95),
         };
-        let first = solid.vertices[0];
+        let outline = solid.outline(tuning.level.arc_tolerance);
+        let first = outline[0];
         gizmos.linestrip_2d(
-            solid
-                .vertices
+            outline
                 .iter()
                 .chain(std::iter::once(&first))
                 .map(|v| *v * PIXELS_PER_METER),

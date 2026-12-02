@@ -39,6 +39,8 @@
     ),
 
     level: (
+        // How far a drawn polygon may stray from the true arc (metres).
+        arc_tolerance: 0.01,
         hazard: (0.82, 0.27, 0.18),
         spike_width: 14.4,
         spike_height: 9.6,

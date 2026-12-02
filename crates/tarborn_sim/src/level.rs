@@ -206,6 +206,23 @@ impl Edge {
         }
     }
 
+    /// The smallest box holding the edge: an arc counts its bulge too.
+    pub fn bounds(&self) -> (Vec2, Vec2) {
+        let (mut lo, mut hi) = (self.from().min(self.to()), self.from().max(self.to()));
+        if let Edge::Arc { center, radius, .. } = *self {
+            // The four extreme points of the circle, where the arc spans them.
+            for turn in 0..4 {
+                let dir = Vec2::from_angle(turn as f32 * std::f32::consts::FRAC_PI_2);
+                let p = center + dir * radius;
+                if self.spans(p) {
+                    lo = lo.min(p);
+                    hi = hi.max(p);
+                }
+            }
+        }
+        (lo, hi)
+    }
+
     /// Points along the edge from its start up to (not including) its end,
     /// close enough that no chord strays from the true edge by more than
     /// `tolerance`. For drawing and for meshes; nothing that decides how
@@ -485,6 +502,14 @@ impl Solid {
         best
     }
 
+    /// The smallest box holding the solid, arcs included.
+    pub fn bounds(&self) -> (Vec2, Vec2) {
+        self.edges().map(|e| e.bounds()).fold(
+            (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)),
+            |(lo, hi), (a, b)| (lo.min(a), hi.max(b)),
+        )
+    }
+
     /// The outline as a polygon whose edges stray from the true outline by at
     /// most `tolerance`: for drawing only.
     pub fn outline(&self, tolerance: f32) -> Vec<Vec2> {
@@ -736,6 +761,14 @@ mod tests {
         let level = Level { solids: vec![hill] };
         assert!(level.line_clear(v(-6.0, 5.0), v(6.0, 5.0)));
         assert!(!level.line_clear(v(-6.0, 2.5), v(6.0, 2.5)));
+    }
+
+    #[test]
+    fn bounds_include_the_bulge_of_an_arc() {
+        let hill = Solid::cap(v(0.0, 0.0), 3.0, 0.2, 2.9, -2.0);
+        let (lo, hi) = hill.bounds();
+        assert!((hi.y - 3.0).abs() < 1e-4 && (lo.y + 2.0).abs() < 1e-4);
+        assert!(hi.x < 3.0 && lo.x > -3.0);
     }
 
     #[test]

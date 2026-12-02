@@ -269,16 +269,10 @@ fn thrown_body_near(sim: &Sim, at: Vec2) -> Option<Vec2> {
 fn nearest_surface(sim: &Sim, at: Vec2, reach: f32) -> Option<(Vec2, Vec2)> {
     let mut best: Option<(f32, Vec2)> = None;
     for solid in &sim.level.solids {
-        let v = &solid.vertices;
-        for i in 0..v.len() {
-            let (a, b) = (v[i], v[(i + 1) % v.len()]);
-            let ab = b - a;
-            let t = ((at - a).dot(ab) / ab.length_squared().max(1e-6)).clamp(0.0, 1.0);
-            let p = a + ab * t;
-            let d = p.distance(at);
-            if d <= reach && best.is_none_or(|(bd, _)| d < bd) {
-                best = Some((d, p));
-            }
+        let p = solid.closest_point(at);
+        let d = p.distance(at);
+        if d <= reach && best.is_none_or(|(bd, _)| d < bd) {
+            best = Some((d, p));
         }
     }
     let (_, point) = best?;

@@ -14,19 +14,12 @@
         lag_compensation: 0.8,  // 0 = camera trails at speed, 1 = no trail
     ),
 
-    // Magnetic limit: only when solid terrain (from the level's real polygons)
-    // would fill more of the screen than `limit`, the view is eased away.
-    // Below the limit the camera is plain follow, untouched.
-    magnet: (
+    // Hard limits: the view never shows more than `inset` metres past the
+    // outer edge of the level's solids (the camera eases to a stop there).
+    // Inside them the camera is plain follow.
+    limits: (
         enabled: true,
-        cell: 0.25,        // grid resolution, metres
-        limit: 0.35,       // most soil allowed at an edge, as a fraction of the screen
-        softness: 0.1,     // knee width, fraction of the screen (bigger = softer)
-        strength: 1.0,     // 1 = the full excess is removed; lower lets some soil in
-        samples: 9,        // rays per screen edge
-        probe_rate: 1.5,   // per second; the measuring point follows slowly so hops don't register
-        smooth_time: 0.8,  // spring time for the pull to settle
-        blob_zone: 0.7,    // the pull never pushes the blob past this fraction of the half-screen
+        inset: 3.0,
     ),
 
     look_ahead: (

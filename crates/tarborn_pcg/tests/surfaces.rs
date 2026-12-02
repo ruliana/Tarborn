@@ -247,3 +247,15 @@ fn a_coat_lies_in_a_bowl_on_its_concave_surface() {
         s.surface == SurfaceKind::Slippery && s.penetration(in_the_coat, 0.0).is_some()
     }));
 }
+
+#[test]
+fn the_smallest_arc_is_never_tighter_than_tar_can_follow() {
+    // The corner rule in feel.ron must let Tar round every arc the chunk
+    // parameters allow; retuning either number keeps this true or fails here.
+    let feel = tarborn_sim::FeelParams::built_in();
+    assert!(
+        ChunkParams::default().min_arc_radius >= feel.tightest_cling_radius(),
+        "min_arc_radius must be at least {}",
+        feel.tightest_cling_radius()
+    );
+}

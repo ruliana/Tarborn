@@ -4,7 +4,7 @@
 //! is a feel parameter.
 
 use glam::Vec2;
-use tarborn_sim::level::arc_points;
+use tarborn_sim::level::{Edge, arc_points};
 use tarborn_sim::{DT, Intent, Level, Sim, Solid, TarModes};
 
 fn v(x: f32, y: f32) -> Vec2 {
@@ -48,11 +48,39 @@ fn block(round: Option<f32>) -> Level {
     }
 }
 
+/// The same block with its top-left corner rounded by an exact arc of
+/// radius `r` (no polygon pieces).
+fn block_exact(r: f32) -> Level {
+    let line = |a: Vec2, b: Vec2| Edge::Line { from: a, to: b };
+    let corner = Edge::arc(
+        v(r, 6.0 - r),
+        r,
+        std::f32::consts::FRAC_PI_2,
+        std::f32::consts::FRAC_PI_2,
+    );
+    Level {
+        solids: vec![
+            Solid::rect(v(-30.0, -2.0), v(30.0, 0.0)),
+            Solid::from_edges(&[
+                line(v(0.0, 0.0), v(8.0, 0.0)),
+                line(v(8.0, 0.0), v(8.0, 6.0)),
+                line(v(8.0, 6.0), corner.from()),
+                corner,
+                line(corner.to(), v(0.0, 0.0)),
+            ]),
+        ],
+    }
+}
+
 /// Starts beside the block's left face, grips and climbs it pushing up and
 /// right, so Tar goes over the top-left edge. Returns whether it got on
 /// top, the highest it got, and whether the sim holds it back.
 fn climb_over(round: Option<f32>, max_open: f32) -> (bool, f32, bool) {
-    let mut sim = Sim::new(block(round), v(-1.0, 0.6));
+    climb(block(round), max_open)
+}
+
+fn climb(level: Level, max_open: f32) -> (bool, f32, bool) {
+    let mut sim = Sim::new(level, v(-1.0, 0.6));
     sim.controller.params.max_open_angle = max_open;
     let mut on_top = false;
     let mut top = 0.0f32;
@@ -128,4 +156,18 @@ fn the_tightest_radius_follows_the_two_numbers() {
     // A round corner of about that radius is the border between holding and going.
     let (over, _, _) = climb_over(Some(r * 3.0), params.max_open_angle);
     assert!(over, "a corner three times the tightest radius passes");
+}
+
+#[test]
+fn an_exact_arc_corner_is_gentle_down_to_the_tightest_radius() {
+    let params = Sim::new(block(None), v(0.0, 0.6)).controller.params;
+    // The tightest arc the editor allows (1 m) must never hold Tar back:
+    // that is what makes a minimum radius safe for the corner rule.
+    let minimum = 1.0;
+    assert!(minimum >= params.tightest_cling_radius());
+    for r in [minimum, 2.0, 4.0] {
+        let (over, _, held) = climb(block_exact(r), params.max_open_angle);
+        assert!(over, "an exact round corner of {r} m lets Tar keep going");
+        assert!(!held, "and does not hold it back ({r} m)");
+    }
 }

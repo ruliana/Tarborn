@@ -291,7 +291,12 @@ impl Edge {
     /// of: the neighbouring edges bound the solid there.
     fn clearance(&self, p: Vec2) -> Option<(Vec2, f32)> {
         match *self {
-            Edge::Line { from, .. } => {
+            Edge::Line { from, to } => {
+                // A segment with no length bounds nothing.
+                // math: a float epsilon (a sliver left by rounding is no edge).
+                if from.distance_squared(to) < 1e-8 {
+                    return None;
+                }
                 let n = self.normal_near(p);
                 Some((n, (p - from).dot(n)))
             }
@@ -301,8 +306,25 @@ impl Edge {
                 sweep,
                 ..
             } => {
-                if !self.spans(p) {
-                    return None;
+                // A concave arc of at most a half turn leaves its disc out of
+                // the solid wherever `p` is, so it bounds everywhere.
+                let concave = (-std::f32::consts::PI..0.0).contains(&sweep);
+                if !concave && !self.spans(p) {
+                    // Past the end of a convex arc of at most a half turn,
+                    // the tangent at the nearer end still bounds the solid,
+                    // as the line of a polygon edge would. Elsewhere the
+                    // neighbouring edges bound it.
+                    if sweep <= 0.0 || sweep > std::f32::consts::PI {
+                        return None;
+                    }
+                    let (a, b) = (self.point_at(0.0), self.point_at(self.length()));
+                    let end = if p.distance_squared(a) <= p.distance_squared(b) {
+                        a
+                    } else {
+                        b
+                    };
+                    let n = (end - center).try_normalize()?;
+                    return Some((n, (p - end).dot(n)));
                 }
                 let n = self.normal_near(p);
                 let d = p.distance(center);
@@ -489,6 +511,15 @@ impl Solid {
 
     /// A solid from outline edges that join end to start, counter-clockwise.
     pub fn from_edges(edges: &[Edge]) -> Self {
+        // Segments with no length (a cap whose rim ends on its base, or the
+        // sliver rounding leaves between an arc's end and the next edge) are
+        // no edges at all.
+        let edges: Vec<Edge> = edges
+            .iter()
+            .copied()
+            .filter(|e| !matches!(e, Edge::Line { from, to } if from.distance_squared(*to) < 1e-8)) // math: a float epsilon
+            .collect();
+        let edges = &edges[..];
         let vertices = edges.iter().map(Edge::from).collect();
         let bulges: Vec<f32> = edges.iter().map(Edge::bulge).collect();
         let bulges = if bulges.iter().all(|b| *b == 0.0) {

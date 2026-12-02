@@ -1,0 +1,76 @@
+(
+    id: "con-025",
+    meta: (
+        seed: 6250372912393906953,
+        derivation: "industrial 1x1: in0=c0.Bottom out1=c0.Low(Left)[b0] | c0 Traverse[b0]",
+        generator: "tarborn_pcg realise v1",
+        set: Some("industrial"),
+        source: Some((
+            grammar: "industrial",
+            shape: "1x1",
+            cells: [(at: (0, 0), portals: [Bottom, Low(Left)], section: Traverse, band: 0, access: [], enemies: [], round: false, seed: 16839827797137734171)],
+            sockets: [(0, Bottom), (0, Low(Left))],
+            bands: [0, 0],
+            links: [],
+            seed: 6250372912393906953,
+        )),
+    ),
+    bounds: ((0.0, 0.0), (22.0, 12.0)),
+    features: [],
+    solids: [
+        Rect((0.0, 11.0), (22.0, 12.0)),
+        Rect((0.0, 5.0), (1.0, 11.25)),
+        Rect((21.0, 1.75), (22.0, 11.25)),
+        Rect((0.0, 0.0), (9.5, 2.0)),
+        Rect((12.5, 0.0), (22.0, 2.0)),
+    ],
+    enemies: [],
+    sockets: [
+        (
+            side: Bottom,
+            at: 11.0,
+            width: 3.0,
+            kind: Drop,
+        ),
+        (
+            side: Left,
+            at: 3.5,
+            width: 3.0,
+            kind: Walk,
+        ),
+    ],
+    reward_slots: [
+        (
+            at: (13.0, 3.2),
+            socket: 0,
+        ),
+        (
+            at: (3.0, 3.2),
+            socket: 1,
+        ),
+    ],
+    routes: [
+        (
+            from: 0,
+            to: 1,
+            scores: Some((diversity: 2.0, complexity: 4.0, difficulty: 0.58297855, novelty: 0.0, length: 217.0)),
+            band: Some(0),
+            shortcut: false,
+            sticky: false,
+            pacifist: Some(Through(length: 217.0)),
+        ),
+        (
+            from: 1,
+            to: 0,
+            scores: Some((diversity: 0.8112781, complexity: 4.0, difficulty: 0.08774386, novelty: 0.0, length: 163.0)),
+            band: Some(0),
+            shortcut: false,
+            sticky: false,
+            pacifist: Some(Through(length: 163.0)),
+        ),
+    ],
+    via: [],
+    spawn: None,
+    view: None,
+    waves: [],
+)

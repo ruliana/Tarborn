@@ -4,13 +4,12 @@
 //! once into a coarse occupancy grid (so L and S shaped chunks, slopes and
 //! arcs all count, not bounding boxes). Each frame, for each of the four
 //! screen edges, a handful of rays measure how deep solid reaches into the
-//! view from that edge. Every side whose depth passes `margin` pulls the
-//! view away from it, through a soft knee: the pull starts `softness` metres
-//! before the edge reaches the terrain and takes over completely once the
-//! depth is `softness` past the margin. Opposite sides cancel, so a narrow
-//! shaft keeps the camera centred. The result is an offset on the camera's
-//! target that outweighs the pull toward the blob (until the blob nears the
-//! edge of the view, see `blob_zone`), so the stop is firm but never a snap.
+//! view from that edge. The camera is left alone while solid fills less of
+//! the view than `limit` (a fraction of the view's size along that axis, so
+//! ordinary play with the floor in view never triggers it). Past the limit
+//! the view is pulled away through a soft knee. Opposite sides cancel. The
+//! probe point is low-passed and the offset is sprung slowly, so hops and
+//! bounces of the blob never reach the camera through this.
 //!
 //! Cost: the grid is built once per level; a frame is a few thousand cell
 //! lookups.
@@ -27,18 +26,21 @@ pub struct MagnetParams {
     pub enabled: bool,
     /// Grid resolution, metres. Smaller follows curves better, costs memory.
     pub cell: f32,
-    /// Metres of terrain still shown at a screen edge once the pull has
-    /// taken over: the ground, ceiling or wall you can see.
-    pub margin: f32,
-    /// Knee width, metres. The pull begins this far before terrain reaches
-    /// `margin` and is full once terrain is this far past it. Bigger is
-    /// softer and starts earlier.
+    /// The most solid allowed to fill the view from an edge, as a fraction
+    /// of the view's size along that axis (0.3 = at most 30%). Below it the
+    /// camera is untouched.
+    pub limit: f32,
+    /// Knee width as a fraction of the view's size: it eases in over this
+    /// much past the limit. Bigger is softer.
     pub softness: f32,
     /// Strength of the pull as a fraction of the excess terrain depth (1 =
-    /// the stop is firm: the full excess is removed; lower lets some in).
+    /// the full excess is removed; lower lets some in).
     pub strength: f32,
     /// Rays per screen edge. More is smoother over ragged terrain.
     pub samples: usize,
+    /// Rate (per second) at which the measuring point follows the blob.
+    /// Low keeps hops and bounces out of the measurement.
+    pub probe_rate: f32,
     /// Spring time (seconds) for the offset to settle on a new value.
     pub smooth_time: f32,
     /// The pull may never move the blob farther than this fraction of the
@@ -51,11 +53,12 @@ impl Default for MagnetParams {
         Self {
             enabled: true,
             cell: 0.25,
-            margin: 1.5,
-            softness: 2.0,
+            limit: 0.35,
+            softness: 0.1,
             strength: 1.0,
             samples: 9,
-            smooth_time: 0.35,
+            probe_rate: 1.5,
+            smooth_time: 0.8,
             blob_zone: 0.7,
         }
     }
@@ -192,33 +195,32 @@ fn fingerprint(level: &Level, cell: f32) -> u64 {
     h
 }
 
-/// Soft knee: 0 below `-w`, the identity above `w`, a smooth quadratic
-/// between (continuous in value and slope).
+/// Soft knee: nothing at or below the limit, easing in quadratically over
+/// `w`, then one for one (continuous in value and slope).
 fn knee(e: f32, w: f32) -> f32 {
-    if w <= 1e-4 {
-        return e.max(0.0);
-    }
-    if e <= -w {
+    if e <= 0.0 {
         0.0
-    } else if e >= w {
-        e
+    } else if w <= 1e-4 || e >= w {
+        e - w.max(0.0) * 0.5
     } else {
-        (e + w) * (e + w) / (4.0 * w)
+        e * e / (2.0 * w)
     }
 }
 
 /// How far to move a view centred on `centre` (half size `half`, metres) so
-/// terrain stays at its margin. Horizontal first, then vertical from the
+/// terrain stays within its limit. Horizontal first, then vertical from the
 /// horizontally shifted view.
 pub fn offset(grid: &SolidGrid, centre: Vec2, half: Vec2, p: &MagnetParams) -> Vec2 {
-    let w = p.softness.max(0.0);
-    let reach = (w - p.margin).max(0.0);
     let mut shift = Vec2::ZERO;
     for axis in [Vec2::X, Vec2::Y] {
         let c = centre + shift;
         let along = axis.perp(); // the edge runs along this
         let h_axis = half.dot(axis.abs());
         let h_along = half.dot(along.abs());
+        // Limits are fractions of the view, so metres per axis.
+        let limit = p.limit * 2.0 * h_axis;
+        let w = p.softness.max(0.0) * 2.0 * h_axis;
+        let reach = 0.0;
         // Signed pull toward +axis: terrain at the low edge pushes up the
         // axis, terrain at the high edge pushes down it.
         let mut pull = 0.0;
@@ -231,7 +233,7 @@ pub fn offset(grid: &SolidGrid, centre: Vec2, half: Vec2, p: &MagnetParams) -> V
                 let from = edge + along * (t * h_along);
                 sum += grid.depth(from, inward, 2.0 * h_axis, reach);
             }
-            let excess = sum / n as f32 - p.margin;
+            let excess = sum / n as f32 - limit;
             pull += -sign * knee(excess, w) * p.strength;
         }
         shift += axis * pull;
@@ -270,15 +272,18 @@ mod tests {
     }
 
     #[test]
-    fn wall_in_view_pulls_to_margin_firmly() {
+    fn wall_in_view_pulls_to_the_limit_firmly() {
         let g = SolidGrid::build(&hall(), 0.25).unwrap();
         let p = params();
         // Camera centred 3 m from the left wall face (x = -40): the view's
         // left edge is 5 m inside the wall.
-        let centre = Vec2::new(-37.0, 10.0);
+        let centre = Vec2::new(-39.0, 10.0);
         let s = offset(&g, centre, HALF, &p);
         let left_depth = (-40.0 - (centre.x + s.x - HALF.x)).abs();
-        assert!((left_depth - p.margin).abs() < 0.3, "{left_depth}");
+        assert!(
+            (left_depth - p.limit * 2.0 * HALF.x).abs() < 0.3 + p.softness * HALF.x,
+            "{left_depth}"
+        );
         assert!(s.y.abs() < 1e-3);
     }
 
@@ -304,7 +309,7 @@ mod tests {
         let g = SolidGrid::build(&hall(), 0.25).unwrap();
         let p = params();
         let s = offset(&g, Vec2::new(-37.0, 2.0), HALF, &p);
-        assert!(s.x > 0.5 && s.y > 0.5, "{s:?}");
+        assert!(s.x > 0.5 && s.y > 0.1, "{s:?}");
         // A shaft exactly as wide as the view: both walls in view equally.
         let shaft = Level {
             solids: vec![

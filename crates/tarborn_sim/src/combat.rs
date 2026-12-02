@@ -7,7 +7,7 @@
 use glam::Vec2;
 
 use crate::controller::{Event, HitKind, Intent};
-use crate::enemy::{EnemyKind, HitOutcome, Out, Senses, State, line_of_sight};
+use crate::enemy::{EnemyKind, HitOutcome, Out, Senses, State};
 use crate::hitbox::{Aim, Attacker, Hitbox, Push, strike};
 use crate::{DT, Sim, TarModes, side};
 
@@ -355,7 +355,6 @@ fn in_view(view: Vec2, a: Vec2, b: Vec2) -> bool {
 fn perceive_and_think(sim: &mut Sim, events: &mut Vec<Event>) {
     let player = sim.blob.center();
     let view = sim.view;
-    let sight_step = sim.enemy_params.sight_step;
     // Where everyone is, before anyone moves.
     let bodies: Vec<(EnemyKind, Vec2, bool)> = sim
         .enemies
@@ -382,15 +381,15 @@ fn perceive_and_think(sim: &mut Sim, events: &mut Vec<Event>) {
         let prey = closest(&|kind, at| {
             archetype.hunts.contains(&kind)
                 && in_view(view, at, enemy.position)
-                && line_of_sight(&sim.level, enemy.position, at, sight_step)
+                && sim.level.line_clear(enemy.position, at)
         });
         let threat = closest(&|kind, at| {
             archetype.fears.contains(&kind)
                 && at.distance(enemy.position) < sim.enemy_params.fear_distance
         });
         let player_airborne = sim.blob.touching_count() == 0;
-        let sees_player = in_view(view, player, enemy.position)
-            && line_of_sight(&sim.level, enemy.position, player, sight_step);
+        let sees_player =
+            in_view(view, player, enemy.position) && sim.level.line_clear(enemy.position, player);
         let senses = Senses {
             player,
             sees_player,
@@ -638,12 +637,7 @@ fn move_projectiles(sim: &mut Sim, events: &mut Vec<Event>) {
         shot.position += shot.velocity * DT;
         shot.life -= DT;
         let (at, shot_radius) = (shot.position, shot.radius);
-        let blocked = shot.life <= 0.0
-            || sim
-                .level
-                .solids
-                .iter()
-                .any(|s| s.penetration(at, shot_radius).is_some());
+        let blocked = shot.life <= 0.0 || sim.level.overlaps(at, shot_radius);
         if blocked {
             sim.projectiles.remove(i);
             continue;
@@ -726,13 +720,21 @@ pub(crate) fn throw(sim: &mut Sim, aim: Vec2, events: &mut Vec<Event>) {
     };
     let facing = sim.controller.facing();
     let c = &sim.combat;
-    let mut direction = aim
+    let aimed = aim
         .try_normalize()
         .filter(|_| aim.length() > sim.controller.params.aim_deadzone)
         .unwrap_or(Vec2::new(facing, c.throw_default_lift).normalize());
-    // A low push: never steeper than `throw_max_lift`.
-    direction.y = direction.y.clamp(-c.throw_max_lift, c.throw_max_lift);
-    direction = direction.normalize_or(Vec2::X * facing);
+    // A low push: never steeper than `throw_max_lift` (the share of the
+    // push that goes up). Straight up has no side of its own, so it goes
+    // the way Tar faces; otherwise this would stay straight up, and a throw
+    // at that angle has no range.
+    let side = if aimed.x == 0.0 {
+        facing
+    } else {
+        aimed.x.signum()
+    };
+    let lift = aimed.y.clamp(-c.throw_max_lift, c.throw_max_lift);
+    let direction = Vec2::new(side * (1.0 - lift * lift).max(0.0).sqrt(), lift);
     sim.controller.spend_charge();
     // The speed that carries it `throw_range` of a screen over level ground.
     // math: the view is half the screen's size.

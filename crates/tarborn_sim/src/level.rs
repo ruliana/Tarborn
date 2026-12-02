@@ -26,10 +26,233 @@ impl SurfaceKind {
     ];
 }
 
-/// A convex, solid polygon. Vertices are counter-clockwise.
+/// One piece of a solid's outline, exactly: a straight segment or a true
+/// circular arc. Collision, normals, rays, lengths and the dressing all ask
+/// this type, so a curve is one thing everywhere and never a polygon with
+/// "enough" corners.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Edge {
+    /// A straight segment. The solid lies on its left.
+    Line { from: Vec2, to: Vec2 },
+    /// A circular arc from `from` to `to`, sweeping `sweep` radians round
+    /// `center` (positive = counter-clockwise, which bows away from a solid on
+    /// the left: a hill or a rounded corner; negative bows into it: the
+    /// surface of a bowl, the solid lies outside the circle).
+    Arc {
+        center: Vec2,
+        radius: f32,
+        /// Direction of `from` seen from `center`, in radians.
+        start: f32,
+        sweep: f32,
+        from: Vec2,
+        to: Vec2,
+    },
+}
+
+impl Edge {
+    /// The edge from `from` to `to` bowed by `bulge` (the tangent of a
+    /// quarter of the sweep, the usual polyline convention; 0 is straight).
+    pub fn new(from: Vec2, to: Vec2, bulge: f32) -> Edge {
+        // math: a float epsilon (a bulge this small is a straight edge).
+        if bulge.abs() < 1e-6 {
+            return Edge::Line { from, to };
+        }
+        let chord = to - from;
+        let length = chord.length();
+        // math: the circle through both ends: R = L (1 + b^2) / 4|b|, and the
+        // centre sits L (1 - b^2) / 4b to the left of the chord's midpoint.
+        let radius = length * (1.0 + bulge * bulge) / (4.0 * bulge.abs()); // math: R = L (1 + b^2) / 4|b|
+        let left = Vec2::new(-chord.y, chord.x) / length.max(f32::EPSILON); // math: a float epsilon
+        let center = (from + to) * 0.5 + left * (length * (1.0 - bulge * bulge) / (4.0 * bulge)); // math: midpoint plus L (1 - b^2) / 4b
+        Edge::Arc {
+            center,
+            radius,
+            start: (from - center).to_angle(),
+            sweep: 4.0 * bulge.atan(), // math: tan(sweep / 4) = bulge
+            from,
+            to,
+        }
+    }
+
+    /// The arc of a circle round `center` from angle `from` sweeping `sweep`.
+    pub fn arc(center: Vec2, radius: f32, from: f32, sweep: f32) -> Edge {
+        Edge::Arc {
+            center,
+            radius,
+            start: from,
+            sweep,
+            from: center + Vec2::from_angle(from) * radius,
+            to: center + Vec2::from_angle(from + sweep) * radius,
+        }
+    }
+
+    pub fn from(&self) -> Vec2 {
+        match *self {
+            Edge::Line { from, .. } | Edge::Arc { from, .. } => from,
+        }
+    }
+
+    pub fn to(&self) -> Vec2 {
+        match *self {
+            Edge::Line { to, .. } | Edge::Arc { to, .. } => to,
+        }
+    }
+
+    /// Length along the edge, in metres.
+    pub fn length(&self) -> f32 {
+        match *self {
+            Edge::Line { from, to } => from.distance(to),
+            Edge::Arc { radius, sweep, .. } => radius * sweep.abs(),
+        }
+    }
+
+    /// The point `s` metres along the edge (clamped to its ends).
+    pub fn point_at(&self, s: f32) -> Vec2 {
+        let t = (s / self.length().max(f32::EPSILON)).clamp(0.0, 1.0); // math: a float epsilon
+        match *self {
+            Edge::Line { from, to } => from.lerp(to, t),
+            Edge::Arc {
+                center,
+                radius,
+                start,
+                sweep,
+                ..
+            } => center + Vec2::from_angle(start + sweep * t) * radius,
+        }
+    }
+
+    /// The outward normal (away from the solid) at the point of the edge
+    /// nearest `p`.
+    pub fn normal_near(&self, p: Vec2) -> Vec2 {
+        match *self {
+            Edge::Line { from, to } => {
+                // Outward normal of a CCW edge is the edge direction rotated clockwise.
+                let edge = to - from;
+                Vec2::new(edge.y, -edge.x).normalize_or_zero()
+            }
+            Edge::Arc { center, sweep, .. } => {
+                let out = (p - center).try_normalize().unwrap_or(Vec2::Y);
+                if sweep > 0.0 { out } else { -out }
+            }
+        }
+    }
+
+    /// Whether the direction from the centre of an arc to `p` lies within
+    /// the arc's sweep.
+    fn spans(&self, p: Vec2) -> bool {
+        match *self {
+            Edge::Line { .. } => true,
+            Edge::Arc {
+                center,
+                start,
+                sweep,
+                ..
+            } => {
+                let a = (p - center).to_angle();
+                let t = if sweep > 0.0 { a - start } else { start - a };
+                t.rem_euclid(std::f32::consts::TAU) <= sweep.abs()
+            }
+        }
+    }
+
+    /// How far `p` is outside the surface this edge bounds, and which way is
+    /// out there; negative inside. `None` for an arc that `p` is not in front
+    /// of: the neighbouring edges bound the solid there.
+    fn clearance(&self, p: Vec2) -> Option<(Vec2, f32)> {
+        match *self {
+            Edge::Line { from, .. } => {
+                let n = self.normal_near(p);
+                Some((n, (p - from).dot(n)))
+            }
+            Edge::Arc {
+                center,
+                radius,
+                sweep,
+                ..
+            } => {
+                if !self.spans(p) {
+                    return None;
+                }
+                let n = self.normal_near(p);
+                let d = p.distance(center);
+                Some((n, if sweep > 0.0 { d - radius } else { radius - d }))
+            }
+        }
+    }
+
+    /// The nearest point of the edge to `p`.
+    pub fn closest_point(&self, p: Vec2) -> Vec2 {
+        match *self {
+            Edge::Line { from, to } => {
+                let d = to - from;
+                let t = ((p - from).dot(d) / d.length_squared().max(f32::EPSILON)).clamp(0.0, 1.0); // math: a float epsilon
+                from + d * t
+            }
+            Edge::Arc {
+                center,
+                radius,
+                from,
+                to,
+                ..
+            } => {
+                if self.spans(p) {
+                    center + (p - center).try_normalize().unwrap_or(Vec2::Y) * radius
+                } else if p.distance_squared(from) < p.distance_squared(to) {
+                    from
+                } else {
+                    to
+                }
+            }
+        }
+    }
+
+    /// Where a ray from `origin` along unit `dir` first meets the edge, as
+    /// the distance along the ray (at most `max`).
+    pub fn raycast(&self, origin: Vec2, dir: Vec2, max: f32) -> Option<f32> {
+        match *self {
+            Edge::Line { from, to } => {
+                let e = to - from;
+                let denom = dir.perp_dot(e);
+                // math: a float epsilon (parallel).
+                if denom.abs() < 1e-9 {
+                    return None;
+                }
+                let w = from - origin;
+                let t = w.perp_dot(e) / denom;
+                let u = w.perp_dot(dir) / denom;
+                ((0.0..=max).contains(&t) && (0.0..=1.0).contains(&u)).then_some(t)
+            }
+            Edge::Arc { center, radius, .. } => {
+                let m = origin - center;
+                let b = m.dot(dir);
+                let c = m.length_squared() - radius * radius;
+                let disc = b * b - c;
+                if disc < 0.0 {
+                    return None;
+                }
+                let root = disc.sqrt();
+                [-b - root, -b + root]
+                    .into_iter()
+                    .filter(|t| (0.0..=max).contains(t) && self.spans(origin + dir * *t))
+                    .min_by(f32::total_cmp)
+            }
+        }
+    }
+}
+
+/// A solid: a closed outline, counter-clockwise (the solid on the left of
+/// every edge), made of line segments and circular arcs. Collision treats it
+/// as the region every edge bounds at once, which is exact for convex
+/// shapes (polygons, caps, rounded corners) and for a curved band narrower
+/// than half a turn (a bowl, an arch, a concave fillet).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Solid {
+    /// The corners, counter-clockwise. Edge `i` runs from `vertices[i]` to
+    /// the next one.
     pub vertices: Vec<Vec2>,
+    /// Per edge, how far it bows (see [`Edge::new`]); empty when every edge is
+    /// straight.
+    pub bulges: Vec<f32>,
     /// What touching it does.
     pub surface: SurfaceKind,
 }
@@ -40,11 +263,28 @@ impl Solid {
     /// # Panics
     /// If there are fewer than three vertices or the winding is not counter-clockwise.
     pub fn new(vertices: Vec<Vec2>) -> Self {
-        assert!(vertices.len() >= 3, "a solid needs at least three vertices");
+        Self::with_bulges(vertices, Vec::new())
+    }
+
+    /// Builds a solid whose edges bow by `bulges` (one per edge, or none).
+    ///
+    /// # Panics
+    /// On too few vertices, a mismatched `bulges`, or clockwise winding.
+    pub fn with_bulges(vertices: Vec<Vec2>, bulges: Vec<f32>) -> Self {
+        assert!(vertices.len() >= 2, "a solid needs at least two vertices");
+        assert!(
+            bulges.is_empty() || bulges.len() == vertices.len(),
+            "one bulge per edge"
+        );
         let solid = Self {
             vertices,
+            bulges,
             surface: SurfaceKind::Plain,
         };
+        assert!(
+            solid.edges().count() >= 3 || !solid.bulges.is_empty(),
+            "a solid needs at least three vertices"
+        );
         assert!(
             solid.signed_area() > 0.0,
             "solid vertices must be counter-clockwise"
@@ -73,37 +313,123 @@ impl Solid {
         Self::new(vertices)
     }
 
+    /// A solid from outline edges that join end to start, counter-clockwise.
+    pub fn from_edges(edges: &[Edge]) -> Self {
+        let bulge = |e: &Edge| match *e {
+            Edge::Line { .. } => 0.0,
+            Edge::Arc { sweep, .. } => (sweep / 4.0).tan(), // math: tan(sweep / 4)
+        };
+        let vertices = edges.iter().map(Edge::from).collect();
+        let bulges: Vec<f32> = edges.iter().map(bulge).collect();
+        let bulges = if bulges.iter().all(|b| *b == 0.0) {
+            Vec::new()
+        } else {
+            bulges
+        };
+        Self::with_bulges(vertices, bulges)
+    }
+
+    /// A round hill: the circle round `center`, between angles `from` and
+    /// `to` (radians), closed by a flat bottom at height `base`.
+    pub fn cap(center: Vec2, radius: f32, from: f32, to: f32, base: f32) -> Self {
+        let rim = Edge::arc(center, radius, from, to - from);
+        let (a, b) = (rim.from(), rim.to());
+        // The chord closes the arc straight across; the base slides it to `base`.
+        Self::from_edges(&[
+            rim,
+            Edge::Line {
+                from: b,
+                to: Vec2::new(b.x, base),
+            },
+            Edge::Line {
+                from: Vec2::new(b.x, base),
+                to: Vec2::new(a.x, base),
+            },
+            Edge::Line {
+                from: Vec2::new(a.x, base),
+                to: a,
+            },
+        ])
+    }
+
+    /// A curved band round `center` from `inner` to `outer` radius over the
+    /// angles `from`..`to` (radians, at most half a turn).
+    pub fn band(center: Vec2, inner: f32, outer: f32, from: f32, to: f32) -> Self {
+        let sweep = to - from;
+        let at = |r: f32, a: f32| center + Vec2::from_angle(a) * r;
+        Self::from_edges(&[
+            Edge::arc(center, outer, from, sweep),
+            Edge::Line {
+                from: at(outer, to),
+                to: at(inner, to),
+            },
+            Edge::arc(center, inner, to, -sweep),
+            Edge::Line {
+                from: at(inner, from),
+                to: at(outer, from),
+            },
+        ])
+    }
+
     /// The same solid with another kind of surface.
     pub fn with_surface(mut self, surface: SurfaceKind) -> Self {
         self.surface = surface;
         self
     }
 
+    /// The outline, edge by edge.
+    pub fn edges(&self) -> impl Iterator<Item = Edge> + '_ {
+        let n = self.vertices.len();
+        (0..n).map(move |i| {
+            Edge::new(
+                self.vertices[i],
+                self.vertices[(i + 1) % n],
+                self.bulges.get(i).copied().unwrap_or(0.0),
+            )
+        })
+    }
+
+    /// The smallest radius of any arc in the outline, if it has one.
+    pub fn min_arc_radius(&self) -> Option<f32> {
+        self.edges()
+            .filter_map(|e| match e {
+                Edge::Arc { radius, .. } => Some(radius),
+                Edge::Line { .. } => None,
+            })
+            .min_by(f32::total_cmp)
+    }
+
     fn signed_area(&self) -> f32 {
         let n = self.vertices.len();
-        (0..n)
+        let polygon: f32 = (0..n)
             .map(|i| self.vertices[i].perp_dot(self.vertices[(i + 1) % n]))
             .sum::<f32>()
             // math: the shoelace formula halves the sum.
-            * 0.5
+            * 0.5;
+        // Each bowed edge adds (or, bowing inward, removes) a circular segment.
+        let segments: f32 = self
+            .edges()
+            .map(|e| match e {
+                Edge::Arc { radius, sweep, .. } => radius * radius * (sweep - sweep.sin()) * 0.5, // math: segment area
+                Edge::Line { .. } => 0.0,
+            })
+            .sum();
+        polygon + segments
     }
 
     /// If `point` (a disc of `radius`) overlaps this solid, returns the outward
     /// surface normal and the penetration depth along it.
     ///
     /// Uses the separating axis of least penetration, which is exact for points
-    /// that are inside the polygon or near a face. Near a convex corner it
-    /// slightly over-pushes, which is harmless for a soft body.
+    /// that are inside the solid or near a face (and an arc is a face whose
+    /// normal turns with the point). Near a convex corner it slightly
+    /// over-pushes, which is harmless for a soft body.
     pub fn penetration(&self, point: Vec2, radius: f32) -> Option<(Vec2, f32)> {
-        let n = self.vertices.len();
         let mut best: Option<(Vec2, f32)> = None;
-        for i in 0..n {
-            let a = self.vertices[i];
-            let b = self.vertices[(i + 1) % n];
-            // Outward normal of a CCW edge is the edge direction rotated clockwise.
-            let edge = b - a;
-            let normal = Vec2::new(edge.y, -edge.x).normalize();
-            let distance = (point - a).dot(normal);
+        for edge in self.edges() {
+            let Some((normal, distance)) = edge.clearance(point) else {
+                continue;
+            };
             if distance >= radius {
                 return None; // Separating axis found: no overlap.
             }
@@ -113,6 +439,21 @@ impl Solid {
             }
         }
         best
+    }
+
+    /// The nearest point of the outline to `p`.
+    pub fn closest_point(&self, p: Vec2) -> Vec2 {
+        self.edges()
+            .map(|e| e.closest_point(p))
+            .min_by(|a, b| a.distance_squared(p).total_cmp(&b.distance_squared(p)))
+            .unwrap_or(p)
+    }
+
+    /// Where a ray first meets the outline, as a distance along `dir`.
+    pub fn raycast(&self, origin: Vec2, dir: Vec2, max: f32) -> Option<f32> {
+        self.edges()
+            .filter_map(|e| e.raycast(origin, dir, max))
+            .min_by(f32::total_cmp)
     }
 }
 
@@ -196,6 +537,60 @@ pub struct Level {
     pub solids: Vec<Solid>,
 }
 
+impl Level {
+    /// Every solid a disc of `radius` at `point` overlaps, with the outward
+    /// normal and depth of each overlap. The one way to ask what is touching.
+    pub fn contacts(&self, point: Vec2, radius: f32) -> impl Iterator<Item = Contact<'_>> {
+        self.solids.iter().filter_map(move |solid| {
+            solid
+                .penetration(point, radius)
+                .map(|(normal, depth)| Contact {
+                    solid,
+                    normal,
+                    depth,
+                })
+        })
+    }
+
+    /// Whether a disc of `radius` at `point` touches any solid.
+    pub fn overlaps(&self, point: Vec2, radius: f32) -> bool {
+        self.contacts(point, radius).next().is_some()
+    }
+
+    /// The deepest contact of a disc of `radius` at `point`, if any.
+    pub fn deepest(&self, point: Vec2, radius: f32) -> Option<Contact<'_>> {
+        self.contacts(point, radius)
+            .max_by(|a, b| a.depth.total_cmp(&b.depth))
+    }
+
+    /// Where a ray from `origin` along unit `dir` first meets a solid's
+    /// outline, as a distance (at most `max`).
+    pub fn raycast(&self, origin: Vec2, dir: Vec2, max: f32) -> Option<f32> {
+        self.solids
+            .iter()
+            .filter_map(|s| s.raycast(origin, dir, max))
+            .min_by(f32::total_cmp)
+    }
+
+    /// True if nothing solid blocks the straight line from `a` to `b`.
+    pub fn line_clear(&self, a: Vec2, b: Vec2) -> bool {
+        let Some(dir) = (b - a).try_normalize() else {
+            return true;
+        };
+        self.raycast(a, dir, a.distance(b)).is_none()
+    }
+}
+
+/// One solid a disc touches: see [`Level::contacts`].
+#[derive(Clone, Copy, Debug)]
+pub struct Contact<'a> {
+    pub solid: &'a Solid,
+    /// Outward normal of the surface touched.
+    pub normal: Vec2,
+    /// How far the disc is into it, in metres.
+    pub depth: f32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -228,6 +623,76 @@ mod tests {
             .filter(|s| s.vertices.iter().any(|v| (v.y - 7.5).abs() < 1e-5))
             .count();
         assert_eq!(top, 1);
+    }
+
+    fn v(x: f32, y: f32) -> Vec2 {
+        Vec2::new(x, y)
+    }
+
+    #[test]
+    fn bulge_edge_is_the_exact_circle() {
+        // A half circle over the chord (-1,0)..(1,0): bulge 1, centre at the origin.
+        let Edge::Arc { center, radius, .. } = Edge::new(v(1.0, 0.0), v(-1.0, 0.0), 1.0) else {
+            panic!("an arc")
+        };
+        assert!(center.length() < 1e-5 && (radius - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn cap_pushes_out_along_the_radius() {
+        let hill = Solid::cap(v(0.0, 0.0), 3.0, 0.2, 2.9, -2.0);
+        // Just inside the top of the hill: pushed straight up by the overlap.
+        let (n, d) = hill.penetration(v(0.0, 2.95), 0.1).unwrap();
+        assert!((n - Vec2::Y).length() < 1e-5 && (d - 0.15).abs() < 1e-4);
+        // At 45 degrees the normal turns with the surface.
+        let p = Vec2::from_angle(0.785) * 2.95;
+        let (n, _) = hill.penetration(p, 0.1).unwrap();
+        assert!((n.to_angle() - 0.785).abs() < 1e-3);
+        assert!(hill.penetration(v(0.0, 3.2), 0.1).is_none());
+    }
+
+    #[test]
+    fn bowl_surface_faces_the_centre() {
+        // The bottom half of a ring: air in the middle, solid outside radius 3.
+        let bowl = Solid::band(
+            v(0.0, 0.0),
+            3.0,
+            4.0,
+            std::f32::consts::PI,
+            std::f32::consts::TAU,
+        );
+        let (n, d) = bowl.penetration(v(0.0, -3.05), 0.1).unwrap();
+        assert!((n - Vec2::Y).length() < 1e-5 && (d - 0.15).abs() < 1e-4);
+        assert!(
+            bowl.penetration(v(0.0, -2.0), 0.1).is_none(),
+            "air in the bowl"
+        );
+        assert!(bowl.penetration(v(0.0, 2.0), 0.1).is_none(), "air above it");
+        assert!(
+            bowl.penetration(v(0.0, -3.5), 0.0).is_some(),
+            "inside the band"
+        );
+        assert!(
+            bowl.penetration(v(0.0, -4.5), 0.1).is_none(),
+            "below the band"
+        );
+    }
+
+    #[test]
+    fn rays_hit_arcs_exactly() {
+        let hill = Solid::cap(v(0.0, 0.0), 3.0, 0.2, 2.9, -2.0);
+        let t = hill.raycast(v(0.0, 6.0), -Vec2::Y, 20.0).unwrap();
+        assert!((t - 3.0).abs() < 1e-4);
+        let level = Level { solids: vec![hill] };
+        assert!(level.line_clear(v(-6.0, 5.0), v(6.0, 5.0)));
+        assert!(!level.line_clear(v(-6.0, 2.5), v(6.0, 2.5)));
+    }
+
+    #[test]
+    fn closest_point_lies_on_the_arc() {
+        let hill = Solid::cap(v(0.0, 0.0), 3.0, 0.2, 2.9, -2.0);
+        let c = hill.closest_point(v(0.0, 7.0));
+        assert!((c - v(0.0, 3.0)).length() < 1e-4);
     }
 
     #[test]

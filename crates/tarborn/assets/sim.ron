@@ -167,7 +167,6 @@
         ledge_probe_ahead: 0.25,
         ledge_probe_below: 0.4,
         ledge_probe_radius: 0.05,
-        sight_step: 0.25,
         patrol_range: 3.0,
         surprise_time: 0.6,
         dizzy_time: 1.5,

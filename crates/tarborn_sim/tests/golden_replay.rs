@@ -213,6 +213,8 @@ fn check(name: &str, sim: Sim, seed: u64, seconds: u64, must_see: &[&str]) {
             trace.counts
         );
     }
+    // NaN never equals itself, so it would hide in a replay that "matches".
+    assert!(!trace.text.contains("NaN"), "{name}: the replay went NaN");
     let hash = fingerprint(&trace.text);
     let dir = trace_dir();
     std::fs::create_dir_all(&dir).ok();

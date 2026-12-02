@@ -54,7 +54,10 @@ fn main() {
     for set in sets {
         let index = assets.join(format!("pcg/{set}.ron"));
         println!("cargo:rerun-if-changed={}", index.display());
-        println!("cargo:rerun-if-changed={}", assets.join(format!("chunks/{set}")).display());
+        println!(
+            "cargo:rerun-if-changed={}",
+            assets.join(format!("chunks/{set}")).display()
+        );
         if index.exists() {
             let _ = writeln!(
                 out,

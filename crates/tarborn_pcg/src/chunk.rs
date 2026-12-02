@@ -752,11 +752,7 @@ fn check_shape(shape: &Shape, params: &ChunkParams) -> Result<(), String> {
     if vertices.len() < 2 {
         return Err("needs at least two corners".to_string());
     }
-    let solid = Solid {
-        vertices: vertices.clone(),
-        bulges: bulges.clone(),
-        surface: SurfaceKind::Plain,
-    };
+    let solid = Solid::unchecked(vertices.clone(), bulges.clone());
     if solid.signed_area() <= 0.0 {
         return Err("corners are not counter-clockwise".to_string());
     }

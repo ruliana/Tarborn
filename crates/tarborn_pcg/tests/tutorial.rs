@@ -36,7 +36,7 @@ fn every_piece_has_a_sign_numbered_in_order() {
 }
 
 #[test]
-fn ramps_and_arcs_make_convex_slices() {
+fn ramps_and_arcs_make_convex_pieces() {
     let params = ChunkParams::default();
     let ramp = Feature::Ramp {
         from: Vec2::new(0.0, 2.0),
@@ -51,11 +51,13 @@ fn ramps_and_arcs_make_convex_slices() {
         to: 340.0,
         thickness: 2.0,
     };
-    // The pieces are as many as the curve's tolerance asks for.
+    // 140 degrees in pieces of at most `arc_piece_degrees`, all exact arcs.
+    let pieces = arc.ground(&params);
     assert_eq!(
-        arc.ground(&params).len(),
-        tarborn_pcg::feature::pieces(140.0, 12.0, &params)
+        pieces.len() as f32,
+        (140.0 / params.arc_piece_degrees).ceil()
     );
+    assert!(pieces.iter().all(|s| s.min_arc_radius().is_some()));
 }
 
 #[test]

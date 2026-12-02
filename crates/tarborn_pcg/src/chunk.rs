@@ -13,6 +13,7 @@ use crate::feature::{self, Feature};
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tarborn_sim::arena::{Arena, Drop};
+use tarborn_sim::level::Edge;
 use tarborn_sim::{Enemy, EnemyKind, Level, Sim, Solid, State, SurfaceKind};
 
 /// The built-in chunk parameters, used when the file on disk can't be read.
@@ -33,15 +34,18 @@ pub struct ChunkParams {
     pub socket_clear_samples: usize,
     /// How far inside the chunk the socket opening is checked, in metres.
     pub socket_clear_inset: f32,
-    /// How far a curve's chord may stray from the circle it stands for, in
-    /// metres: curves are cut into convex pieces fine enough for that.
+    /// The smallest radius any arc may have, in metres. Tar is half a metre
+    /// across and the rules for what it sticks to are about corners, so a
+    /// tighter circle is a corner in disguise; the editor refuses it and
+    /// validation reports it.
+    pub min_arc_radius: f32,
+    /// A curve is made of exact arcs, each spanning at most this many
+    /// degrees (never more than 180, where one arc stops being one convex
+    /// piece).
+    pub arc_piece_degrees: f32,
+    /// How far a drawn polygon may stray from the true arc it stands for, in
+    /// metres. For drawing and meshes only; the simulation uses the arcs.
     pub arc_tolerance: f32,
-    /// No piece of a curve spans more than this many degrees, however small
-    /// the circle.
-    pub arc_max_step_degrees: f32,
-    /// Neighbouring pieces of a curve overlap by this much so the blob rolls
-    /// over the seams without catching.
-    pub arc_overlap: f32,
     /// Spikes stand this deep on the surface they cover, in metres.
     pub spike_height: f32,
     /// Slippery and bouncy coats lie this thick on the surface they cover.
@@ -73,13 +77,17 @@ pub struct Coat {
     pub shape: Shape,
 }
 
-/// A convex polygon, written either as an axis-aligned box or as vertices.
+/// A convex piece of ground, written as an axis-aligned box, as vertices or
+/// as an outline with curved edges.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Shape {
     /// Minimum and maximum corners.
     Rect(Vec2, Vec2),
     /// Vertices in either winding; the polygon must be convex.
     Poly(Vec<Vec2>),
+    /// Counter-clockwise corners whose edges bow by `bulges` (one per edge;
+    /// see `tarborn_sim::level::Edge::new`): exact circular arcs.
+    Curved(Vec<Vec2>, Vec<f32>),
 }
 
 impl Shape {
@@ -89,12 +97,16 @@ impl Shape {
         match self {
             Shape::Rect(min, max) => Solid::rect(*min, *max),
             Shape::Poly(vertices) => Solid::convex(vertices.clone()),
+            Shape::Curved(vertices, bulges) => Solid::with_bulges(vertices.clone(), bulges.clone()),
         }
     }
 
     /// The most compact shape that builds exactly `solid`.
     pub fn from_solid(solid: &Solid) -> Self {
         let v = &solid.vertices;
+        if !solid.bulges.is_empty() {
+            return Shape::Curved(v.clone(), solid.bulges.clone());
+        }
         if v.len() == 4 {
             let (min, max) = (v[0], v[2]);
             if min.x < max.x && min.y < max.y && Solid::rect(min, max) == *solid {
@@ -107,7 +119,7 @@ impl Shape {
     pub fn vertices(&self) -> Vec<Vec2> {
         match self {
             Shape::Rect(min, max) => Solid::rect(*min, *max).vertices,
-            Shape::Poly(vertices) => vertices.clone(),
+            Shape::Poly(vertices) | Shape::Curved(vertices, _) => vertices.clone(),
         }
     }
 }
@@ -424,6 +436,7 @@ impl Chunk {
         let ground = self.solids.iter().map(|s| match s {
             Shape::Rect(a, b) => Feature::Rect(*a, *b),
             Shape::Poly(v) => Feature::Poly(v.clone()),
+            Shape::Curved(v, b) => Feature::Curved(v.clone(), b.clone()),
         });
         let hazards = self.hazards.iter().map(|s| Feature::Hazard(s.vertices()));
         let coats = self
@@ -475,7 +488,7 @@ impl Chunk {
             ("coat", &coats),
         ] {
             for (i, shape) in shapes.iter().enumerate() {
-                if let Err(e) = check_convex(&shape.vertices()) {
+                if let Err(e) = check_shape(shape, params) {
                     problems.push(format!("{what} {i}: {e}"));
                 }
             }
@@ -484,7 +497,7 @@ impl Chunk {
         let solids: Vec<Solid> = self
             .solids
             .iter()
-            .filter(|s| check_convex(&s.vertices()).is_ok())
+            .filter(|s| check_shape(s, params).is_ok())
             .map(Shape::solid)
             .collect();
         let inside_solid = |p: Vec2| solids.iter().any(|s| s.penetration(p, 0.0).is_some());
@@ -723,6 +736,45 @@ pub fn solid_bounds(level: &Level) -> (Vec2, Vec2) {
         max = max.max(*v);
     }
     (min, max)
+}
+
+fn check_shape(shape: &Shape, params: &ChunkParams) -> Result<(), String> {
+    let Shape::Curved(vertices, bulges) = shape else {
+        return check_convex(&shape.vertices());
+    };
+    if bulges.len() != vertices.len() {
+        return Err(format!(
+            "{} corners but {} bulges",
+            vertices.len(),
+            bulges.len()
+        ));
+    }
+    if vertices.len() < 2 {
+        return Err("needs at least two corners".to_string());
+    }
+    let solid = Solid {
+        vertices: vertices.clone(),
+        bulges: bulges.clone(),
+        surface: SurfaceKind::Plain,
+    };
+    if solid.signed_area() <= 0.0 {
+        return Err("corners are not counter-clockwise".to_string());
+    }
+    for edge in solid.edges() {
+        if let Edge::Arc { radius, sweep, .. } = edge {
+            if radius < params.min_arc_radius - params.snap_epsilon {
+                return Err(format!(
+                    "an arc of radius {radius:.2} m is tighter than {} m",
+                    params.min_arc_radius
+                ));
+            }
+            // math: half a turn in radians.
+            if sweep.abs() > std::f32::consts::PI + 1e-4 {
+                return Err("an arc sweeps more than half a turn".to_string());
+            }
+        }
+    }
+    Ok(())
 }
 
 fn check_convex(vertices: &[Vec2]) -> Result<(), String> {

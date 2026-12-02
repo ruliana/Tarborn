@@ -206,6 +206,32 @@ impl Edge {
         }
     }
 
+    /// Points along the edge from its start up to (not including) its end,
+    /// close enough that no chord strays from the true edge by more than
+    /// `tolerance`. For drawing and for meshes; nothing that decides how
+    /// things move may use it.
+    pub fn flatten(&self, tolerance: f32) -> Vec<Vec2> {
+        match *self {
+            Edge::Line { from, .. } => vec![from],
+            Edge::Arc {
+                center,
+                radius,
+                start,
+                sweep,
+                ..
+            } => {
+                // math: a chord of angle a strays r (1 - cos(a / 2)) from its arc.
+                let step = 2.0 * (1.0 - (tolerance / radius).min(1.0)).acos();
+                let n = (sweep.abs() / step.max(f32::EPSILON)).ceil().max(1.0) as usize; // math: a float epsilon
+                (0..n)
+                    .map(|i| {
+                        center + Vec2::from_angle(start + sweep * i as f32 / n as f32) * radius
+                    })
+                    .collect()
+            }
+        }
+    }
+
     /// Where a ray from `origin` along unit `dir` first meets the edge, as
     /// the distance along the ray (at most `max`).
     pub fn raycast(&self, origin: Vec2, dir: Vec2, max: f32) -> Option<f32> {
@@ -371,6 +397,23 @@ impl Solid {
         ])
     }
 
+    /// A pie slice: the circle round `center` between angles `from` and `to`
+    /// (radians, at most half a turn).
+    pub fn wedge(center: Vec2, radius: f32, from: f32, to: f32) -> Self {
+        let rim = Edge::arc(center, radius, from, to - from);
+        Self::from_edges(&[
+            rim,
+            Edge::Line {
+                from: rim.to(),
+                to: center,
+            },
+            Edge::Line {
+                from: center,
+                to: rim.from(),
+            },
+        ])
+    }
+
     /// The same solid with another kind of surface.
     pub fn with_surface(mut self, surface: SurfaceKind) -> Self {
         self.surface = surface;
@@ -399,7 +442,8 @@ impl Solid {
             .min_by(f32::total_cmp)
     }
 
-    fn signed_area(&self) -> f32 {
+    /// The area the outline encloses, negative when it runs clockwise.
+    pub fn signed_area(&self) -> f32 {
         let n = self.vertices.len();
         let polygon: f32 = (0..n)
             .map(|i| self.vertices[i].perp_dot(self.vertices[(i + 1) % n]))
@@ -439,6 +483,12 @@ impl Solid {
             }
         }
         best
+    }
+
+    /// The outline as a polygon whose edges stray from the true outline by at
+    /// most `tolerance`: for drawing only.
+    pub fn outline(&self, tolerance: f32) -> Vec<Vec2> {
+        self.edges().flat_map(|e| e.flatten(tolerance)).collect()
     }
 
     /// The nearest point of the outline to `p`.

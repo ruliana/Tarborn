@@ -51,7 +51,7 @@ fn merged_solids_cover_the_raster_exactly() {
             .filter_map(|s| match s {
                 Shape::Rect(a, b) => Some((*a, *b)),
                 // Inclined and curved solids sit on the boxes, not in them.
-                Shape::Poly(_) => None,
+                Shape::Poly(_) | Shape::Curved(..) => None,
             })
             .collect();
         for y in 0..raster.height {

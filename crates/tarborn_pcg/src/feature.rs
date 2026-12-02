@@ -16,7 +16,7 @@
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tarborn_sim::SurfaceKind;
-use tarborn_sim::level::arc_points;
+use tarborn_sim::level::Solid;
 
 use crate::chunk::{ChunkParams, Shape};
 
@@ -76,6 +76,9 @@ pub enum Feature {
     Rect(Vec2, Vec2),
     /// A convex polygon of solid ground.
     Poly(Vec<Vec2>),
+    /// A convex piece of ground with curved edges: counter-clockwise corners
+    /// and the bulge of each edge (see `tarborn_sim::level::Edge::new`).
+    Curved(Vec<Vec2>, Vec<f32>),
     /// A slope: the top edge runs from `from` to `to`, and the solid goes
     /// straight down (or up, when `base` is higher) from it to the height
     /// `base`. Any angle.
@@ -133,6 +136,7 @@ impl Feature {
         match self {
             Feature::Rect(a, b) => Feature::Rect(*a + by, *b + by),
             Feature::Poly(v) => Feature::Poly(all(v)),
+            Feature::Curved(v, bulges) => Feature::Curved(all(v), bulges.clone()),
             Feature::Ramp { from, to, base } => Feature::Ramp {
                 from: *from + by,
                 to: *to + by,
@@ -173,17 +177,15 @@ impl Feature {
         }
     }
 
-    /// The convex polygons of ground this feature is made of (none for
-    /// hazards).
-    pub fn ground(&self, p: &ChunkParams) -> Vec<Vec<Vec2>> {
+    /// The convex pieces of ground this feature is made of (none for
+    /// hazards). Curves are exact arcs, never cut into straight pieces.
+    pub fn ground(&self, p: &ChunkParams) -> Vec<Solid> {
         match self {
-            Feature::Rect(min, max) => vec![vec![
-                *min,
-                Vec2::new(max.x, min.y),
-                *max,
-                Vec2::new(min.x, max.y),
-            ]],
-            Feature::Poly(vertices) => vec![vertices.clone()],
+            Feature::Rect(min, max) => vec![Solid::rect(*min, *max)],
+            Feature::Poly(vertices) => vec![Solid::convex(vertices.clone())],
+            Feature::Curved(vertices, bulges) => {
+                vec![Solid::with_bulges(vertices.clone(), bulges.clone())]
+            }
             Feature::Ramp { from, to, base } => {
                 let mut polygon =
                     vec![*from, *to, Vec2::new(to.x, *base), Vec2::new(from.x, *base)];
@@ -192,7 +194,7 @@ impl Feature {
                 if polygon.len() > 1 && polygon[0] == polygon[polygon.len() - 1] {
                     polygon.pop();
                 }
-                vec![polygon]
+                vec![Solid::convex(polygon)]
             }
             Feature::Cap {
                 center,
@@ -200,20 +202,13 @@ impl Feature {
                 from,
                 to,
                 base,
-            } => {
-                let segments = pieces((to - from).abs(), *radius, p);
-                let mut polygon = arc_points(
-                    *center,
-                    *radius,
-                    from.to_radians(),
-                    to.to_radians(),
-                    segments,
-                );
-                let (first, last) = (polygon[0], polygon[polygon.len() - 1]);
-                polygon.push(Vec2::new(last.x, *base));
-                polygon.push(Vec2::new(first.x, *base));
-                vec![polygon]
-            }
+            } => vec![Solid::cap(
+                *center,
+                *radius,
+                from.to_radians(),
+                to.to_radians(),
+                *base,
+            )],
             Feature::Arc {
                 center,
                 radius,
@@ -227,7 +222,7 @@ impl Feature {
 
     /// The convex polygons of hazard this feature is made of, given the
     /// ground it may stand on.
-    pub fn hazards(&self, ground: &[Vec<Vec2>], p: &ChunkParams) -> Vec<Vec<Vec2>> {
+    pub fn hazards(&self, ground: &[Solid], p: &ChunkParams) -> Vec<Vec<Vec2>> {
         match self {
             Feature::Hazard(v) => vec![v.clone()],
             Feature::Surface {
@@ -240,7 +235,7 @@ impl Feature {
 
     /// The convex slabs of coated surface this feature is made of, given
     /// the ground it may lie on.
-    pub fn coats(&self, ground: &[Vec<Vec2>], p: &ChunkParams) -> Vec<(SurfaceKind, Vec<Vec2>)> {
+    pub fn coats(&self, ground: &[Solid], p: &ChunkParams) -> Vec<(SurfaceKind, Vec<Vec2>)> {
         match self {
             Feature::Patch(kind, v) => vec![(*kind, v.clone())],
             Feature::Surface { property, path } => property
@@ -257,19 +252,9 @@ impl Feature {
     }
 }
 
-/// How many convex pieces a curve of `sweep` degrees at `radius` is cut
-/// into: fine enough that no piece's chord strays from the circle by more
-/// than `arc_tolerance`, and no piece spans more than `arc_max_step_degrees`.
-pub fn pieces(sweep: f32, radius: f32, p: &ChunkParams) -> usize {
-    let radius = radius.abs().max(1e-3);
-    let by_tolerance = 2.0 * (1.0 - (p.arc_tolerance / radius).min(1.0)).acos();
-    let step = by_tolerance
-        .to_degrees()
-        .min(p.arc_max_step_degrees)
-        .max(1.0);
-    (sweep.abs() / step).ceil().max(1.0) as usize
-}
-
+/// A curved band round `center`, from angle `from` to angle `to` (degrees)
+/// as exact arcs, in pieces of at most `arc_piece_degrees` each. A band
+/// that reaches the centre is a pie.
 fn band(
     center: Vec2,
     radius: f32,
@@ -277,36 +262,25 @@ fn band(
     to: f32,
     thickness: f32,
     p: &ChunkParams,
-) -> Vec<Vec<Vec2>> {
+) -> Vec<Solid> {
     let (a, b) = (radius, radius + thickness);
     let (inner, outer) = (a.min(b).max(0.0), a.max(b));
-    let sweep = to - from;
-    if outer <= inner || sweep.abs() < 1e-3 {
+    let (lo, hi) = (from.min(to), from.max(to));
+    // math: a float epsilon (nothing to build).
+    if outer <= inner || hi - lo < 1e-3 {
         return Vec::new();
     }
-    let n = pieces(sweep, outer, p);
-    let overlap = (p.arc_overlap / outer).to_degrees();
-    let point = |r: f32, deg: f32| center + Vec2::from_angle(deg.to_radians()) * r;
+    let n = ((hi - lo) / p.arc_piece_degrees.clamp(1.0, 180.0))
+        .ceil()
+        .max(1.0) as usize;
     (0..n)
         .map(|i| {
-            let a0 = from + sweep * i as f32 / n as f32;
-            let a1 = from + sweep * (i + 1) as f32 / n as f32;
-            // Widen each piece a hair so neighbours overlap and the blob
-            // rolls over the seams without catching.
-            let (a0, a1) = if sweep > 0.0 {
-                (a0 - overlap * (i > 0) as u8 as f32, a1)
-            } else {
-                (a0, a1 + overlap * (i > 0) as u8 as f32)
-            };
+            let a0 = (lo + (hi - lo) * i as f32 / n as f32).to_radians();
+            let a1 = (lo + (hi - lo) * (i + 1) as f32 / n as f32).to_radians();
             if inner == 0.0 {
-                vec![center, point(outer, a0), point(outer, a1)]
+                Solid::wedge(center, outer, a0, a1)
             } else {
-                vec![
-                    point(inner, a0),
-                    point(outer, a0),
-                    point(outer, a1),
-                    point(inner, a1),
-                ]
+                Solid::band(center, inner, outer, a0, a1)
             }
         })
         .collect()
@@ -317,7 +291,7 @@ fn band(
 fn laid(
     path: &[Vec2],
     property: SurfaceProperty,
-    ground: &[Vec<Vec2>],
+    ground: &[Solid],
     params: &ChunkParams,
 ) -> Vec<Vec<Vec2>> {
     let depth = property.depth(params);
@@ -334,14 +308,14 @@ fn laid(
 /// The stretches of the spike edge `a`..`b` that have ground under them.
 /// The edge is looked at one grid cell at a time: just behind the middle of
 /// the cell (the side away from the open air) must be inside a polygon.
-fn standing(ground: &[Vec<Vec2>], a: Vec2, b: Vec2, p: &ChunkParams) -> Vec<(Vec2, Vec2)> {
+fn standing(ground: &[Solid], a: Vec2, b: Vec2, p: &ChunkParams) -> Vec<(Vec2, Vec2)> {
     let dir = (b - a).normalize_or_zero();
     let back = Vec2::new(dir.y, -dir.x) * p.surface_probe;
     let n = ((a.distance(b) / p.cell).ceil() as usize).max(1);
     let at = |i: usize| a + (b - a) * (i as f32 / n as f32);
     let held = |i: usize| {
         let behind = (at(i) + at(i + 1)) * 0.5 - back;
-        ground.iter().any(|g| inside(g, behind))
+        ground.iter().any(|g| g.penetration(behind, 0.0).is_some())
     };
     let mut runs = Vec::new();
     let mut start = None;
@@ -356,17 +330,6 @@ fn standing(ground: &[Vec<Vec2>], a: Vec2, b: Vec2, p: &ChunkParams) -> Vec<(Vec
         }
     }
     runs
-}
-
-/// Whether `p` is inside the convex polygon `v`, in either winding.
-pub fn inside(v: &[Vec2], p: Vec2) -> bool {
-    let n = v.len();
-    if n < 3 {
-        return false;
-    }
-    let side = |i: usize| (v[(i + 1) % n] - v[i]).perp_dot(p - v[i]);
-    let signs: Vec<f32> = (0..n).map(side).collect();
-    signs.iter().all(|&s| s >= 0.0) || signs.iter().all(|&s| s <= 0.0)
 }
 
 /// What the features compile to. Each polygon keeps the number of the
@@ -385,11 +348,11 @@ fn shape(vertices: Vec<Vec2>) -> Shape {
 /// The one place features become polygons.
 pub fn compile(features: &[Feature], p: &ChunkParams) -> Compiled {
     let mut out = Compiled::default();
-    let mut ground: Vec<Vec<Vec2>> = Vec::new();
+    let mut ground: Vec<Solid> = Vec::new();
     for (i, f) in features.iter().enumerate() {
-        for poly in f.ground(p) {
-            ground.push(poly.clone());
-            out.solids.push((i, as_shape(f, poly)));
+        for solid in f.ground(p) {
+            out.solids.push((i, as_shape(f, &solid)));
+            ground.push(solid);
         }
     }
     for (i, f) in features.iter().enumerate() {
@@ -404,10 +367,10 @@ pub fn compile(features: &[Feature], p: &ChunkParams) -> Compiled {
 }
 
 /// A box stays a box, so files and the checker see what was drawn.
-fn as_shape(f: &Feature, poly: Vec<Vec2>) -> Shape {
+fn as_shape(f: &Feature, solid: &Solid) -> Shape {
     match f {
         Feature::Rect(a, b) => Shape::Rect(*a, *b),
-        _ => shape(poly),
+        _ => Shape::from_solid(solid),
     }
 }
 
@@ -415,7 +378,7 @@ fn as_shape(f: &Feature, poly: Vec<Vec2>) -> Shape {
 /// ground under it stays as its own feature, the rest goes. Returns whether
 /// anything changed.
 pub fn prune(features: &mut Vec<Feature>, p: &ChunkParams) -> bool {
-    let ground: Vec<Vec<Vec2>> = features.iter().flat_map(|f| f.ground(p)).collect();
+    let ground: Vec<Solid> = features.iter().flat_map(|f| f.ground(p)).collect();
     let mut out = Vec::with_capacity(features.len());
     let mut changed = false;
     for f in features.drain(..) {

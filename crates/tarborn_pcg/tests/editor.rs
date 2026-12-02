@@ -106,11 +106,11 @@ fn slopes_are_one_ramp_either_way_up() {
             base: 1.0
         }
     );
-    // Compiled, it is the right triangle.
+    // Compiled, it is the right triangle (corners counter-clockwise).
     let Shape::Poly(up) = &e.chunk.solids[4] else {
         panic!()
     };
-    assert_eq!(up, &vec![V(6.0, 1.0), V(10.0, 3.0), V(10.0, 1.0)]);
+    assert_eq!(up, &vec![V(10.0, 1.0), V(10.0, 3.0), V(6.0, 1.0)]);
 }
 
 /// A half-round hill of radius 4 on the floor at x = 10.
@@ -119,16 +119,21 @@ fn dome(e: &mut Editor) -> bool {
 }
 
 #[test]
-fn an_arc_is_one_feature_cut_into_convex_pieces_by_one_rule() {
+fn an_arc_is_one_feature_made_of_exact_arcs() {
     let mut e = blank();
     let (n, f) = (e.chunk.solids.len(), e.chunk.features.len());
     assert!(dome(&mut e));
     assert_eq!(e.chunk.features.len(), f + 1);
-    let pieces = e.chunk.solids.len() - n;
-    // Fine enough for the tolerance, and never past the step cap.
+    // Half a turn in pieces of at most `arc_piece_degrees`, every one an
+    // exact arc of the circle.
     let p = ChunkParams::default();
-    assert_eq!(pieces, tarborn_pcg::feature::pieces(180.0, 4.0, &p));
-    assert!(pieces as f32 >= 180.0 / p.arc_max_step_degrees);
+    let pieces = e.chunk.solids.len() - n;
+    assert_eq!(pieces as f32, (180.0 / p.arc_piece_degrees).ceil());
+    for shape in &e.chunk.solids[n..] {
+        assert!(matches!(shape, Shape::Curved(..)), "{shape:?}");
+        let radius = shape.solid().min_arc_radius().unwrap();
+        assert!((radius - 4.0).abs() < 1e-4, "{radius}");
+    }
     assert!(e.problems().is_empty(), "{:?}", e.problems());
     // Deleting it takes every piece.
     assert!(e.delete_at(V(10.0, 4.0)));
@@ -158,14 +163,21 @@ fn arcs_follow_three_points_and_a_thickness_in_squares() {
     assert_eq!((from, to), (0.0, -270.0));
     // Two squares thick is one metre on a half-metre grid.
     assert!(e.add_arc_points(V(10.0, 1.0), V(14.0, 1.0), V(10.0, 5.0), 2, false));
-    let Shape::Poly(p) = &e.chunk.solids[n] else {
+    let inner = e.chunk.solids[n].solid().min_arc_radius().unwrap();
+    assert!((inner - 3.0).abs() < 1e-3, "{inner}");
+    // An arc tighter than the minimum radius is refused, and a strip that
+    // would leave one on its inside is filled to the centre instead.
+    let min = ChunkParams::default().min_arc_radius;
+    assert!(
+        e.arc_points(V(10.0, 1.0), V(10.0 + min * 0.5, 1.0), V(10.0, 5.0), false)
+            .is_none()
+    );
+    let Some(Feature::Arc { thickness, .. }) =
+        e.arc_feature(V(10.0, 1.0), V(14.0, 1.0), V(10.0, 5.0), 7, false)
+    else {
         panic!()
     };
-    let inner = p
-        .iter()
-        .map(|v| v.distance(V(10.0, 1.0)))
-        .fold(f32::MAX, f32::min);
-    assert!((inner - 3.0).abs() < 1e-3, "{inner}");
+    assert_eq!(thickness, -4.0);
     // Zero squares fills it.
     assert!(e.add_arc_points(V(10.0, 1.0), V(14.0, 1.0), V(10.0, 5.0), 0, false));
     // Nonsense: no radius, or no sweep.
@@ -392,9 +404,11 @@ fn a_generated_chunk_is_adopted_into_features_without_changing_what_it_is() {
 #[test]
 fn the_rules_that_must_agree_do_agree() {
     let (chunk, editor) = (ChunkParams::default(), EditorParams::default());
-    // An arc piece never turns more than the spike corner limit, so a curve
-    // is one surface for the spikes.
-    assert!(editor.surface_corner_degrees > chunk.arc_max_step_degrees);
+    // The edges the editor lays spikes along are an arc drawn as chords. At
+    // the tightest arc no chord turns more than the spike corner limit, so a
+    // curve is one surface for the spikes.
+    let step = 2.0 * (1.0 - chunk.arc_tolerance / chunk.min_arc_radius).acos();
+    assert!(editor.surface_corner_degrees > step.to_degrees());
     // The generator's spikes stand as deep as the editor's.
     let realise = tarborn_pcg::RealiseParams::default();
     assert_eq!(realise.spike_height, chunk.spike_height);

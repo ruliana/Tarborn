@@ -12,14 +12,16 @@
     socket_clear_samples: 9,
     // How far inside the chunk that check looks.
     socket_clear_inset: 0.25,
-    // Curves (arcs, hills, bowls) are cut into convex pieces: fine enough that
-    // a piece's chord stays within this many metres of the circle...
-    arc_tolerance: 0.02,
-    // ...and never wider than this many degrees, however small the circle.
-    arc_max_step_degrees: 15.0,
-    // Neighbouring pieces overlap by this much so the blob rolls over the
-    // seams without catching.
-    arc_overlap: 0.02,
+    // The smallest radius any arc may have. Tar is half a metre across and
+    // what it sticks to is decided by corners, so a tighter circle is a
+    // corner in disguise. The editor refuses it, validation reports it.
+    min_arc_radius: 1.0,
+    // Curves (arcs, hills, bowls) are exact arcs, each spanning at most this
+    // many degrees (never more than 180).
+    arc_piece_degrees: 90.0,
+    // How far a drawn polygon may stray from the true arc, in metres. Only
+    // for drawing, meshes and the editor's edge-finding.
+    arc_tolerance: 0.01,
     // Spikes stand this deep on the surface they cover, in metres.
     spike_height: 0.3,
     // Slippery and bouncy coats lie this thick on the surface they cover.

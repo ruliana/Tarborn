@@ -14,6 +14,7 @@ use std::path::Path;
 
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
+use tarborn_sim::level::Edge;
 use tarborn_sim::{EnemyKind, State};
 
 use crate::chunk::{
@@ -391,40 +392,44 @@ impl Editor {
         self.edit(|e| e.chunk.features.push(arc))
     }
 
-    /// Every stretch of ground edge with open air in front of it, as
-    /// `(from, to)` with the air on the right.
-    fn open_edges(&self) -> Vec<(Vec2, Vec2)> {
-        let p = &self.params;
-        let mut edges: Vec<(Vec2, Vec2)> = Vec::new();
-        for solid in &self.chunk.solids {
-            let mut v = corners(solid, self.chunk_params.arc_tolerance);
-            let area: f32 = (0..v.len())
-                .map(|i| v[i].perp_dot(v[(i + 1) % v.len()]))
-                .sum();
-            if area < 0.0 {
-                v.reverse();
-            }
-            for i in 0..v.len() {
-                let (a, b) = (v[i], v[(i + 1) % v.len()]);
-                if (b - a).length() < 1e-4 {
+    /// Every stretch of ground edge with open air in front of it, with the
+    /// air on the right. Arcs stay arcs.
+    fn open_edges(&self) -> Vec<Edge> {
+        let (p, cp) = (&self.params, &self.chunk_params);
+        let mut edges: Vec<Edge> = Vec::new();
+        for shape in &self.chunk.solids {
+            for edge in shape.solid().edges() {
+                let len = edge.length();
+                if len < 1e-4 {
                     continue;
                 }
                 // The stretch of the edge with open air in front of it:
                 // what is left once every solid's share of the edge, seen
-                // from just outside it, is taken away.
-                let n =
-                    Vec2::new(b.y - a.y, a.x - b.x).normalize() * self.chunk_params.surface_probe;
-                let mut buried: Vec<(f32, f32)> = self
-                    .chunk
-                    .solids
-                    .iter()
-                    .filter_map(|s| clip(s, a + n, b + n, self.chunk_params.arc_tolerance))
-                    .collect();
-                buried.sort_by(|x, y| x.0.total_cmp(&y.0));
+                // from just outside it, is taken away. As fractions of it.
+                let buried = match edge {
+                    Edge::Line { from, to } => {
+                        let n = edge.right_at(0.0) * cp.surface_probe;
+                        let mut spans: Vec<(f32, f32)> = self
+                            .chunk
+                            .solids
+                            .iter()
+                            .filter_map(|s| clip(s, from + n, to + n, cp.arc_tolerance))
+                            .collect();
+                        spans.sort_by(|x, y| x.0.total_cmp(&y.0));
+                        spans
+                    }
+                    Edge::Arc { .. } => self.buried_spans(&edge),
+                };
                 let mut seen = 0.0;
                 for (lo, hi) in buried.into_iter().chain([(1.0, 1.0)]) {
-                    if lo > seen && (lo - seen) * (b - a).length() > p.join_tolerance {
-                        edges.push((a + (b - a) * seen, a + (b - a) * lo));
+                    if lo > seen && (lo - seen) * len > p.join_tolerance {
+                        edges.push(match edge {
+                            Edge::Line { from, to } => Edge::Line {
+                                from: from + (to - from) * seen,
+                                to: from + (to - from) * lo,
+                            },
+                            _ => edge.part(seen * len, lo * len),
+                        });
                     }
                     seen = seen.max(hi);
                 }
@@ -433,16 +438,61 @@ impl Editor {
         edges
     }
 
+    /// The stretches of a curved edge (as fractions of it) with solid ground
+    /// just in front of them, found by looking along it one eighth of a grid
+    /// cell at a time and closing in on each change.
+    fn buried_spans(&self, edge: &Edge) -> Vec<(f32, f32)> {
+        let cp = &self.chunk_params;
+        let len = edge.length();
+        let solids: Vec<tarborn_sim::Solid> = self.chunk.solids.iter().map(Shape::solid).collect();
+        let covered = |t: f32| {
+            let s = t * len;
+            let at = edge.point_at(s) + edge.right_at(s) * cp.surface_probe;
+            solids.iter().any(|g| g.penetration(at, 0.0).is_some())
+        };
+        // math: an eighth of a cell, and a bisection deep enough to settle.
+        let steps = ((len / (cp.cell / 8.0)).ceil() as usize).max(1);
+        let mut spans = Vec::new();
+        let mut state = covered(0.0);
+        let mut start = 0.0;
+        for i in 1..=steps {
+            let (t0, t1) = ((i - 1) as f32 / steps as f32, i as f32 / steps as f32);
+            let now = covered(t1);
+            if now != state {
+                let (mut lo, mut hi) = (t0, t1);
+                for _ in 0..24 {
+                    let mid = (lo + hi) * 0.5; // math: bisection
+                    if covered(mid) == state {
+                        lo = mid;
+                    } else {
+                        hi = mid;
+                    }
+                }
+                let change = (lo + hi) * 0.5; // math: bisection
+                if now {
+                    start = change;
+                } else {
+                    spans.push((start, change));
+                }
+                state = now;
+            }
+        }
+        if state {
+            spans.push((start, 1.0));
+        }
+        spans
+    }
+
     /// The ground surface under `at` as a chain of edges, each running with
     /// open air on its right. It follows the surface round slight bends
-    /// (arc pieces, ground made of several boxes) and stops at the first
-    /// angle sharper than `surface_corner_degrees`.
-    pub fn surface_at(&self, at: Vec2) -> Option<Vec<(Vec2, Vec2)>> {
+    /// (arcs, ground made of several boxes) and stops at the first angle
+    /// sharper than `surface_corner_degrees`.
+    pub fn surface_at(&self, at: Vec2) -> Option<Vec<Edge>> {
         let p = &self.params;
         let edges = self.open_edges();
-        let start = edges
+        let start = *edges
             .iter()
-            .map(|&e| (e, distance_to_segment(at, e.0, e.1)))
+            .map(|e| (e, e.closest_point(at).distance(at)))
             .filter(|(_, d)| *d <= p.pick_radius)
             .min_by(|a, b| a.1.total_cmp(&b.1))?
             .0;
@@ -451,36 +501,49 @@ impl Editor {
         // Forward from the end of the chain, then backward from its start.
         for forward in [true, false] {
             for _ in 0..edges.len() {
-                let (a, b) = if forward {
+                let last = if forward {
                     chain[chain.len() - 1]
                 } else {
                     chain[0]
                 };
-                let (joint, dir) = if forward { (b, b - a) } else { (a, b - a) };
+                let (joint, dir) = if forward {
+                    (last.to(), last.tangent_at(last.length()))
+                } else {
+                    (last.from(), last.tangent_at(0.0))
+                };
                 let next = edges
                     .iter()
-                    .filter_map(|&(c, d)| {
-                        if distance_to_segment(joint, c, d) > tol {
+                    .filter_map(|c| {
+                        if c.closest_point(joint).distance(joint) > tol {
                             return None;
                         }
                         // The piece of that edge past the joint.
-                        let piece = if forward { (joint, d) } else { (c, joint) };
-                        let along = piece.1 - piece.0;
-                        if along.length() <= tol {
+                        let s = c.nearest_s(joint);
+                        let piece = if forward {
+                            c.part(s, c.length())
+                        } else {
+                            c.part(0.0, s)
+                        };
+                        if piece.length() <= tol {
                             return None;
                         }
-                        let cos = dir.normalize().dot(along.normalize());
-                        (cos >= corner && (c, d) != (a, b)).then_some((piece, cos))
+                        let heading = if forward {
+                            piece.tangent_at(0.0)
+                        } else {
+                            piece.tangent_at(piece.length())
+                        };
+                        let cos = dir.dot(heading);
+                        (cos >= corner && *c != last).then_some((piece, cos))
                     })
                     .max_by(|x, y| x.1.total_cmp(&y.1))
                     .map(|(piece, _)| piece);
                 let Some(piece) = next else { break };
                 // Round a closed outline, stop where it began.
-                let closes = if forward { piece.1 } else { piece.0 }.distance(if forward {
-                    chain[0].0
+                let closes = if forward {
+                    piece.to().distance(chain[0].from())
                 } else {
-                    chain[chain.len() - 1].1
-                }) <= tol;
+                    piece.from().distance(chain[chain.len() - 1].to())
+                } <= tol;
                 if forward {
                     chain.push(piece);
                 } else {
@@ -507,15 +570,14 @@ impl Editor {
         let Some(chain) = self.surface_at(at) else {
             return false;
         };
-        let lengths: Vec<f32> = chain.iter().map(|(a, b)| a.distance(*b)).collect();
+        let lengths: Vec<f32> = chain.iter().map(Edge::length).collect();
         let along = |q: Vec2| {
             let mut best = (f32::INFINITY, 0.0);
             let mut done = 0.0;
-            for (&(a, b), &len) in chain.iter().zip(&lengths) {
-                let t = ((q - a).dot(b - a) / (len * len)).clamp(0.0, 1.0);
-                let d = q.distance(a + (b - a) * t);
+            for (edge, &len) in chain.iter().zip(&lengths) {
+                let d = edge.closest_point(q).distance(q);
                 if d < best.0 {
-                    best = (d, done + t * len);
+                    best = (d, done + edge.nearest_s(q));
                 }
                 done += len;
             }
@@ -529,24 +591,27 @@ impl Editor {
             }
             None => (0.0, total),
         };
-        let mut path: Vec<Vec2> = Vec::new();
+        let mut parts: Vec<Edge> = Vec::new();
         let mut done = 0.0;
-        for (&(a, b), &len) in chain.iter().zip(&lengths) {
+        for (edge, &len) in chain.iter().zip(&lengths) {
             let (from, to) = ((lo - done).max(0.0), (hi - done).min(len));
             done += len;
             if to <= from {
                 continue;
             }
-            let dir = (b - a) / len;
-            if path.is_empty() {
-                path.push(a + dir * from);
-            }
-            path.push(a + dir * to);
+            parts.push(edge.part(from, to));
         }
-        if path.len() < 2 {
+        if parts.is_empty() {
             return false;
         }
-        self.edit(|e| e.chunk.features.push(Feature::Surface { property, path }))
+        let (path, bulges) = feature::edges_path(&parts);
+        self.edit(|e| {
+            e.chunk.features.push(Feature::Surface {
+                property,
+                path,
+                bulges,
+            })
+        })
     }
 
     // ----- things in the chunk -----
@@ -822,13 +887,6 @@ fn clip(shape: &Shape, a: Vec2, b: Vec2, tolerance: f32) -> Option<(f32, f32)> {
         }
     }
     (lo < hi).then_some((lo, hi))
-}
-
-/// How far `p` is from the segment `a`..`b`.
-fn distance_to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
-    let ab = b - a;
-    let t = ((p - a).dot(ab) / ab.length_squared().max(f32::EPSILON)).clamp(0.0, 1.0);
-    p.distance(a + ab * t)
 }
 
 /// Whether `p` is inside the convex shape.

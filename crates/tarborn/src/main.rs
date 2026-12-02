@@ -571,12 +571,10 @@ fn draw(
     // Spikes: a zigzag along the top of each hazard.
     let spike = Color::srgb(0.95, 0.25, 0.25);
     for hazard in sim.hazards.iter().filter(|_| lines) {
-        let corners: Vec<Vec2> = hazard
-            .vertices
-            .iter()
-            .map(|v| *v * PIXELS_PER_METER)
+        let teeth: Vec<[Vec2; 3]> = visuals::spike_teeth(hazard, 0.3)
+            .into_iter()
+            .map(|t| t.map(|v| v * PIXELS_PER_METER))
             .collect();
-        let teeth = visuals::spike_teeth(&corners, 0.3 * PIXELS_PER_METER);
         let points = teeth
             .iter()
             .flat_map(|t| [t[0], t[2]])

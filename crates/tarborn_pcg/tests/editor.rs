@@ -189,11 +189,9 @@ fn hazard_span(e: &Editor) -> (Vec2, Vec2) {
     let mut lo = Vec2::splat(f32::MAX);
     let mut hi = Vec2::splat(f32::MIN);
     for h in &e.chunk.hazards {
-        let Shape::Poly(v) = h else { panic!("{h:?}") };
-        for p in v {
-            lo = lo.min(*p);
-            hi = hi.max(*p);
-        }
+        let (a, b) = h.solid().bounds();
+        lo = lo.min(a);
+        hi = hi.max(b);
     }
     (lo, hi)
 }

@@ -25,7 +25,7 @@ use bevy::render::extract_component::ExtractComponent;
 use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
 use bevy::sprite_render::{AlphaMode2d, Material2d, Material2dPlugin};
-use tarborn_sim::{AttackPhase, Attacker, Enemy, Event, HitKind, Sim, State};
+use tarborn_sim::{AttackPhase, Attacker, Enemy, Event, HitKind, Sim, Solid, State};
 
 use crate::toggles::{AddToggle, Toggles};
 use crate::{Game, InputLatch, PIXELS_PER_METER, Room};
@@ -388,12 +388,10 @@ fn level_fill(sim: &Sim, tuning: &VisualTuning, lines: &Lines) -> Fill {
     // Spikes as filled teeth.
     let hazard = srgb(look.hazard);
     for spikes in &sim.hazards {
-        let corners: Vec<Vec2> = spikes
-            .vertices
-            .iter()
-            .map(|v| *v * PIXELS_PER_METER)
-            .collect();
-        let teeth = spike_teeth(&corners, look.spike_width);
+        let teeth = spike_teeth(spikes, look.spike_width / PIXELS_PER_METER)
+            .into_iter()
+            .map(|t| t.map(|v| v * PIXELS_PER_METER))
+            .collect::<Vec<_>>();
         let w = teeth.first().map_or(1.0, |t| t[0].distance(t[1]));
         let tooth = |k: usize| teeth[k];
         let teeth = teeth.len();
@@ -419,29 +417,31 @@ fn level_fill(sim: &Sim, tuning: &VisualTuning, lines: &Lines) -> Fill {
 
 /// The teeth of a spike hazard. A hazard is a convex shape whose first edge
 /// is the base it stands on (a box's bottom, or a strip hugging a slope or
-/// an arc); teeth about `width` wide stand along that edge, pointing to the
-/// shape's far side. Works in whatever unit the corners are in.
-pub(crate) fn spike_teeth(corners: &[Vec2], width: f32) -> Vec<[Vec2; 3]> {
-    let [a, b, ..] = corners[..] else {
+/// an arc); teeth about `width` wide stand along that edge, following an arc
+/// as it curves, and point to the shape's far side. Works in whatever unit
+/// the solid and `width` are in.
+pub(crate) fn spike_teeth(hazard: &Solid, width: f32) -> Vec<[Vec2; 3]> {
+    let Some(base) = hazard.edges().next() else {
         return Vec::new();
     };
-    let base = b - a;
     let len = base.length();
     if len <= f32::EPSILON {
         return Vec::new();
     }
-    let dir = base / len;
-    let up = Vec2::new(-dir.y, dir.x);
-    let height = corners
+    // How far the hazard stands off its base.
+    let height = hazard
+        .vertices
         .iter()
-        .map(|c| (*c - a).dot(up))
+        .map(|v| v.distance(base.closest_point(*v)))
         .fold(0.0_f32, f32::max);
     let count = (len / width).ceil().max(1.0) as usize;
-    let step = base / count as f32;
+    let at = |k: usize| len * k as f32 / count as f32;
     (0..count)
         .map(|k| {
-            let p = a + step * k as f32;
-            [p, p + step, p + step * 0.5 + up * height]
+            let mid = (at(k) + at(k + 1)) * 0.5; // math: the middle of the tooth
+            // The base's left is into the hazard: the way the teeth point.
+            let tip = base.point_at(mid) - base.right_at(mid) * height;
+            [base.point_at(at(k)), base.point_at(at(k + 1)), tip]
         })
         .collect()
 }

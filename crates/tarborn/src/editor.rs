@@ -1442,8 +1442,16 @@ fn editor_draw(
     }
     // Spikes: the surface they would cover, lit before the click.
     if s.tool == Tool::Surface && s.drag.is_none() {
-        for (a, b) in s.editor.surface_at(world).unwrap_or_default() {
-            preview.line(&mut gizmos, px(a), px(b));
+        let tolerance = s.editor.chunk_params.arc_tolerance;
+        for edge in s.editor.surface_at(world).unwrap_or_default() {
+            let points: Vec<Vec2> = edge
+                .flatten(tolerance)
+                .into_iter()
+                .chain([edge.to()])
+                .collect();
+            for w in points.windows(2) {
+                preview.line(&mut gizmos, px(w[0]), px(w[1]));
+            }
         }
     }
     if let Some(drag) = s.drag {

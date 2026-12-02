@@ -98,6 +98,129 @@ impl Edge {
         }
     }
 
+    /// The bulge that makes [`Edge::new`] draw this edge (0 when straight).
+    pub fn bulge(&self) -> f32 {
+        match *self {
+            Edge::Line { .. } => 0.0,
+            Edge::Arc { sweep, .. } => (sweep / 4.0).tan(), // math: tan(sweep / 4)
+        }
+    }
+
+    /// The same edge run the other way (the solid is then on its right).
+    pub fn reversed(&self) -> Edge {
+        match *self {
+            Edge::Line { from, to } => Edge::Line { from: to, to: from },
+            Edge::Arc {
+                center,
+                radius,
+                start,
+                sweep,
+                from,
+                to,
+            } => Edge::Arc {
+                center,
+                radius,
+                start: start + sweep,
+                sweep: -sweep,
+                from: to,
+                to: from,
+            },
+        }
+    }
+
+    /// The direction of travel `s` metres along the edge.
+    pub fn tangent_at(&self, s: f32) -> Vec2 {
+        match *self {
+            Edge::Line { from, to } => (to - from).normalize_or_zero(),
+            Edge::Arc { start, sweep, .. } => {
+                let t = (s / self.length().max(f32::EPSILON)).clamp(0.0, 1.0); // math: a float epsilon
+                Vec2::from_angle(start + sweep * t).perp() * sweep.signum()
+            }
+        }
+    }
+
+    /// The right-hand normal of the direction of travel `s` metres along:
+    /// for an edge with open air on its right, the way out.
+    pub fn right_at(&self, s: f32) -> Vec2 {
+        let t = self.tangent_at(s);
+        Vec2::new(t.y, -t.x)
+    }
+
+    /// How far along the edge (in metres) the point nearest `p` lies.
+    pub fn nearest_s(&self, p: Vec2) -> f32 {
+        match *self {
+            Edge::Line { from, to } => {
+                let d = to - from;
+                ((p - from).dot(d) / d.length().max(f32::EPSILON)).clamp(0.0, d.length()) // math: a float epsilon
+            }
+            Edge::Arc {
+                radius,
+                start,
+                sweep,
+                center,
+                ..
+            } => {
+                let a = (self.closest_point(p) - center).to_angle();
+                let t = if sweep > 0.0 { a - start } else { start - a };
+                (t.rem_euclid(std::f32::consts::TAU) * radius).min(self.length())
+            }
+        }
+    }
+
+    /// The part of the edge between `s0` and `s1` metres along it.
+    pub fn part(&self, s0: f32, s1: f32) -> Edge {
+        let (from, to) = (self.point_at(s0), self.point_at(s1));
+        match *self {
+            Edge::Line { .. } => Edge::Line { from, to },
+            Edge::Arc {
+                center,
+                radius,
+                start,
+                sweep,
+                ..
+            } => {
+                let len = self.length().max(f32::EPSILON); // math: a float epsilon
+                let (t0, t1) = ((s0 / len).clamp(0.0, 1.0), (s1 / len).clamp(0.0, 1.0));
+                Edge::Arc {
+                    center,
+                    radius,
+                    start: start + sweep * t0,
+                    sweep: sweep * (t1 - t0),
+                    from,
+                    to,
+                }
+            }
+        }
+    }
+
+    /// The edge moved `distance` metres to the right of its direction of
+    /// travel (concentric for an arc). `None` if an arc would shrink to
+    /// nothing.
+    pub fn offset(&self, distance: f32) -> Option<Edge> {
+        match *self {
+            Edge::Line { from, to } => {
+                let d = (to - from).normalize_or_zero();
+                let n = Vec2::new(d.y, -d.x) * distance;
+                Some(Edge::Line {
+                    from: from + n,
+                    to: to + n,
+                })
+            }
+            Edge::Arc {
+                center,
+                radius,
+                start,
+                sweep,
+                ..
+            } => {
+                // Counter-clockwise travel has its centre on the left, so the
+                // right is away from it.
+                let r = radius + distance * sweep.signum();
+                (r > 0.0).then(|| Edge::arc(center, r, start, sweep))
+            }
+        }
+    }
+
     /// Length along the edge, in metres.
     pub fn length(&self) -> f32 {
         match *self {
@@ -110,7 +233,15 @@ impl Edge {
     pub fn point_at(&self, s: f32) -> Vec2 {
         let t = (s / self.length().max(f32::EPSILON)).clamp(0.0, 1.0); // math: a float epsilon
         match *self {
-            Edge::Line { from, to } => from.lerp(to, t),
+            Edge::Line { from, to } => {
+                // Walked from the start along the unit direction, so a
+                // straight run on the grid lands exactly on grid points.
+                if s >= self.length() {
+                    to
+                } else {
+                    from + (to - from) / self.length() * s.max(0.0)
+                }
+            }
             Edge::Arc {
                 center,
                 radius,
@@ -358,12 +489,8 @@ impl Solid {
 
     /// A solid from outline edges that join end to start, counter-clockwise.
     pub fn from_edges(edges: &[Edge]) -> Self {
-        let bulge = |e: &Edge| match *e {
-            Edge::Line { .. } => 0.0,
-            Edge::Arc { sweep, .. } => (sweep / 4.0).tan(), // math: tan(sweep / 4)
-        };
         let vertices = edges.iter().map(Edge::from).collect();
-        let bulges: Vec<f32> = edges.iter().map(bulge).collect();
+        let bulges: Vec<f32> = edges.iter().map(Edge::bulge).collect();
         let bulges = if bulges.iter().all(|b| *b == 0.0) {
             Vec::new()
         } else {
@@ -761,6 +888,36 @@ mod tests {
         let level = Level { solids: vec![hill] };
         assert!(level.line_clear(v(-6.0, 5.0), v(6.0, 5.0)));
         assert!(!level.line_clear(v(-6.0, 2.5), v(6.0, 2.5)));
+    }
+
+    #[test]
+    fn edges_reverse_offset_and_split_exactly() {
+        // A hill's top runs counter-clockwise with the air on its right.
+        let top = Edge::arc(v(0.0, 0.0), 3.0, 0.0, 1.0);
+        let up = top.offset(0.5).unwrap();
+        let Edge::Arc { radius, .. } = up else {
+            panic!()
+        };
+        assert!((radius - 3.5).abs() < 1e-5);
+        let Edge::Arc { radius, sweep, .. } = top.reversed() else {
+            panic!()
+        };
+        assert!((radius - 3.0).abs() < 1e-5 && (sweep + 1.0).abs() < 1e-6);
+        // A bowl's surface runs the other way round; the air is on its right
+        // too, and an offset into the air shrinks the circle.
+        let bowl = Edge::arc(v(0.0, 0.0), 3.0, 0.0, -1.0);
+        let Edge::Arc { radius, .. } = bowl.offset(0.5).unwrap() else {
+            panic!()
+        };
+        assert!((radius - 2.5).abs() < 1e-5);
+        // The right-hand normal points out of a hill and into a bowl's air.
+        assert!((top.right_at(0.0) - Vec2::X).length() < 1e-5);
+        assert!((bowl.right_at(0.0) + Vec2::X).length() < 1e-5);
+        // Halves join up, and the nearest point finds its length back.
+        let (a, b) = (top.part(0.0, 1.5), top.part(1.5, top.length()));
+        assert!(a.to().distance(b.from()) < 1e-5);
+        assert!((top.nearest_s(top.point_at(1.2)) - 1.2).abs() < 1e-4);
+        assert!((a.length() + b.length() - top.length()).abs() < 1e-5);
     }
 
     #[test]

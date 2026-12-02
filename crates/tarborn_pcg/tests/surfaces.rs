@@ -103,3 +103,147 @@ fn the_surfaces_room_loads_and_has_every_property() {
     assert!(chunk.coats.iter().any(|c| c.kind == SurfaceKind::Bouncy));
     assert!(!chunk.hazards.is_empty());
 }
+
+/// A half-round hill of radius 4 on the floor at x = 10, solid inside.
+fn dome(e: &mut Editor) {
+    assert!(e.add_arc_points(V(10.0, 1.0), V(14.0, 1.0), V(6.0, 1.0), 0, false));
+}
+
+#[test]
+fn spikes_and_coats_follow_an_arc_exactly() {
+    let mut e = blank();
+    dome(&mut e);
+    // The whole curved surface, from the top of the hill.
+    assert!(e.add_surface(SurfaceProperty::Spikes, V(10.0, 5.0), None));
+    assert!(e.add_surface(SurfaceProperty::Bouncy, V(10.0, 5.0), Some(V(11.0, 4.9))));
+    let spikes = ChunkParams::default().spike_height;
+    assert!(!e.chunk.hazards.is_empty() && !e.chunk.coats.is_empty());
+    // Every spike slab is two exact arcs, 4 m and 4 m + the spike height
+    // round the hill's centre; none is a polygon.
+    for shape in &e.chunk.hazards {
+        let solid = shape.solid();
+        let mut radii: Vec<f32> = solid
+            .edges()
+            .filter_map(|edge| match edge {
+                tarborn_sim::level::Edge::Arc { radius, center, .. } => {
+                    assert!(center.distance(V(10.0, 1.0)) < 1e-3, "{center}");
+                    Some(radius)
+                }
+                _ => None,
+            })
+            .collect();
+        radii.sort_by(f32::total_cmp);
+        assert_eq!(radii.len(), 2, "{shape:?}");
+        assert!((radii[0] - 4.0).abs() < 1e-3 && (radii[1] - 4.0 - spikes).abs() < 1e-3);
+    }
+    assert!(e.problems().is_empty(), "{:?}", e.problems());
+    // The spikes are in the simulation, and standing on the surface hurts.
+    let sim = e.chunk.sim();
+    // (Off the seam between two pieces, which a point of no size can miss.)
+    let on_top = V(10.0, 1.0) + Vec2::from_angle(80f32.to_radians()) * (4.0 + 0.5 * spikes);
+    assert!(
+        sim.hazards
+            .iter()
+            .any(|h| h.penetration(on_top, 0.0).is_some())
+    );
+    assert!(
+        !sim.hazards
+            .iter()
+            .any(|h| h.penetration(V(10.0, 4.5), 0.0).is_some())
+    );
+}
+
+#[test]
+fn arc_surfaces_survive_saving_and_loading_and_the_ground_going() {
+    let mut e = blank();
+    dome(&mut e);
+    assert!(e.add_surface(SurfaceProperty::Slippery, V(10.0, 5.0), None));
+    let loaded = Chunk::from_ron(&e.chunk.to_ron()).unwrap();
+    assert_eq!(loaded.features, e.chunk.features);
+    assert_eq!(loaded.coats, e.chunk.coats);
+    // Take the hill away: the oil goes with the ground it lay on.
+    assert!(e.delete_at(V(10.0, 4.0)));
+    assert!(e.chunk.coats.is_empty());
+    assert!(
+        !e.chunk
+            .features
+            .iter()
+            .any(|f| matches!(f, Feature::Surface { .. }))
+    );
+    assert!(e.problems().is_empty(), "{:?}", e.problems());
+}
+
+#[test]
+fn an_arcs_underside_takes_coats_too() {
+    let mut e = blank();
+    // The bottom half of a round band round (10, 8), solid inside: its
+    // outside faces down, and the air is below it.
+    assert!(e.add_arc_points(V(10.0, 8.0), V(6.0, 8.0), V(14.0, 8.0), 2, false));
+    assert!(e.add_surface(SurfaceProperty::Slippery, V(10.0, 4.0), None));
+    assert!(!e.chunk.coats.is_empty());
+    let coat = ChunkParams::default().coat_height;
+    for c in &e.chunk.coats {
+        let solid = c.shape.solid();
+        let mut radii: Vec<f32> = solid
+            .edges()
+            .filter_map(|edge| match edge {
+                tarborn_sim::level::Edge::Arc { radius, .. } => Some(radius),
+                _ => None,
+            })
+            .collect();
+        radii.sort_by(f32::total_cmp);
+        assert!((radii[0] - 4.0).abs() < 1e-3 && (radii[1] - 4.0 - coat).abs() < 1e-3);
+    }
+    // The coat hangs just below the lowest point.
+    let sim = e.chunk.sim();
+    let below = V(10.0, 8.0) + Vec2::from_angle(260f32.to_radians()) * (4.0 + 0.5 * coat);
+    assert!(
+        sim.level
+            .solids
+            .iter()
+            .any(|s| { s.surface == SurfaceKind::Slippery && s.penetration(below, 0.0).is_some() })
+    );
+}
+
+#[test]
+fn a_coat_lies_in_a_bowl_on_its_concave_surface() {
+    use tarborn_sim::level::Edge;
+    let mut e = blank();
+    // A bowl: the bottom half of a band outside radius 4 round (10, 8).
+    // Its surface runs right to left, so the air is on the right.
+    e.chunk.features.push(Feature::Arc {
+        center: V(10.0, 8.0),
+        radius: 4.0,
+        from: 180.0,
+        to: 360.0,
+        thickness: 1.0,
+    });
+    let bowl = Edge::arc(V(10.0, 8.0), 4.0, 0.0, -std::f32::consts::PI);
+    e.chunk.features.push(Feature::Surface {
+        property: SurfaceProperty::Slippery,
+        path: vec![bowl.from(), bowl.to()],
+        bulges: vec![bowl.bulge()],
+    });
+    e.chunk.compile(&ChunkParams::default());
+    assert!(!e.chunk.coats.is_empty());
+    let coat = ChunkParams::default().coat_height;
+    for c in &e.chunk.coats {
+        let mut radii: Vec<f32> = c
+            .shape
+            .solid()
+            .edges()
+            .filter_map(|edge| match edge {
+                Edge::Arc { radius, .. } => Some(radius),
+                _ => None,
+            })
+            .collect();
+        radii.sort_by(f32::total_cmp);
+        // Between the surface and the air above it: 4 m and 4 m less the coat.
+        assert!((radii[1] - 4.0).abs() < 1e-3 && (radii[0] - 4.0 + coat).abs() < 1e-3);
+    }
+    let sim = e.chunk.sim();
+    let in_the_coat = V(10.0, 8.0) + Vec2::from_angle(260f32.to_radians()) * (4.0 - 0.5 * coat);
+    assert!(sim.level.solids.iter().any(|s| {
+        s.surface == SurfaceKind::Slippery && s.penetration(in_the_coat, 0.0).is_some()
+    }));
+}

@@ -16,7 +16,7 @@
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tarborn_sim::SurfaceKind;
-use tarborn_sim::level::Solid;
+use tarborn_sim::level::{Edge, Solid};
 
 use crate::chunk::{ChunkParams, Shape};
 
@@ -113,6 +113,11 @@ pub enum Feature {
     Surface {
         property: SurfaceProperty,
         path: Vec<Vec2>,
+        /// How each stretch of the path bows (one per stretch; see
+        /// `tarborn_sim::level::Edge::new`). Empty when every stretch is
+        /// straight, as in older files.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        bulges: Vec<f32>,
     },
     /// A convex polygon that hurts on touch, as the generator writes them.
     Hazard(Vec<Vec2>),
@@ -168,9 +173,14 @@ impl Feature {
                 to: *to,
                 thickness: *thickness,
             },
-            Feature::Surface { property, path } => Feature::Surface {
+            Feature::Surface {
+                property,
+                path,
+                bulges,
+            } => Feature::Surface {
                 property: *property,
                 path: all(path),
+                bulges: bulges.clone(),
             },
             Feature::Hazard(v) => Feature::Hazard(all(v)),
             Feature::Patch(kind, v) => Feature::Patch(*kind, all(v)),
@@ -220,28 +230,38 @@ impl Feature {
         }
     }
 
-    /// The convex polygons of hazard this feature is made of, given the
+    /// The convex pieces of hazard this feature is made of, given the
     /// ground it may stand on.
-    pub fn hazards(&self, ground: &[Solid], p: &ChunkParams) -> Vec<Vec<Vec2>> {
+    pub fn hazards(&self, ground: &[Solid], p: &ChunkParams) -> Vec<Shape> {
         match self {
-            Feature::Hazard(v) => vec![v.clone()],
+            Feature::Hazard(v) => vec![Shape::Poly(v.clone())],
             Feature::Surface {
                 property: SurfaceProperty::Spikes,
                 path,
-            } => laid(path, SurfaceProperty::Spikes, ground, p),
+                bulges,
+            } => laid(
+                &path_edges(path, bulges),
+                SurfaceProperty::Spikes,
+                ground,
+                p,
+            ),
             _ => Vec::new(),
         }
     }
 
     /// The convex slabs of coated surface this feature is made of, given
     /// the ground it may lie on.
-    pub fn coats(&self, ground: &[Solid], p: &ChunkParams) -> Vec<(SurfaceKind, Vec<Vec2>)> {
+    pub fn coats(&self, ground: &[Solid], p: &ChunkParams) -> Vec<(SurfaceKind, Shape)> {
         match self {
-            Feature::Patch(kind, v) => vec![(*kind, v.clone())],
-            Feature::Surface { property, path } => property
+            Feature::Patch(kind, v) => vec![(*kind, Shape::Poly(v.clone()))],
+            Feature::Surface {
+                property,
+                path,
+                bulges,
+            } => property
                 .kind()
                 .map(|kind| {
-                    laid(path, *property, ground, p)
+                    laid(&path_edges(path, bulges), *property, ground, p)
                         .into_iter()
                         .map(|slab| (kind, slab))
                         .collect()
@@ -286,35 +306,107 @@ fn band(
         .collect()
 }
 
-/// The slabs of `property` lying along `path` wherever there is ground
-/// under it: the one rule spikes, oil and cushions all follow.
-fn laid(
-    path: &[Vec2],
-    property: SurfaceProperty,
-    ground: &[Solid],
-    params: &ChunkParams,
-) -> Vec<Vec<Vec2>> {
-    let depth = property.depth(params);
+/// The edges a surface path is made of: its points, each stretch bowed by
+/// its bulge.
+pub fn path_edges(path: &[Vec2], bulges: &[f32]) -> Vec<Edge> {
     path.windows(2)
-        .flat_map(|w| standing(ground, w[0], w[1], params))
-        .map(|(p, q)| {
-            let dir = (q - p).normalize_or_zero();
-            let n = Vec2::new(dir.y, -dir.x) * depth;
-            vec![q, p, p + n, q + n]
-        })
+        .enumerate()
+        .map(|(i, w)| Edge::new(w[0], w[1], bulges.get(i).copied().unwrap_or(0.0)))
         .collect()
 }
 
-/// The stretches of the spike edge `a`..`b` that have ground under them.
-/// The edge is looked at one grid cell at a time: just behind the middle of
-/// the cell (the side away from the open air) must be inside a polygon.
-fn standing(ground: &[Solid], a: Vec2, b: Vec2, p: &ChunkParams) -> Vec<(Vec2, Vec2)> {
-    let dir = (b - a).normalize_or_zero();
-    let back = Vec2::new(dir.y, -dir.x) * p.surface_probe;
-    let n = ((a.distance(b) / p.cell).ceil() as usize).max(1);
-    let at = |i: usize| a + (b - a) * (i as f32 / n as f32);
+/// A chain of edges, each starting where the last ended, as a path: its
+/// points and the bulge of each stretch (none when all are straight).
+pub fn edges_path(edges: &[Edge]) -> (Vec<Vec2>, Vec<f32>) {
+    let mut path: Vec<Vec2> = edges.iter().map(Edge::from).collect();
+    path.extend(edges.last().map(Edge::to));
+    let bulges: Vec<f32> = edges.iter().map(Edge::bulge).collect();
+    let bulges = if bulges.iter().all(|b| *b == 0.0) {
+        Vec::new()
+    } else {
+        bulges
+    };
+    (path, bulges)
+}
+
+/// The slabs of `property` lying along `edges` wherever there is ground
+/// under them: the one rule spikes, oil and cushions all follow. A slab
+/// follows an arc exactly, in pieces of at most `arc_piece_degrees`.
+fn laid(
+    edges: &[Edge],
+    property: SurfaceProperty,
+    ground: &[Solid],
+    params: &ChunkParams,
+) -> Vec<Shape> {
+    let depth = property.depth(params);
+    edges
+        .iter()
+        .flat_map(|e| standing(ground, e, params))
+        .flat_map(|e| pieces(&e, params))
+        .filter_map(|e| slab(&e, depth))
+        .collect()
+}
+
+/// An edge cut into parts spanning at most `arc_piece_degrees` each.
+fn pieces(edge: &Edge, p: &ChunkParams) -> Vec<Edge> {
+    let Edge::Arc { sweep, .. } = *edge else {
+        return vec![*edge];
+    };
+    let n = (sweep.abs().to_degrees() / p.arc_piece_degrees.clamp(1.0, 180.0))
+        .ceil()
+        .max(1.0) as usize;
+    let len = edge.length();
+    (0..n)
+        .map(|i| edge.part(len * i as f32 / n as f32, len * (i + 1) as f32 / n as f32))
+        .collect()
+}
+
+/// The slab `depth` metres thick standing on `edge` (air on its right).
+fn slab(edge: &Edge, depth: f32) -> Option<Shape> {
+    let top = edge.offset(depth)?;
+    let solid = Solid::from_edges(&[
+        edge.reversed(),
+        Edge::Line {
+            from: edge.from(),
+            to: top.from(),
+        },
+        top,
+        Edge::Line {
+            from: top.to(),
+            to: edge.to(),
+        },
+    ]);
+    Some(if solid.bulges.is_empty() {
+        Shape::Poly(solid.vertices)
+    } else {
+        Shape::Curved(solid.vertices, solid.bulges)
+    })
+}
+
+/// The stretches of the surface edge that have ground under them. The edge
+/// is looked at one grid cell at a time: just behind the middle of the cell
+/// (the side away from the open air) must be inside a solid.
+fn standing(ground: &[Solid], edge: &Edge, p: &ChunkParams) -> Vec<Edge> {
+    let n = ((edge.length() / p.cell).ceil() as usize).max(1);
+    // Where along the edge cell boundary `i` falls, and the edge between two.
+    let at = |i: usize| match *edge {
+        Edge::Line { from, to } => from + (to - from) * (i as f32 / n as f32),
+        _ => edge.point_at(edge.length() * i as f32 / n as f32),
+    };
+    let cut = |i: usize, j: usize| match *edge {
+        _ if i == 0 && j == n => *edge,
+        Edge::Line { .. } => Edge::Line {
+            from: at(i),
+            to: at(j),
+        },
+        _ => edge.part(
+            edge.length() * i as f32 / n as f32,
+            edge.length() * j as f32 / n as f32,
+        ),
+    };
     let held = |i: usize| {
-        let behind = (at(i) + at(i + 1)) * 0.5 - back;
+        let mid = edge.length() * (i as f32 + 0.5) / n as f32;
+        let behind = edge.point_at(mid) - edge.right_at(mid) * p.surface_probe;
         ground.iter().any(|g| g.penetration(behind, 0.0).is_some())
     };
     let mut runs = Vec::new();
@@ -323,7 +415,7 @@ fn standing(ground: &[Solid], a: Vec2, b: Vec2, p: &ChunkParams) -> Vec<(Vec2, V
         match (i < n && held(i), start) {
             (true, None) => start = Some(i),
             (false, Some(s)) => {
-                runs.push((at(s), at(i)));
+                runs.push(cut(s, i));
                 start = None;
             }
             _ => {}
@@ -341,10 +433,6 @@ pub struct Compiled {
     pub coats: Vec<(usize, SurfaceKind, Shape)>,
 }
 
-fn shape(vertices: Vec<Vec2>) -> Shape {
-    Shape::Poly(vertices)
-}
-
 /// The one place features become polygons.
 pub fn compile(features: &[Feature], p: &ChunkParams) -> Compiled {
     let mut out = Compiled::default();
@@ -356,11 +444,11 @@ pub fn compile(features: &[Feature], p: &ChunkParams) -> Compiled {
         }
     }
     for (i, f) in features.iter().enumerate() {
-        for poly in f.hazards(&ground, p) {
-            out.hazards.push((i, shape(poly)));
+        for shape in f.hazards(&ground, p) {
+            out.hazards.push((i, shape));
         }
-        for (kind, poly) in f.coats(&ground, p) {
-            out.coats.push((i, kind, shape(poly)));
+        for (kind, shape) in f.coats(&ground, p) {
+            out.coats.push((i, kind, shape));
         }
     }
     out
@@ -382,44 +470,45 @@ pub fn prune(features: &mut Vec<Feature>, p: &ChunkParams) -> bool {
     let mut out = Vec::with_capacity(features.len());
     let mut changed = false;
     for f in features.drain(..) {
-        let Feature::Surface { property, path } = &f else {
+        let Feature::Surface {
+            property,
+            path,
+            bulges,
+        } = &f
+        else {
             out.push(f);
             continue;
         };
-        let runs: Vec<(Vec2, Vec2)> = path
-            .windows(2)
-            .flat_map(|w| standing(&ground, w[0], w[1], p))
-            .collect();
+        let edges = path_edges(path, bulges);
+        let runs: Vec<Edge> = edges.iter().flat_map(|e| standing(&ground, e, p)).collect();
         // Whole as it was: every edge stands from end to end.
-        if runs.len() + 1 == path.len()
-            && runs
-                .iter()
-                .zip(path.windows(2))
-                .all(|(r, w)| r.0 == w[0] && r.1 == w[1])
-        {
+        if runs == edges {
             out.push(f);
             continue;
         }
         changed = true;
-        let mut run: Vec<Vec2> = Vec::new();
-        for (a, b) in runs {
-            if run.last().is_none_or(|l| l.distance(a) > 1e-4) {
-                if run.len() > 1 {
-                    out.push(Feature::Surface {
-                        property: *property,
-                        path: std::mem::take(&mut run),
-                    });
-                }
-                run = vec![a];
+        let mut chain: Vec<Edge> = Vec::new();
+        let mut push = |chain: &mut Vec<Edge>| {
+            if !chain.is_empty() {
+                let (path, bulges) = edges_path(chain);
+                out.push(Feature::Surface {
+                    property: *property,
+                    path,
+                    bulges,
+                });
+                chain.clear();
             }
-            run.push(b);
+        };
+        for run in runs {
+            if chain
+                .last()
+                .is_some_and(|l| l.to().distance(run.from()) > 1e-4)
+            {
+                push(&mut chain);
+            }
+            chain.push(run);
         }
-        if run.len() > 1 {
-            out.push(Feature::Surface {
-                property: *property,
-                path: run,
-            });
-        }
+        push(&mut chain);
     }
     *features = out;
     changed

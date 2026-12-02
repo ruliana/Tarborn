@@ -5,6 +5,7 @@
 //! ripple and squash move.
 
 use bevy::prelude::*;
+use tarborn_sim::level::Edge;
 use tarborn_sim::{Event, Level, Solid, SurfaceKind};
 
 use super::fill::Fill;
@@ -17,12 +18,11 @@ use crate::{Game, PIXELS_PER_METER};
 #[derive(Component)]
 pub struct CoatLayer;
 
-/// A coat's slab in its own frame: `a` is where its base starts, `dir` runs
-/// along the ground, `up` away from it. Lengths in px.
+/// A coat's slab in its own frame: `base` is the edge it lies on (px), `x`
+/// runs along it (a straight line, or an arc followed exactly) and `y` away
+/// from the ground. Lengths in px.
 struct Strip {
-    a: Vec2,
-    dir: Vec2,
-    up: Vec2,
+    base: Edge,
     len: f32,
     height: f32,
 }
@@ -30,46 +30,53 @@ struct Strip {
 impl Strip {
     /// Where (`x` along, `y` up) is, in world px.
     fn at(&self, x: f32, y: f32) -> Vec2 {
-        self.a + self.dir * x + self.up * y
+        self.base.point_at(x) - self.base.right_at(x) * y
     }
 
-    /// Where a point lies in the strip's frame.
+    /// Where a point lies in the strip's frame: how far along its base the
+    /// nearest point is (past either end for a straight base), and how far
+    /// above it.
     fn local(&self, p: Vec2) -> Vec2 {
-        let d = p - self.a;
-        Vec2::new(d.dot(self.dir), d.dot(self.up))
+        match self.base {
+            Edge::Line { from, .. } => {
+                let d = p - from;
+                let dir = self.base.tangent_at(0.0);
+                Vec2::new(d.dot(dir), d.dot(-self.base.right_at(0.0)))
+            }
+            Edge::Arc { .. } => {
+                let x = self.base.nearest_s(p);
+                Vec2::new(x, (p - self.base.point_at(x)).dot(-self.base.right_at(x)))
+            }
+        }
     }
 
-    /// The slab's frame: its base is the long edge that has ground behind it.
+    /// The slab's frame: its base is the longer of its two longest edges
+    /// that has ground behind it.
     fn of(solid: &Solid, level: &Level, probe: f32) -> Option<Strip> {
-        let n = solid.vertices.len();
-        let edge = |i: usize| (solid.vertices[i], solid.vertices[(i + 1) % n]);
-        let mut by_length: Vec<usize> = (0..n).collect();
-        by_length.sort_by(|&i, &j| {
-            let (a, b) = (edge(i), edge(j));
-            (b.1 - b.0).length().total_cmp(&(a.1 - a.0).length())
-        });
-        for &i in by_length.iter().take(2) {
-            let (a, b) = edge(i);
-            let along = b - a;
-            let outward = Vec2::new(along.y, -along.x).normalize_or_zero();
-            let behind = (a + b) * 0.5 + outward * probe;
+        let mut by_length: Vec<Edge> = solid.edges().collect();
+        by_length.sort_by(|a, b| b.length().total_cmp(&a.length()));
+        for edge in by_length.into_iter().take(2) {
+            let mid = edge.point_at(edge.length() * 0.5); // math: the middle
+            let behind = mid + edge.normal_near(mid) * probe;
             let on_ground = level
                 .solids
                 .iter()
                 .filter(|s| s.surface == SurfaceKind::Plain)
                 .any(|s| s.penetration(behind, 0.0).is_some());
             if on_ground {
-                let up = -outward;
                 let height = solid
                     .vertices
                     .iter()
-                    .map(|v| (*v - a).dot(up))
+                    .map(|v| v.distance(edge.closest_point(*v)))
                     .fold(0.0_f32, f32::max);
+                let base = Edge::new(
+                    edge.from() * PIXELS_PER_METER,
+                    edge.to() * PIXELS_PER_METER,
+                    edge.bulge(),
+                );
                 return Some(Strip {
-                    a: a * PIXELS_PER_METER,
-                    dir: along.normalize_or_zero(),
-                    up,
-                    len: along.length() * PIXELS_PER_METER,
+                    len: base.length(),
+                    base,
                     height: height * PIXELS_PER_METER,
                 });
             }

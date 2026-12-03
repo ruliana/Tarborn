@@ -2,4 +2,5 @@
 # One tag per line, for example W0. W0 is added when the sticky-era code is
 # deleted (Gate 0).
 W0
+W1
 W3

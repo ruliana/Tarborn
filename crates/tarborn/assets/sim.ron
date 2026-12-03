@@ -36,19 +36,20 @@
         floor_normal_y: 0.3,
         // A normal pointing down more than this is a ceiling.
         ceiling_normal_y: 0.5,
-        // What each kind of surface does to the blob. cling_gain: how well the
-        // slime clings (0 for none). traction (0..1): the push it gets off the surface, for
+        // What each kind of surface does to the blob (how well the
+        // slime clings is the material's, in materials.ron).
+        // traction (0..1): the push it gets off the surface, for
         // rolling, steering and friction. spring_speed: a surface that
         // throws the blob back leaves at least this fast (m/s) along its
         // normal, however gently it landed; spring_restitution: and gives
         // back this share of the landing speed when that is more.
         surfaces: (
-            plain: (cling_gain: 1.0, traction: 1.0, spring_speed: 0.0, spring_restitution: 0.0),
+            plain: (traction: 1.0, spring_speed: 0.0, spring_restitution: 0.0),
             // Oil: nothing holds, nothing pushes off, nothing slows.
-            slippery: (cling_gain: 0.0, traction: 0.0, spring_speed: 0.0, spring_restitution: 0.0),
+            slippery: (traction: 0.0, spring_speed: 0.0, spring_restitution: 0.0),
             // A cushion: always throws back, hard. Pinball chains build on
             // it (feel.ron), so cushions in a row ping Tar along.
-            bouncy: (cling_gain: 0.0, traction: 0.2, spring_speed: 17.0, spring_restitution: 1.0),
+            bouncy: (traction: 0.2, spring_speed: 17.0, spring_restitution: 1.0),
         ),
     ),
 )

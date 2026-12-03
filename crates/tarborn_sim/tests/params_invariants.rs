@@ -92,7 +92,6 @@ fn the_vocabulary_is_in_the_files() {
 }
 
 #[test]
-#[ignore = "W1C.1"]
 fn cling_gain_lives_on_materials_only() {
     let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tarborn/assets");
     let sim = std::fs::read_to_string(dir.join("sim.ron")).unwrap();

@@ -8,14 +8,12 @@
 use glam::Vec2;
 
 use crate::level::{Level, Solid, SurfaceKind};
+use crate::props::MaterialSet;
 
 /// What one kind of surface does to the blob, from `blob.surfaces` in
 /// `sim.ron`.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SurfaceTraits {
-    /// 0..1 how well the slime clings to this surface. Zero: no cling at
-    /// all (oil).
-    pub cling_gain: f32,
     /// 0..1 share of the push the blob gets off the surface: what its
     /// rolling, its steering and its sliding friction can do. Zero is a
     /// surface with nothing to push against and nothing to slow it.
@@ -201,7 +199,7 @@ impl Blob {
             .collect();
         let normal = walls.iter().map(|w| w.0).sum::<Vec2>().try_normalize()?;
         let kind = walls.iter().map(|w| w.1).max_by(|a, b| {
-            let gain = |k: &SurfaceKind| self.params.surfaces.of(*k).cling_gain;
+            let gain = |k: &SurfaceKind| MaterialSet::built_in().surface(*k).cling_gain;
             gain(a).total_cmp(&gain(b))
         })?;
         Some((normal, kind))

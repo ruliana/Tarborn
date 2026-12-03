@@ -1,16 +1,23 @@
-// Chain links by Event::name(), with fuel gained per link.
+// Chain links by Event::name(), with fuel gained per link (1.0 is a full meter).
 (
     links: {
-        "Move.TimedBounce": 1.0,
-        "Move.ShrinkBounce": 1.5,
-        "Move.ShrinkKick": 1.5,
-        "Critter.KnockedOut": 2.0,
-        "World.Ignited": 1.0,
+        "Move.TimedBounce": 0.10,
+        "Move.ShrinkBounce": 0.15,
+        "Move.ShrinkKick": 0.15,
+        "Critter.KnockedOut": 0.20,
+        "World.Ignited": 0.10,
     },
+    // Seconds a link stays on the chain, and the most links it keeps.
     window: 4.0,
     max_len: 16,
-    drain: (air: 0.0, roll: 0.05, stopped: 0.3),
-    leak: 0.1,
+    // A link is worth links[name] * (1 + length_gain * links on the chain)
+    // * (1 + variety_gain * different names on the chain).
+    length_gain: 0.1,
+    variety_gain: 0.25,
+    // Fuel lost per second, by Motion. Air drains nothing.
+    drain: (air: 0.0, roll: 0.05, stopped: 0.3, cling: 0.0),
+    // Drain is multiplied by (1 + leak * level): a fuller meter leaks faster.
+    leak: 1.0,
     hang_at_full: 1.5,
     jump_at_full: 1.25,
 )

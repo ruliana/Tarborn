@@ -153,6 +153,20 @@ impl Sim {
                     );
                 }
                 Stage::Moves => {
+                    let targets: Vec<Vec2> = self
+                        .critters
+                        .enemies
+                        .iter()
+                        .filter(|e| !e.condition.is_body())
+                        .map(|e| e.pos + Vec2::new(0.0, e.role.size.y * 0.5)) // math: the body's middle
+                        .collect();
+                    let reach = self
+                        .params
+                        .moves
+                        .lunge
+                        .floor_clearance
+                        .max(-self.blob.velocity().y * self.params.moves.landing.buffer_time);
+                    let floor_close = self.blob.floor_within(&self.level, reach);
                     let foothold = self.critters.foothold_under(
                         self.blob.center(),
                         self.blob.params.radius * self.blob.scale,
@@ -164,7 +178,11 @@ impl Sim {
                         &self.params,
                         bonus,
                         self.tick,
-                        foothold,
+                        &moves::Surroundings {
+                            foothold,
+                            targets: &targets,
+                            floor_close,
+                        },
                     );
                     events.extend(out.events);
                     launches.extend(out.launches);
@@ -174,19 +192,25 @@ impl Sim {
                         self.blob.launch(launch.velocity);
                     }
                     let clinging = self.movement.clinging();
+                    let lunging = self.movement.lunging();
                     // Fuel's hang bonus is the only thing that scales
                     // gravity, and a cling takes gravity away altogether.
-                    self.blob.gravity_scale = if clinging { 0.0 } else { 1.0 / bonus.hang };
+                    self.blob.gravity_scale = if clinging || lunging {
+                        0.0
+                    } else {
+                        1.0 / bonus.hang
+                    };
                     self.blob.friction_scale = if clinging { 0.0 } else { 1.0 };
                     let steer_params = &self.params.moves.steer;
                     let grounded = self.blob.support_normal().is_some();
                     let bouncy = moves::is_bouncy(&self.movement, &self.blob, &self.params.moves);
-                    let roll = if clinging || intent.stick.x.abs() <= steer_params.deadzone {
-                        0.0
-                    } else {
-                        intent.stick.x
-                    };
-                    if clinging {
+                    let roll =
+                        if clinging || lunging || intent.stick.x.abs() <= steer_params.deadzone {
+                            0.0
+                        } else {
+                            intent.stick.x
+                        };
+                    if clinging || lunging {
                         self.blob.drive_scale = 0.0;
                     } else {
                         steer::steer(
@@ -229,6 +253,17 @@ impl Sim {
                     self.blob.shift(out.shift, &self.level);
                     self.blob.add_velocity(out.velocity);
                     self.fuel.level = (self.fuel.level - out.fuel_drain).max(0.0);
+                    if out
+                        .events
+                        .iter()
+                        .any(|e| e.name().0 == "Critter.KnockedOut")
+                    {
+                        moves::lunge::hit(
+                            &mut self.movement,
+                            &mut self.blob,
+                            &self.params.moves.lunge,
+                        );
+                    }
                     events.extend(out.events);
                 }
                 Stage::Critters => {

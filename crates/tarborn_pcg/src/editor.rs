@@ -642,30 +642,73 @@ impl Editor {
     /// the chunk. Refused for a material that is not flammable, one that is
     /// not in `materials.ron`, a box with no area or one outside the bounds.
     pub fn add_prop(&mut self, material: &str, a: Vec2, b: Vec2) -> bool {
-        let _ = (material, a, b, PropSlot::clone);
-        false // W6.1
+        let flammable = tarborn_sim::props::MaterialSet::built_in()
+            .get(material)
+            .is_some_and(|m| m.flammable);
+        let (min, max) = self.snap_box(a, b);
+        if !flammable || !self.box_fits(min, max) {
+            return false;
+        }
+        let slot = PropSlot {
+            shape: Shape::Rect(min, max),
+            material: material.to_string(),
+        };
+        self.edit(|e| e.chunk.props.push(slot))
     }
 
     /// A pool of water: a box between two corners (snapped), inside the
     /// chunk, that sends Tar back to the start on touch.
     pub fn add_water(&mut self, a: Vec2, b: Vec2) -> bool {
-        let _ = (a, b);
-        false // W6.2
+        let (min, max) = self.snap_box(a, b);
+        if !self.box_fits(min, max) {
+            return false;
+        }
+        let v = Vec2::new;
+        let pool = vec![min, v(max.x, min.y), max, v(min.x, max.y)];
+        self.edit(|e| e.chunk.features.push(Feature::Water(pool)))
+    }
+
+    /// Whether a snapped box has area and lies inside the chunk.
+    fn box_fits(&self, min: Vec2, max: Vec2) -> bool {
+        let (lo, hi) = self.chunk.bounds;
+        max.x > min.x && max.y > min.y && min.cmpge(lo).all() && max.cmple(hi).all()
     }
 
     /// Makes socket `i` the chunk's entry or exit (the socket that was
     /// becomes an open one), or an open socket again. Returns whether
     /// anything changed.
     pub fn set_gate(&mut self, i: usize, gate: Gate) -> bool {
-        let _ = (i, gate);
-        false // W6.3
+        if i >= self.chunk.sockets.len() {
+            return false;
+        }
+        self.edit(|e| {
+            if gate != Gate::Open {
+                for s in &mut e.chunk.sockets {
+                    if s.gate == gate {
+                        s.gate = Gate::Open;
+                    }
+                }
+            }
+            e.chunk.sockets[i].gate = gate;
+        })
     }
 
     /// Adds the situation tag `name` to the chunk, or takes it off if it is
     /// there. Blank names are refused. One undo step.
     pub fn toggle_situation(&mut self, name: &str) -> bool {
-        let _ = name;
-        false // W6.4
+        let name = name.trim();
+        if name.is_empty() {
+            return false;
+        }
+        self.edit(|e| {
+            let tags = &mut e.chunk.situations;
+            match tags.iter().position(|t| t == name) {
+                Some(at) => {
+                    tags.remove(at);
+                }
+                None => tags.push(name.to_string()),
+            }
+        })
     }
 
     // ----- things in the chunk -----
@@ -812,6 +855,14 @@ impl Editor {
         if let Some(k) = nearest(points) {
             return Some(k);
         }
+        // Props are passable and sit on the ground, so they come first.
+        if let Some(i) = c
+            .props
+            .iter()
+            .rposition(|prop| contains(&prop.shape, p, self.chunk_params.snap_epsilon))
+        {
+            return Some(Picked::Prop(i));
+        }
         for (i, s) in c.sockets.iter().enumerate() {
             let (a, b) = s.ends(c.bounds);
             let mid = (a + b) * 0.5;
@@ -841,7 +892,8 @@ impl Editor {
             (Some(x), Some(y)) => Some(x.max(y)),
             (a, b) => a.or(b),
         };
-        top(hit(&self.built.hazards), hit(&coats))
+        let water = hit(&self.built.water);
+        top(top(hit(&self.built.hazards), hit(&coats)), water)
             .or_else(|| hit(&self.built.solids))
             .map(Picked::Feature)
     }
@@ -871,7 +923,9 @@ impl Editor {
                 Picked::Notice(i) => {
                     c.notices.remove(i);
                 }
-                Picked::Prop(_) => {} // W6.1
+                Picked::Prop(i) => {
+                    c.props.remove(i);
+                }
                 Picked::Spawn => c.spawn = None,
                 Picked::Socket(i) => {
                     c.sockets.remove(i);

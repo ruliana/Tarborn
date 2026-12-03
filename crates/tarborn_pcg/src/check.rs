@@ -94,22 +94,42 @@ impl Checker {
         }
     }
 
-    /// Validates the chunk's data, then plays it with both bots. W5.
+    /// Validates the chunk's data, then plays it with both bots.
     pub fn check(&self, chunk: &Chunk) -> Check {
-        let _ = chunk;
+        let pass_target = self.verifier.params.pass_target;
+        if let Err(e) = chunk.validate(&self.chunk_params) {
+            return Check {
+                problems: match e {
+                    ChunkError::Invalid(problems) => problems,
+                    other => vec![other.to_string()],
+                },
+                verdict: None,
+                pass_target,
+            };
+        }
+        let mut verifier = self.verifier.clone();
+        let (iterations, ticks) = self.extra_search(chunk);
+        for bot in [&mut verifier.no_chain, &mut verifier.chain] {
+            bot.planner.params.iterations += iterations;
+            bot.planner.params.tick_budget += ticks;
+        }
         Check {
             problems: Vec::new(),
-            verdict: None,
-            pass_target: self.verifier.params.pass_target,
+            verdict: Some(verifier.verify(chunk)),
+            pass_target,
         }
     }
 
     /// How much longer the search runs for this chunk: extra iterations
     /// and extra ticks, in proportion to the distance from its start to
-    /// its exit. W5.
+    /// its exit.
     pub fn extra_search(&self, chunk: &Chunk) -> (usize, u64) {
-        let _ = chunk;
-        (0, 0) // W5
+        let metres = crate::verify::exit_goal(chunk, self.verifier.params.exit_depth)
+            .map_or(0.0, |g| g.at.distance(chunk.start_point()));
+        (
+            (self.params.iterations_per_metre * metres) as usize,
+            (self.params.ticks_per_metre * metres) as u64,
+        )
     }
 }
 

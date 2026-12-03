@@ -9,7 +9,7 @@
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tarborn_sim::motion::Motion;
-use tarborn_sim::{Event, Intent, Sim};
+use tarborn_sim::{Button, Event, Intent, Sim};
 
 use crate::ChunkError;
 
@@ -105,27 +105,49 @@ impl Tape {
     /// Like [`Tape::intent`], for a tape that carries on from `last` being
     /// held on the tick before it starts.
     pub fn intent_after(&self, tick: u64, last: Buttons) -> Intent {
-        let _ = (tick, last);
-        Intent::default() // W5
+        let now = self.buttons_at(tick);
+        let before = if tick == 0 {
+            last
+        } else {
+            self.buttons_at(tick - 1)
+        };
+        intent(now, before)
     }
 
-    /// The tape as RON text. W5.
+    /// The tape as RON text.
     pub fn to_ron(&self) -> String {
-        String::new()
+        ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default())
+            .expect("a tape always serialises")
     }
 
-    /// A tape from RON text. W5.
+    /// A tape from RON text.
     pub fn from_ron(text: &str) -> Result<Self, ChunkError> {
-        let _ = text;
-        Ok(Self::new())
+        let tape: Self = ron::from_str(text).map_err(|e| ChunkError::Parse(e.to_string()))?;
+        if tape.changes.windows(2).any(|w| w[0].tick >= w[1].tick) {
+            return Err(ChunkError::Parse(
+                "a tape's changes must be in strictly increasing tick order".to_string(),
+            ));
+        }
+        Ok(tape)
+    }
+}
+
+/// One button on a tick, from what was held now and the tick before.
+fn button(now: bool, before: bool) -> Button {
+    Button {
+        held: now,
+        pressed: now && !before,
+        released: !now && before,
     }
 }
 
 /// The simulation input for `now`, given what was held the tick before.
-/// W5.
 pub fn intent(now: Buttons, before: Buttons) -> Intent {
-    let _ = (now, before);
-    Intent::default()
+    Intent {
+        stick: now.stick.clamp_length_max(1.0),
+        shrink: button(now.shrink, before.shrink),
+        expand: button(now.expand, before.expand),
+    }
 }
 
 /// What was true of Tar at the end of one tick.
@@ -178,25 +200,34 @@ impl Run {
     }
 }
 
-/// Plays `tape` for `ticks` ticks. `sim` is left in its final state. W5.
+/// Plays `tape` for `ticks` ticks. `sim` is left in its final state.
 pub fn play(sim: &mut Sim, tape: &Tape, ticks: u64) -> Run {
     play_until(sim, tape, ticks, |_| false)
 }
 
-/// Like [`play`], but also stops once `done` says so after a tick. W5.
+/// Like [`play`], but also stops once `done` says so after a tick.
 pub fn play_until(sim: &mut Sim, tape: &Tape, ticks: u64, done: impl FnMut(&Sim) -> bool) -> Run {
     play_after(sim, tape, Buttons::NONE, ticks, done)
 }
 
 /// Like [`play_until`], for a tape that carries on from `last` being held
-/// on the tick before it starts. W5.
+/// on the tick before it starts.
 pub fn play_after(
     sim: &mut Sim,
     tape: &Tape,
     last: Buttons,
     ticks: u64,
-    done: impl FnMut(&Sim) -> bool,
+    mut done: impl FnMut(&Sim) -> bool,
 ) -> Run {
-    let _ = (sim, tape, last, ticks, done);
-    Run::default()
+    let mut run = Run::default();
+    for tick in 0..ticks {
+        let events = sim.step(&tape.intent_after(tick, last));
+        run.events.extend(events.into_iter().map(|e| (tick, e)));
+        run.samples.push(Sample::of(sim));
+        run.ticks = tick + 1;
+        if done(sim) {
+            break;
+        }
+    }
+    run
 }

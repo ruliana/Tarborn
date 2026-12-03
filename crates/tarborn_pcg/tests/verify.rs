@@ -26,7 +26,6 @@ fn impatient() -> Verifier {
 }
 
 #[test]
-#[ignore = "W5.7"]
 fn the_goal_is_inside_the_exit_opening() {
     let chunk = common::flat();
     let depth = VerifyParams::default().exit_depth;
@@ -41,7 +40,6 @@ fn the_goal_is_inside_the_exit_opening() {
 }
 
 #[test]
-#[ignore = "W5.7"]
 fn a_chunk_without_an_exit_has_no_goal() {
     let mut chunk = common::flat();
     assert!(exit_goal(&chunk, 1.5).is_some());
@@ -50,7 +48,6 @@ fn a_chunk_without_an_exit_has_no_goal() {
 }
 
 #[test]
-#[ignore = "W5.7"]
 fn a_flat_hall_is_proven_and_the_tapes_replay_from_its_start() {
     let chunk = common::flat();
     let v = Verifier::standard();
@@ -69,7 +66,6 @@ fn a_flat_hall_is_proven_and_the_tapes_replay_from_its_start() {
 }
 
 #[test]
-#[ignore = "W5.7"]
 fn a_hall_with_a_pit_is_crossed_without_touching_the_water() {
     let chunk = common::pit(6.0);
     let v = Verifier::standard();
@@ -86,7 +82,6 @@ fn a_hall_with_a_pit_is_crossed_without_touching_the_water() {
 }
 
 #[test]
-#[ignore = "W5.7"]
 fn a_hall_with_no_way_through_is_not_proven_and_says_how_close_the_bots_got() {
     let chunk = common::blocked();
     let v = impatient();
@@ -103,7 +98,6 @@ fn a_hall_with_no_way_through_is_not_proven_and_says_how_close_the_bots_got() {
 }
 
 #[test]
-#[ignore = "W5.7"]
 fn a_verdict_is_the_same_every_time() {
     let chunk = common::flat();
     let v = Verifier::standard();
@@ -128,7 +122,6 @@ fn the_verify_and_check_files_match_the_built_in_ones() {
 }
 
 #[test]
-#[ignore = "W5.7"]
 fn the_checker_refuses_a_chunk_with_bad_data_and_plays_nothing() {
     let mut chunk = common::flat();
     chunk.sockets.retain(|s| s.gate != Gate::Exit);
@@ -141,7 +134,6 @@ fn the_checker_refuses_a_chunk_with_bad_data_and_plays_nothing() {
 }
 
 #[test]
-#[ignore = "W5.7"]
 fn the_checker_proves_a_good_chunk_and_reports_its_flow_and_grade() {
     let check = Checker::standard().check(&common::flat());
     assert!(check.problems.is_empty(), "{:?}", check.problems);
@@ -153,7 +145,6 @@ fn the_checker_proves_a_good_chunk_and_reports_its_flow_and_grade() {
 }
 
 #[test]
-#[ignore = "W5.7"]
 fn the_checker_searches_longer_for_longer_chunks() {
     let checker = Checker::standard();
     let short = checker.extra_search(&common::flat());
@@ -168,7 +159,6 @@ fn the_checker_searches_longer_for_longer_chunks() {
 }
 
 #[test]
-#[ignore = "W5.7"]
 fn the_checker_does_not_prove_a_hall_with_no_way_through() {
     let mut checker = Checker::standard();
     checker.params = CheckParams {

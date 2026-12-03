@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use glam::Vec2;
 
-use super::role::Role;
+use super::role::{Locomotion, Role};
+use crate::DT;
+use crate::level::Level;
 
 /// What a critter is doing. Only walking for now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,5 +81,44 @@ impl Enemy {
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .unwrap_or((0.0, Vec2::Y));
         Some((normal, depth + radius))
+    }
+
+    /// One tick of walking: on along the platform, or round at a wall or a
+    /// ledge.
+    pub fn walk(&mut self, level: &Level) {
+        let Locomotion::Walk {
+            speed,
+            wall_probe,
+            ledge_probe,
+        } = self.role.locomotion;
+        let half = self.role.size.x * 0.5; // math: half the width
+        let step = self.facing * speed * DT;
+        let chest = Vec2::new(self.pos.x, self.pos.y + self.role.size.y * 0.5); // math: mid-height
+        let wall = level
+            .raycast(
+                chest,
+                Vec2::new(self.facing, 0.0),
+                half + step.abs() + wall_probe,
+            )
+            .is_some();
+        // Floor under the front foot, looked for from a little above it.
+        let foot = Vec2::new(
+            self.pos.x + step + self.facing * half,
+            self.pos.y + ledge_probe,
+        );
+        let ledge = level
+            .raycast(foot, Vec2::NEG_Y, ledge_probe * 2.0) // math: from above to below the foot
+            .is_none();
+        if wall || ledge {
+            self.facing = -self.facing;
+            return;
+        }
+        self.pos.x += step;
+        // Keep the feet on the floor under it, so a gentle slope is walked.
+        let above = Vec2::new(self.pos.x, self.pos.y + ledge_probe);
+        let look = ledge_probe * 2.0; // math: from above the foot to as far below
+        if let Some(distance) = level.raycast(above, Vec2::NEG_Y, look) {
+            self.pos.y = above.y - distance;
+        }
     }
 }

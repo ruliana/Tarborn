@@ -74,7 +74,12 @@ pub struct HitRule {
 impl HitRule {
     /// What `hit` does under this rule.
     pub fn resolve(&self, hit: &Hit) -> HitOutcome {
-        let _ = hit;
-        HitOutcome::Shrugged
+        match hit.by {
+            // Nothing shrugs off a hazard: this is the one thing that kills.
+            Hitter::Hazard(_) => HitOutcome::Killed,
+            Hitter::Enemy(_) => HitOutcome::KnockedOut,
+            Hitter::Tar(means) if self.by.contains(&means) => HitOutcome::KnockedOut,
+            Hitter::Tar(_) => HitOutcome::Shrugged,
+        }
     }
 }

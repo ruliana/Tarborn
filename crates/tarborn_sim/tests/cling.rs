@@ -263,7 +263,6 @@ fn a_surface_that_does_not_cling_gives_no_cling() {
 /// The cushion material holds a little (`cling_gain` 0.3 in
 /// `materials.ron`), so a cushion wall clings where oil does not.
 #[test]
-#[ignore = "W1C.2"]
 fn a_cushion_wall_clings_because_its_material_does() {
     let mut room = Room::floor().with_wall(3.0, 20.0);
     for solid in &mut room.level.solids {

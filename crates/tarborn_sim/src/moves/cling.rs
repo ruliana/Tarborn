@@ -11,6 +11,7 @@ use crate::cling::{Cling, ClingParams, ClingPhase};
 use crate::intent::Intent;
 use crate::ladder::{Rung, SkillLadderSet};
 use crate::level::SurfaceKind;
+use crate::props::MaterialSet;
 
 /// True when `normal` faces down: a ceiling, not a wall.
 pub fn is_ceiling(normal: Vec2, ceiling_normal_y: f32) -> bool {
@@ -37,7 +38,7 @@ pub fn begin(
         return None;
     }
     let (normal, kind) = blob.wall_contact()?;
-    if blob.params.surfaces.of(kind).cling_gain <= 0.0 {
+    if MaterialSet::built_in().surface(kind).cling_gain <= 0.0 {
         return None;
     }
     if state.recling.is_some_and(|(n, _)| n.dot(normal) > 0.0) {

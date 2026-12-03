@@ -2,9 +2,9 @@
 // alternate with breathers.
 (
     // Chunks in a stage.
-    length: 8,
+    length: 6,
     // A chunk is a Run when its intensity is at least this; else a Breather.
-    run_min_intensity: 0.45,
+    run_min_intensity: 0.5,
     // How many Runs, then how many Breathers, in each turn (min, max).
     run_len: (2, 3),
     breather_len: (1, 1),

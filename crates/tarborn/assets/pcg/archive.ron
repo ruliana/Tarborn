@@ -13,7 +13,7 @@
     // ticks = 1 s).
     gap_edges: [60.0, 240.0, 600.0],
     // Chunks kept per cell.
-    per_cell: 2,
+    per_cell: 6,
     // Quality = variety + leniency + a bonus for the gap (up to gap_ref
     // ticks) + novelty of the situation order against the archive.
     variety_weight: 1.0,

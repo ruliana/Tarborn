@@ -2,7 +2,7 @@
 (
     // Derivations proposed, the proposer's seed, and worker threads (0 =
     // one per core).
-    candidates: 60,
+    candidates: 80,
     seed: 1,
     threads: 0,
     // A chunk has two lines when the fast line beats the safe one by at

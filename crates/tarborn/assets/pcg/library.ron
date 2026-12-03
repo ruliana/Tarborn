@@ -1,0 +1,15 @@
+(
+    generator: "situations-v1",
+    chunks: [
+        (id: "desk-00", cell: (3, 2, 0, 0), quality: 1.6467592, size: (67.5, 20.0), situations: ["bounce run", "slick ramp"], mood: Breather, intensity: 0.25, two_lines: false, gap_ticks: 1),
+        (id: "desk-01", cell: (3, 2, 0, 1), quality: 1.9977522, size: (71.0, 20.0), situations: ["bounce run", "critter ladder", "slick ramp"], mood: Breather, intensity: 0.35000002, two_lines: true, gap_ticks: 178),
+        (id: "desk-02", cell: (3, 2, 0, 1), quality: 2.017468, size: (101.5, 20.0), situations: ["wall-kick shaft", "hazard threading", "ceiling ricochet", "slam pit"], mood: Run, intensity: 0.65833336, two_lines: true, gap_ticks: 138),
+        (id: "desk-03", cell: (3, 2, 0, 1), quality: 2.10986, size: (88.0, 20.0), situations: ["wall-kick shaft", "burst gap", "ceiling ricochet", "critter ladder"], mood: Run, intensity: 0.5875, two_lines: true, gap_ticks: 181),
+        (id: "desk-04", cell: (3, 2, 0, 2), quality: 2.3774798, size: (125.0, 20.0), situations: ["critter ladder", "slick ramp", "hazard threading", "burst gap", "bounce run"], mood: Run, intensity: 0.51, two_lines: true, gap_ticks: 279),
+        (id: "desk-05", cell: (3, 2, 0, 2), quality: 2.1619477, size: (112.5, 20.0), situations: ["slam pit", "wall-kick shaft", "critter ladder", "burst gap", "hazard threading", "ceiling ricochet"], mood: Run, intensity: 0.64166665, two_lines: true, gap_ticks: 285),
+        (id: "desk-06", cell: (3, 2, 0, 2), quality: 2.124598, size: (81.5, 20.0), situations: ["critter ladder", "slam pit", "hazard threading"], mood: Run, intensity: 0.6666667, two_lines: true, gap_ticks: 282),
+        (id: "desk-07", cell: (3, 2, 0, 2), quality: 2.1847048, size: (122.0, 20.0), situations: ["burst gap", "critter ladder", "slam pit", "hazard threading", "ceiling ricochet", "wall-kick shaft"], mood: Run, intensity: 0.64166665, two_lines: true, gap_ticks: 354),
+        (id: "desk-08", cell: (3, 2, 0, 2), quality: 2.1803908, size: (116.5, 20.0), situations: ["slam pit", "critter ladder", "bounce run", "wall-kick shaft"], mood: Run, intensity: 0.57, two_lines: true, gap_ticks: 263),
+        (id: "desk-09", cell: (3, 2, 0, 2), quality: 2.5298185, size: (115.0, 20.0), situations: ["critter ladder", "wall-kick shaft", "hazard threading", "bounce run"], mood: Run, intensity: 0.5625, two_lines: true, gap_ticks: 342),
+    ],
+)

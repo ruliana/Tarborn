@@ -1,0 +1,15 @@
+// Hazard threading: spike strips and a pool to thread between. The safe
+// line jumps each one; a fast line threads them without slowing.
+(
+    name: "hazard threading",
+    template: HazardThreading,
+    intensity: 0.8,
+    numbers: {
+        "strips": (2.0, 4.0),
+        "strip_w": (1.0, 1.6),
+        "pitch": (5.0, 4.0),
+        "strip_h": (0.5, 0.6),
+        "pool_w": (2.0, 3.5),
+    },
+    materials: ["leaf", "rope"],
+)

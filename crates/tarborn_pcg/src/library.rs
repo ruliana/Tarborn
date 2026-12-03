@@ -1,43 +1,82 @@
 //! The generated chunk library: one RON file per chunk in
 //! `assets/chunks/library/`, and an index in `assets/pcg/library.ron`
-//! naming each chunk with its archive cell and quality.
+//! naming each chunk with its archive cell, its situations and what the bots
+//! measured. [`Library::report`] counts what the library covers.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
-use crate::archive::Key;
+use crate::archive::{Key, Scores};
 use crate::chunk::{Chunk, ChunkError, ChunkParams};
+use crate::grammar::{Mood, SituationSet};
 
 /// One chunk in the index.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LibraryEntry {
     pub id: String,
-    /// Its archive cell: sockets, screens, complexity bin, band.
+    /// Its archive cell.
     pub cell: Key,
     pub quality: f32,
     pub size: Vec2,
+    /// What it practises, in order along the chunk.
+    pub situations: Vec<String>,
+    pub mood: Mood,
+    /// The mean intensity of its situations.
+    pub intensity: f32,
+    /// The fast line beats the safe one by `gap_ticks`, enough to count.
+    pub two_lines: bool,
+    pub gap_ticks: u64,
 }
 
 impl LibraryEntry {
-    pub fn new(chunk: &Chunk, cell: Key, quality: f32) -> Self {
+    pub fn new(
+        chunk: &Chunk,
+        cell: Key,
+        quality: f32,
+        scores: &Scores,
+        mood: Mood,
+        intensity: f32,
+    ) -> Self {
         Self {
             id: chunk.id.clone(),
             cell,
             quality,
             size: chunk.bounds.1 - chunk.bounds.0,
+            situations: chunk.situations.clone(),
+            mood,
+            intensity,
+            two_lines: scores.two_lines,
+            gap_ticks: scores.gap_ticks,
         }
+    }
+}
+
+/// What a library covers.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Report {
+    pub chunks: usize,
+    pub two_lines: usize,
+    pub breathers: usize,
+    /// For each situation: chunks that carry it, and how many of those
+    /// have two lines.
+    pub per_situation: BTreeMap<String, (usize, usize)>,
+}
+
+impl Report {
+    /// The report as a Markdown table.
+    pub fn to_markdown(&self) -> String {
+        unimplemented!("W10.5")
     }
 }
 
 /// The index of a generated library.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Library {
-    /// The grammar the chunks came from.
-    pub grammar: String,
-    /// The difficulty bands' upper edges when it was generated.
-    pub bands: Vec<f32>,
+    /// Which generator wrote it.
+    pub generator: String,
     pub chunks: Vec<LibraryEntry>,
 }
 
@@ -67,5 +106,12 @@ impl Library {
             .iter()
             .map(|e| Chunk::load(&dir.join(format!("{}.ron", e.id)), params))
             .collect()
+    }
+
+    /// What the library covers, with every situation of `set` listed even if
+    /// no chunk carries it.
+    pub fn report(&self, set: &SituationSet) -> Report {
+        let _ = set;
+        unimplemented!("W10.5")
     }
 }

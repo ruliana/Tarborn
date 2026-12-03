@@ -20,6 +20,7 @@ pub mod metrics;
 pub mod planner;
 pub mod reach;
 pub mod realise;
+pub mod stage;
 pub mod tape;
 pub mod verify;
 

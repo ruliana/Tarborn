@@ -345,15 +345,20 @@ click, a pitched body thump that drops in pitch, and a filtered noise tail.
 Each sound also says how it varies per play: random pitch and volume
 spread, how intensity (hit damage, fall speed, charge) maps to volume and
 pitch, a cooldown and a voice limit. The `cues` section tunes when sounds
-fire: landing and sticking speeds, how far enemies can be heard, and so on.
+fire: landing and sticking speeds, how far critters can be heard, and so on.
 
-- **Impact**, **stick** and **jump** come first. Landing while shrunk sticks
-  (a wet, resonant squelch) instead of landing (a soft thud); gripping a wall
-  after rolling into it sticks too.
-- **Enemy telegraphs** play over each windup and last as long as it does
-  (a test keeps them in step with the windup times). Hitting an enemy out of
-  its windup cuts its telegraph short.
-- Enemy sounds get quieter with distance from the blob.
+- **Every event is a moment with a row** in the `moments` map of `sfx.ron`,
+  keyed by `Event::name()` (`Move.WallKick`, `Critter.KnockedOut`,
+  `World.Ignited`): a sound, or `sound: ""` for an explicit silence. A test
+  checks that every event the simulation can announce has a row and that
+  every sound in the file is played by something.
+- **The ladder is audible.** A move's rung (0 a miss, 1 the best its ladder
+  has) is its charge, so a better timed bounce or kick sounds louder and
+  higher.
+- **The chain is audible.** Each event `fuel.ron` lists as a link plays
+  `chain_sound`, climbing an octave as the chain fills.
+- Critter sounds (`heard_at`) get quieter with distance from the blob.
+- Landing while shrunk sticks (a wet squelch) instead of landing (a soft thud).
 
 To listen outside the game, render every sound to WAV files:
 

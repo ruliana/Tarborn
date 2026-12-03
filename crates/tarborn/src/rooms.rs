@@ -125,12 +125,6 @@ pub fn load_stage(id: &str, _seed: u64, exit_depth: f32, seal: f32) -> Result<(S
     Ok((sim, exit))
 }
 
-/// The tutorial is gone: the gym (W11) replaces it.
-// W8: remove with the tutorial screen.
-pub fn load_tutorial(_exit_depth: f32, _seal: f32) -> Result<(Sim, Exit), String> {
-    Err("the tutorial is replaced by the gym".to_string())
-}
-
 /// Any chunk file, `assets/chunks/<path>.ron`, played on its own: its
 /// simulation with every opening walled off, and its exit (inside the last
 /// socket) if it has sockets. Built-in stages stand in for missing files.

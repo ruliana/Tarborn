@@ -157,9 +157,8 @@ pub fn load_chunk(path: &str, exit_depth: f32, seal: f32) -> Result<(Sim, Option
 }
 
 /// The ids of the hand-built debug rooms that have a chunk file.
-#[allow(dead_code)] // stub until W8 PR B
 pub fn room_files() -> Vec<String> {
-    Vec::new() // W8.4
+    BUILT_IN.iter().map(|(id, _)| (*id).to_string()).collect()
 }
 
 /// The size of one screen of chunk.

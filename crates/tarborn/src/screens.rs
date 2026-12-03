@@ -77,6 +77,20 @@ impl Plugin for ScreensPlugin {
 }
 
 fn load_params() -> RunParams {
+    let mut params = read_params();
+    // A room the file names but the game doesn't have is left off the menu.
+    let rooms = rooms::room_files();
+    params.rooms.retain(|(id, _)| {
+        let known = rooms.contains(id);
+        if !known {
+            warn!("{PATH}: no room {id}; left off the start menu");
+        }
+        known
+    });
+    params
+}
+
+fn read_params() -> RunParams {
     std::fs::read_to_string(PATH)
         .map_err(|e| e.to_string())
         .and_then(|text| ron::from_str(&text).map_err(|e| e.to_string()))
@@ -405,7 +419,9 @@ fn update_ui(
             (
                 if s.won { &t.cleared } else { &t.died }.clone(),
                 format!(
-                    "{} {}\n{} {}:{:02}\n{} {}\n{} {}",
+                    "{} {}\n{} {}\n{} {}:{:02}\n{} {}\n{} {}\n{} {}",
+                    t.grade,
+                    flow.grade.as_ref().map_or("-", |g| g.letter.as_str()),
                     t.seed,
                     flow.seed,
                     t.time,
@@ -415,6 +431,8 @@ fn update_ui(
                     s.cleared,
                     t.best_combo,
                     s.best_combo,
+                    t.stops,
+                    flow.report.stops,
                 ),
             )
         }

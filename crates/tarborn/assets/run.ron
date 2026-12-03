@@ -21,7 +21,6 @@
         ("training", "Training room"),
         ("dressing", "Dressing room"),
         ("surfaces", "Surfaces room"),
-        ("dark", "Dark room"),
     ],
     // A stage ends when the blob's centre is this far (metres) inside its
     // exit socket, the last socket of the stage chunk.
@@ -94,6 +93,8 @@
         stages: "Stages cleared",
         time: "Time",
         best_combo: "Best combo",
+        grade: "Grade",
+        stops: "Stops",
         again: "Run again",
     ),
 )

@@ -4,7 +4,7 @@
 (
     // Menu order by toggle id. Toggles not named here follow, in the order
     // the game adds them.
-    order: ["dressing", "enemy_motion", "enemy_health", "look", "ink", "camera_fx", "momentum", "mute"],
+    order: ["dressing", "look", "ink", "camera_fx", "mute"],
     title: "Toggles",
     help: "Number toggles   0 closes",
     text_size: 18.0,

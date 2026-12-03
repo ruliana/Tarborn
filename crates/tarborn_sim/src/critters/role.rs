@@ -16,6 +16,7 @@ const BUILT_IN: [(&str, &str); 1] = [(
 /// How a critter gets about. One for now; the rest of the roster (hover,
 /// dash, hang, charge) arrives as more variants and more files.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum Locomotion {
     /// Back and forth along its platform, turning at walls and ledges.
     Walk {
@@ -27,15 +28,19 @@ pub enum Locomotion {
 
 /// What standing on an out critter is like.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Foothold {
     /// Share of the landing speed Tar comes back up with.
     pub bounce_gain: f32,
     /// A landing slower than this just rests.
     pub rest_speed: f32,
+    /// How far above the body Tar still counts as standing on it, metres.
+    pub reach: f32,
 }
 
 /// What touching an awake critter costs Tar.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Touch {
     /// Speed Tar is knocked away at, m/s.
     pub knockback: f32,
@@ -47,6 +52,7 @@ pub struct Touch {
 
 /// A kind of critter.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Role {
     pub name: String,
     /// Width and height of the body; feet at the bottom centre.

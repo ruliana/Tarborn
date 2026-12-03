@@ -12,6 +12,8 @@ pub struct Fill {
 }
 
 impl Fill {
+    // W9: used by item checks; PR B removes the allow.
+    #[allow(dead_code)]
     /// The box round everything drawn, or `None` when nothing is.
     pub fn bounds(&self) -> Option<(Vec2, Vec2)> {
         self.positions.iter().fold(None, |acc, p| {
@@ -20,6 +22,7 @@ impl Fill {
         })
     }
 
+    #[allow(dead_code)]
     /// The distinct vertex colours (rounded to 8 bits), for checks.
     pub fn palette(&self) -> Vec<[u8; 4]> {
         let mut out: Vec<[u8; 4]> = Vec::new();

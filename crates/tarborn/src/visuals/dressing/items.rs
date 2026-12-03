@@ -7,6 +7,9 @@
 //! range) standing on the floor. Part coordinates are shares of that box:
 //! x from 0 (left) to 1 (right), y from 0 (bottom) to 1 (top).
 
+// W9: stub API; PR B draws with it and removes this allow.
+#![allow(dead_code)]
+
 use std::collections::BTreeMap;
 
 use bevy::prelude::*;

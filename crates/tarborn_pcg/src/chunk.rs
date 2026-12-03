@@ -53,6 +53,8 @@ pub struct ChunkParams {
     pub coat_height: f32,
     /// How far behind a surface to look to tell ground from open air.
     pub surface_probe: f32,
+    /// How thick the walls are that close a chunk played on its own.
+    pub plug: f32,
 }
 
 impl Default for ChunkParams {
@@ -143,6 +145,18 @@ pub enum SocketKind {
     Climb,
 }
 
+/// What a socket is for. A stage is linear: every chunk has exactly one
+/// way in and one way out, and any other opening is just open.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Gate {
+    #[default]
+    Open,
+    /// Where Tar comes in.
+    Entry,
+    /// Where Tar goes on.
+    Exit,
+}
+
 /// An opening on the chunk's border.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Socket {
@@ -152,6 +166,9 @@ pub struct Socket {
     pub at: f32,
     pub width: f32,
     pub kind: SocketKind,
+    /// Entry, exit or neither. Format v2 needs exactly one of each.
+    #[serde(default)]
+    pub gate: Gate,
 }
 
 impl Socket {
@@ -363,9 +380,25 @@ pub struct Meta {
     pub source: Option<String>,
 }
 
+/// The chunk format this code reads and writes. Version 2 added props,
+/// water, situation tags and the required entry and exit; version 1 files
+/// are deleted, not migrated.
+pub const CHUNK_FORMAT: u32 = 2;
+
+/// A flammable prop placed in a chunk.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PropSlot {
+    pub shape: Shape,
+    /// By name in `materials.ron`.
+    pub material: String,
+}
+
 /// A self-contained piece of level.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Chunk {
+    /// The format version: [`CHUNK_FORMAT`].
+    #[serde(default)]
+    pub format: u32,
     pub id: String,
     #[serde(default)]
     pub meta: Meta,
@@ -386,6 +419,15 @@ pub struct Chunk {
     /// slabs lying on the ground they coat, compiled the same way.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub coats: Vec<Coat>,
+    /// Pools of water: a hazard like spikes, compiled from `features`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub water: Vec<Shape>,
+    /// Things Tar can set alight.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub props: Vec<PropSlot>,
+    /// What the chunk is about, by name in `situations/*.ron`: its tags.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub situations: Vec<String>,
     #[serde(default)]
     pub enemies: Vec<EnemySlot>,
     #[serde(default)]
@@ -656,6 +698,7 @@ impl Chunk {
                         .map(|c| c.shape.solid().with_surface(c.kind)),
                 )
                 .collect(),
+            ..Level::default()
         }
     }
 
@@ -684,6 +727,13 @@ impl Chunk {
         self.sim_at(spawn)
     }
 
+    /// This chunk played on its own: entry and exit walled off so Tar can't
+    /// leave.
+    // W4.1 stub.
+    pub fn standalone(&self, _params: &ChunkParams) -> Chunk {
+        self.clone()
+    }
+
     /// A simulation of this chunk with the blob starting at `spawn`.
     pub fn sim_at(&self, spawn: Vec2) -> Sim {
         // Hazards, waves and the view are not instantiated yet (hazards come
@@ -701,6 +751,7 @@ impl Chunk {
     /// Captures a hand-built room: its solids and spawn.
     pub fn from_sim(id: &str, sim: &Sim, spawn: Vec2, bounds: (Vec2, Vec2)) -> Self {
         Self {
+            format: CHUNK_FORMAT,
             id: id.to_string(),
             meta: Meta {
                 generator: "hand-built".to_string(),
@@ -716,6 +767,9 @@ impl Chunk {
                 .map(Shape::from_solid)
                 .collect(),
             hazards: Vec::new(),
+            water: Vec::new(),
+            props: Vec::new(),
+            situations: Vec::new(),
             coats: sim
                 .level
                 .solids

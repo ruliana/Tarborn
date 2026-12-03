@@ -28,4 +28,6 @@
     coat_height: 0.12,
     // How far behind a surface to look to tell ground from open air.
     surface_probe: 0.05,
+    // How thick the walls are that close a chunk played on its own.
+    plug: 1.0,
 )

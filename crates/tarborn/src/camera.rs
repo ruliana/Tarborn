@@ -922,6 +922,7 @@ mod magnet_tests {
                 Solid::rect(Vec2::new(-60.0, 20.0), Vec2::new(60.0, 24.0)),
                 Solid::rect(Vec2::new(-64.0, -4.0), Vec2::new(-40.0, 24.0)),
             ],
+            ..Default::default()
         };
         let grid = SolidGrid::build(&level, 0.25).unwrap();
         let p = CameraParams::default();
@@ -962,6 +963,7 @@ mod magnet_tests {
                 Solid::rect(Vec2::new(-60.0, -6.0), Vec2::new(60.0, 0.0)),
                 Solid::rect(Vec2::new(-60.0, 30.0), Vec2::new(60.0, 40.0)),
             ],
+            ..Default::default()
         };
         let grid = SolidGrid::build(&level, 0.25).unwrap();
         let on = CameraParams::default();

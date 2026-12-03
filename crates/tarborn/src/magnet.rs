@@ -255,6 +255,7 @@ mod tests {
                 Solid::rect(Vec2::new(-44.0, -4.0), Vec2::new(-40.0, 24.0)),
                 Solid::rect(Vec2::new(40.0, -4.0), Vec2::new(44.0, 24.0)),
             ],
+            ..Default::default()
         }
     }
 
@@ -316,6 +317,7 @@ mod tests {
                 Solid::rect(Vec2::new(-30.0, -10.0), Vec2::new(-6.0, 30.0)),
                 Solid::rect(Vec2::new(6.0, -10.0), Vec2::new(30.0, 30.0)),
             ],
+            ..Default::default()
         };
         let g = SolidGrid::build(&shaft, 0.25).unwrap();
         let s = offset(&g, Vec2::new(0.0, 10.0), HALF, &p);
@@ -331,6 +333,7 @@ mod tests {
                 Vec2::new(20.0, 0.0),
                 Vec2::new(0.0, 20.0),
             ])],
+            ..Default::default()
         };
         let g = SolidGrid::build(&wedge, 0.25).unwrap();
         assert!(g.is_solid(Vec2::new(2.0, 2.0)));

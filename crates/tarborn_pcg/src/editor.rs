@@ -122,6 +122,7 @@ impl Editor {
         let (w, o) = (params.blank_wall, params.blank_opening);
         let v = Vec2::new;
         let mut chunk = Chunk {
+            format: crate::chunk::CHUNK_FORMAT,
             id: id.to_string(),
             meta: crate::chunk::Meta {
                 generator: "chunk editor".to_string(),
@@ -136,6 +137,9 @@ impl Editor {
             ],
             solids: vec![],
             hazards: vec![],
+            water: vec![],
+            props: vec![],
+            situations: vec![],
             coats: Vec::new(),
             enemies: vec![],
             sockets: vec![],
@@ -154,6 +158,11 @@ impl Editor {
                 at,
                 width: o,
                 kind: SocketKind::Walk,
+                gate: if side == Side::Left {
+                    crate::chunk::Gate::Entry
+                } else {
+                    crate::chunk::Gate::Exit
+                },
             });
         }
         let mut editor = Self::new(chunk, params, chunk_params);
@@ -707,6 +716,7 @@ impl Editor {
             at,
             width,
             kind,
+            gate: crate::chunk::Gate::Open,
         };
         self.edit(|e| e.chunk.sockets.push(socket))
     }

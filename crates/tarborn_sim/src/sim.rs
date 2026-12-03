@@ -15,7 +15,7 @@ use crate::critters::{Critters, TarBody};
 use crate::event::Event;
 use crate::form::Form;
 use crate::fuel::{Fuel, FuelParams};
-use crate::hazard::HazardZone;
+use crate::hazard::{HazardRegion, HazardZone};
 use crate::intent::Intent;
 use crate::ladder::SkillLadderSet;
 use crate::level::Level;
@@ -243,11 +243,28 @@ impl Sim {
                     events.extend(out.events);
                 }
                 Stage::Critters => {
-                    events.extend(self.critters.critter_stage(&self.level, &self.hazards));
+                    // The sim's own zones and the level's hazard regions.
+                    let zones: Vec<HazardZone> = self
+                        .hazards
+                        .iter()
+                        .copied()
+                        .chain(self.level.hazards.iter().map(HazardRegion::zone))
+                        .collect();
+                    events.extend(self.critters.critter_stage(&self.level, &zones));
                 }
-                // Input and world are filled in by their workstreams; they
-                // run here in order.
-                Stage::Input | Stage::World => {}
+                Stage::World => {
+                    let out = crate::props::step(
+                        &mut self.level,
+                        self.blob.center(),
+                        self.blob.params.radius,
+                    );
+                    events.extend(out.events.into_iter().map(Event::World));
+                    if let Some(start) = out.reset {
+                        self.blob = Blob::new(start, self.blob.params.clone());
+                    }
+                }
+                // Input is filled in by its workstream; it runs here in order.
+                Stage::Input => {}
             }
         }
         events

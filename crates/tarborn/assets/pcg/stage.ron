@@ -10,6 +10,7 @@
     breather_len: (1, 1),
     // Weight of a chunk whose first situation repeats the previous chunk's.
     repeat_weight: 0.25,
-    // Where the stage file goes under assets/chunks/.
+    // Where stage files go, under assets/ (not under chunks/: they are lists,
+    // not chunks).
     folder: "stages",
 )

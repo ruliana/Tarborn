@@ -1,5 +1,5 @@
 //! Builds a stage from the generated library: a line of chunks with runs and
-//! breathers alternating, written to `assets/chunks/stages/<id>.stage.ron`.
+//! breathers alternating, written to `assets/stages/<id>.stage.ron`.
 //!
 //! ```text
 //! cargo run -p tarborn_pcg --bin stage -- [--id desk-1] [--seed N] [--assets DIR]
@@ -43,7 +43,7 @@ fn main() {
     if let Err(problems) = stage.validate(&library, &params, &folder) {
         fail(&problems.join("; "));
     }
-    let dir = assets.join("chunks").join(&params.folder);
+    let dir = assets.join(&params.folder);
     std::fs::create_dir_all(&dir).expect("the stages folder can be made");
     std::fs::write(dir.join(format!("{id}.stage.ron")), stage.to_ron())
         .expect("the stage can be written");

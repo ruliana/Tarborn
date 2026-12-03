@@ -817,7 +817,7 @@ fn the_library_covers_every_situation_and_its_report_is_committed() {
 #[test]
 fn the_committed_stage_is_a_line_through_the_library() {
     let (l, p) = (library(), StageParams::default());
-    let path = tarborn_pcg::chunk_dir(&p.folder).join("desk-1.stage.ron");
+    let path = assets_dir().join(&p.folder).join("desk-1.stage.ron");
     let s = Stage::load(&path).expect("the pilot stage loads");
     assert_eq!(s.validate(&l, &p, "library"), Ok(()));
     let params = ChunkParams::default();

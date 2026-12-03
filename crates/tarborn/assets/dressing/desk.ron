@@ -160,6 +160,24 @@
         ],
     ),
 
+    // Flat colours a chunk can paint ground with (see dressing/paint.rs).
+    // Blocks, triangles and arcs in these read as desk things.
+    palette: {
+        "case": (0.82, 0.82, 0.8),
+        "case_dark": (0.2, 0.2, 0.22),
+        "key": (0.94, 0.94, 0.91),
+        "screen": (0.16, 0.24, 0.38),
+        "paper": (0.95, 0.93, 0.86),
+        "ink_blue": (0.2, 0.3, 0.62),
+        "cover_red": (0.72, 0.2, 0.18),
+        "cover_green": (0.2, 0.45, 0.3),
+        "cover_blue": (0.22, 0.34, 0.58),
+        "mug": (0.92, 0.9, 0.85),
+        "coffee": (0.3, 0.17, 0.1),
+        "metal": (0.62, 0.64, 0.68),
+        "yellow": (0.98, 0.85, 0.3),
+    },
+
     // Scenery items (see items.rs). Parts are in a unit box: x 0 left to 1
     // right, y 0 bottom to 1 top; each drawn item picks one colour per slot.
     // Sizes are px (Tar is about 58 px across, about a centimetre, so a mug

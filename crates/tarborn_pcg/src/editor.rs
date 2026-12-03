@@ -140,6 +140,7 @@ impl Editor {
             hazards: vec![],
             water: vec![],
             props: vec![],
+            paints: vec![],
             situations: vec![],
             coats: Vec::new(),
             enemies: vec![],

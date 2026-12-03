@@ -310,6 +310,16 @@ pub struct PropSlot {
     pub material: String,
 }
 
+/// A flat patch of colour: looks like something, does not collide. Blocks,
+/// triangles and arcs painted from the set's palette make a keyboard, a mug
+/// or a book out of the same shapes the ground is made of.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PaintSlot {
+    pub shape: Shape,
+    /// By name in the dressing set's palette.
+    pub color: String,
+}
+
 /// A self-contained piece of level.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Chunk {
@@ -341,6 +351,10 @@ pub struct Chunk {
     /// Things Tar can set alight.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub props: Vec<PropSlot>,
+    /// Flat colour drawn over the ground, for looks only. Later entries lie
+    /// over earlier ones.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paints: Vec<PaintSlot>,
     /// What the chunk is about, by name in `situations/*.ron`: its tags.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub situations: Vec<String>,
@@ -641,6 +655,7 @@ impl Chunk {
                         .map(|c| c.shape.solid().with_surface(c.kind)),
                 )
                 .collect(),
+            paints: Vec::new(),
             props: self
                 .props
                 .iter()
@@ -736,6 +751,7 @@ impl Chunk {
             hazards: Vec::new(),
             water: Vec::new(),
             props: Vec::new(),
+            paints: Vec::new(),
             situations: Vec::new(),
             coats: sim
                 .level

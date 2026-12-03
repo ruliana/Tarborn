@@ -28,7 +28,7 @@ pub use beat::{BeatClock, BeatPosition};
 pub use blob::{Blob, BlobParams};
 pub use event::{Event, EventName};
 pub use intent::{Button, Intent};
-pub use level::{Level, Solid, SurfaceKind};
+pub use level::{Level, Paint, Solid, SurfaceKind};
 pub use params::{SimParams, WorldParams};
 pub use sim::{Params, Sim, Stage};
 

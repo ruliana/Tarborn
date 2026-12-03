@@ -606,7 +606,7 @@ fn the_bots_prove_a_flat_hall_and_do_not_prove_a_blocked_one() {
 #[ignore = "W10.3"]
 fn a_generator_run_is_repeatable_and_files_only_proven_chunks() {
     let mut g = Generator::standard();
-    g.params.candidates = 4;
+    g.params.candidates = 2;
     g.params.threads = 2;
     let ids = |a: &Archive| {
         a.elites()

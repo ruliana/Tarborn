@@ -8,6 +8,8 @@
     // How many Runs, then how many Breathers, in each turn (min, max).
     run_len: (2, 3),
     breather_len: (1, 1),
+    // Weight of a chunk whose first situation repeats the previous chunk's.
+    repeat_weight: 0.25,
     // Where the stage file goes under assets/chunks/.
     folder: "stages",
 )

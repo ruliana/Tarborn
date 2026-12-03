@@ -68,7 +68,20 @@ pub struct Report {
 impl Report {
     /// The report as a Markdown table.
     pub fn to_markdown(&self) -> String {
-        unimplemented!("W10.5")
+        let share = |n: usize, of: usize| 100.0 * n as f32 / of.max(1) as f32;
+        let mut out = String::from("# Library report\n\n");
+        out.push_str(&format!(
+            "{} chunks; {} with two lines ({:.0}%); {} breathers.\n\n",
+            self.chunks,
+            self.two_lines,
+            share(self.two_lines, self.chunks),
+            self.breathers,
+        ));
+        out.push_str("| Situation | Chunks | With two lines |\n|---|---|---|\n");
+        for (name, (n, two)) in &self.per_situation {
+            out.push_str(&format!("| {name} | {n} | {two} |\n"));
+        }
+        out
     }
 }
 
@@ -111,7 +124,23 @@ impl Library {
     /// What the library covers, with every situation of `set` listed even if
     /// no chunk carries it.
     pub fn report(&self, set: &SituationSet) -> Report {
-        let _ = set;
-        unimplemented!("W10.5")
+        let mut report = Report {
+            chunks: self.chunks.len(),
+            ..Report::default()
+        };
+        for name in set.names() {
+            report.per_situation.insert(name.to_string(), (0, 0));
+        }
+        for e in &self.chunks {
+            report.two_lines += usize::from(e.two_lines);
+            report.breathers += usize::from(e.mood == Mood::Breather);
+            let tags: std::collections::BTreeSet<&String> = e.situations.iter().collect();
+            for name in tags {
+                let row = report.per_situation.entry(name.clone()).or_default();
+                row.0 += 1;
+                row.1 += usize::from(e.two_lines);
+            }
+        }
+        report
     }
 }

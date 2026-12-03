@@ -248,6 +248,12 @@ impl Derivation {
         ron::from_str(text).map_err(|e| ChunkError::Parse(e.to_string()))
     }
 
+    /// The derivation a generated chunk was realised from, if it carries
+    /// one.
+    pub fn of_chunk(chunk: &crate::chunk::Chunk) -> Option<Self> {
+        Self::from_ron(chunk.meta.source.as_deref()?).ok()
+    }
+
     /// The mean intensity of its situations; 0 if it has none or one is
     /// unknown.
     pub fn intensity(&self, set: &SituationSet) -> f32 {
@@ -284,14 +290,93 @@ impl Grammar {
 
     /// The derivation for `seed`: the same seed always gives the same one.
     pub fn derive(&self, seed: u64) -> Derivation {
-        let _ = (seed, Rng::new(0));
-        unimplemented!("W10.2")
+        let p = &self.params;
+        let mut rng = Rng::new(seed);
+        let total = p.run.weight + p.breather.weight;
+        let mood = if rng.unit() * total < p.run.weight {
+            Mood::Run
+        } else {
+            Mood::Breather
+        };
+        let mp = p.mood(mood);
+        let (lo, hi) = mp.difficulty;
+        // Two decimals, so the derivation reads the same written and read
+        // back.
+        let difficulty = ((lo + (hi - lo) * rng.unit()) * 100.0).round() / 100.0;
+        let span = p.max_situations.saturating_sub(p.min_situations) + 1;
+        let count = p.min_situations + rng.below(span);
+        let mut situations: Vec<String> = Vec::new();
+        for _ in 0..count {
+            let weights: Vec<f32> = self
+                .set
+                .situations
+                .iter()
+                .map(|s| {
+                    let near = (s.intensity - mp.target) / mp.spread;
+                    let used = situations.iter().filter(|n| **n == s.name).count();
+                    let mut w = (-near * near).exp() * p.repeat_weight.powi(used as i32);
+                    if situations.last() == Some(&s.name) {
+                        w *= p.adjacent_weight;
+                    }
+                    w
+                })
+                .collect();
+            let pick = weighted(&weights, &mut rng);
+            situations.push(self.set.situations[pick].name.clone());
+        }
+        Derivation {
+            seed,
+            mood,
+            difficulty,
+            situations,
+        }
     }
 
     /// What is wrong with `d`, if anything: unknown situations, too few or
     /// too many, a difficulty outside its mood's range.
     pub fn validate(&self, d: &Derivation) -> Result<(), Vec<String>> {
-        let _ = d;
-        unimplemented!("W10.2")
+        let p = &self.params;
+        let mut out = Vec::new();
+        let n = d.situations.len();
+        if n < p.min_situations || n > p.max_situations {
+            out.push(format!(
+                "{n} situations, not {} to {}",
+                p.min_situations, p.max_situations
+            ));
+        }
+        for name in &d.situations {
+            if self.set.get(name).is_none() {
+                out.push(format!("unknown situation {name}"));
+            }
+        }
+        let (lo, hi) = p.mood(d.mood).difficulty;
+        if d.difficulty < lo - DIFFICULTY_EPSILON || d.difficulty > hi + DIFFICULTY_EPSILON {
+            out.push(format!(
+                "difficulty {} is outside {lo} to {hi} for {:?}",
+                d.difficulty, d.mood
+            ));
+        }
+        if out.is_empty() { Ok(()) } else { Err(out) }
     }
+}
+
+/// How far a written difficulty may sit outside its mood's range (it is
+/// rounded to two decimals).
+const DIFFICULTY_EPSILON: f32 = 0.005;
+
+/// The index drawn from `weights`, each in proportion to its weight. The
+/// last one if they are all zero.
+pub(crate) fn weighted(weights: &[f32], rng: &mut Rng) -> usize {
+    let total: f32 = weights.iter().sum();
+    if total <= 0.0 {
+        return weights.len().saturating_sub(1);
+    }
+    let mut at = rng.unit() * total;
+    for (i, w) in weights.iter().enumerate() {
+        if at < *w {
+            return i;
+        }
+        at -= w;
+    }
+    weights.len() - 1
 }

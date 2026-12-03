@@ -1,20 +1,22 @@
-//! The simulation's tuning: the controls (`assets/feel.ron`) and everything
-//! else it plays by (`assets/sim.ron`), re-read while the game runs. The
-//! simulation gets a fresh copy every tick, so a new room or stage picks it
-//! up too.
+//! The simulation's tuning, re-read while the game runs: `sim.ron` (the
+//! blob and the world) and the rules files `moves.ron`, `skill_ladders.ron`,
+//! `cling.ron` and `fuel.ron`. The simulation gets a fresh copy every tick,
+//! so a new room or stage picks it up too.
 
 use bevy::prelude::*;
-use tarborn_sim::{FeelParams, SimParams};
+use tarborn_sim::cling::ClingParams;
+use tarborn_sim::fuel::FuelParams;
+use tarborn_sim::ladder::SkillLadderSet;
+use tarborn_sim::moves::MoveParams;
+use tarborn_sim::{Params, SimParams};
 
-use crate::toggles::{AddToggle, Toggles};
 use crate::tunable::{self, Tunable};
 
-pub type FeelTuning = Tunable<FeelParams>;
 pub type SimTuning = Tunable<SimParams>;
-
-pub fn feel() -> FeelTuning {
-    Tunable::load("feel.ron", include_str!("../assets/feel.ron"), tunable::ron)
-}
+pub type MovesTuning = Tunable<MoveParams>;
+pub type LaddersTuning = Tunable<SkillLadderSet>;
+pub type ClingTuning = Tunable<ClingParams>;
+pub type FuelTuning = Tunable<FuelParams>;
 
 pub fn sim() -> SimTuning {
     Tunable::load(
@@ -24,51 +26,70 @@ pub fn sim() -> SimTuning {
     )
 }
 
-/// The toggle menu's "Momentum": steps the dial through `STEPS` over what
-/// `feel.ron` says, and back to the file's own value after the last.
-#[derive(Resource, Default)]
-pub struct MomentumChoice(usize);
+pub fn moves() -> MovesTuning {
+    Tunable::load(
+        "moves.ron",
+        include_str!("../assets/moves.ron"),
+        tunable::ron,
+    )
+}
 
-impl MomentumChoice {
-    const STEPS: [f32; 3] = [0.0, 0.5, 1.0];
+pub fn ladders() -> LaddersTuning {
+    Tunable::load(
+        "skill_ladders.ron",
+        include_str!("../assets/skill_ladders.ron"),
+        tunable::ron,
+    )
+}
 
-    /// The dial to play with, given the file's.
-    pub fn dial(&self, from_file: f32) -> f32 {
-        match self.0 {
-            0 => from_file,
-            n => Self::STEPS[n - 1],
-        }
-    }
+pub fn cling() -> ClingTuning {
+    Tunable::load(
+        "cling.ron",
+        include_str!("../assets/cling.ron"),
+        tunable::ron,
+    )
+}
 
-    fn cycle(&mut self) {
-        self.0 = (self.0 + 1) % (Self::STEPS.len() + 1);
+pub fn fuel() -> FuelTuning {
+    Tunable::load("fuel.ron", include_str!("../assets/fuel.ron"), tunable::ron)
+}
+
+/// Every rules file as the simulation's [`Params`].
+pub fn rules(
+    moves: &MovesTuning,
+    ladders: &LaddersTuning,
+    cling: &ClingTuning,
+    fuel: &FuelTuning,
+) -> Params {
+    Params {
+        moves: moves.params.clone(),
+        ladders: ladders.params.clone(),
+        cling: cling.params.clone(),
+        fuel: fuel.params.clone(),
     }
 }
 
-pub struct MomentumPlugin;
+/// Keeps every tuning file fresh.
+pub struct TuningPlugin;
 
-impl Plugin for MomentumPlugin {
+impl Plugin for TuningPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<MomentumChoice>()
-            .add_toggle("momentum", "Momentum")
-            .add_systems(Update, cycle_momentum);
+        app.insert_resource(sim())
+            .insert_resource(moves())
+            .insert_resource(ladders())
+            .insert_resource(cling())
+            .insert_resource(fuel())
+            .add_systems(
+                Update,
+                (
+                    SimTuning::reload,
+                    MovesTuning::reload,
+                    LaddersTuning::reload,
+                    ClingTuning::reload,
+                    FuelTuning::reload,
+                ),
+            );
     }
-}
-
-fn cycle_momentum(
-    mut toggles: ResMut<Toggles>,
-    feel: Res<FeelTuning>,
-    mut choice: ResMut<MomentumChoice>,
-) {
-    if toggles.pressed("momentum") {
-        choice.cycle();
-    }
-    let dial = choice.dial(feel.params.momentum);
-    let label = match choice.0 {
-        0 => format!("{dial:.1} (file)"),
-        _ => format!("{dial:.1}"),
-    };
-    toggles.show("momentum", &label);
 }
 
 #[cfg(test)]
@@ -77,7 +98,10 @@ mod tests {
 
     #[test]
     fn the_files_on_disk_parse() {
-        assert_eq!(&feel().params, FeelParams::built_in());
         assert_eq!(&sim().params, SimParams::built_in());
+        assert_eq!(
+            rules(&moves(), &ladders(), &cling(), &fuel()).moves,
+            Params::built_in().moves
+        );
     }
 }

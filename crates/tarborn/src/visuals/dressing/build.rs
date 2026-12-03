@@ -1286,57 +1286,6 @@ fn board(fill: &mut Fill, lines: &Lines, foot: Vec2, points: Vec2, s: &Sign) -> 
     }
 }
 
-/// A sign standing with its foot at `foot` (px), marking a way where
-/// fighting through is quicker: a board on a post with a knocked-out enemy
-/// in a burst, and an arrow toward `points` (snapped to eight directions).
-pub fn sign(fill: &mut Fill, lines: &Lines, foot: Vec2, points: Vec2, s: &Sign) {
-    use crate::visuals::ink;
-    use std::f32::consts::TAU;
-    let Board {
-        middle,
-        side,
-        w,
-        dir,
-        toward,
-        ..
-    } = board(fill, lines, foot, points, s);
-    // The picture: a burst, and a head with crossed eyes.
-    let size = s.board.1 * s.picture * 0.5;
-    let pic = middle - side * (w * 0.38 * toward);
-    let n = s.burst_points.max(3);
-    let burst: Vec<Vec2> = (0..n * 2)
-        .map(|k| {
-            let a = k as f32 / (n * 2) as f32 * TAU;
-            let r = if k % 2 == 0 { size } else { size * 0.6 };
-            pic + Vec2::from_angle(a) * r
-        })
-        .collect();
-    fill.star(pic, &burst, srgb(s.burst));
-    let head_r = size * 0.5;
-    let head: Vec<Vec2> = (0..16)
-        .map(|k| pic + Vec2::from_angle(k as f32 / 16.0 * TAU) * head_r)
-        .collect();
-    ink::star(fill, lines, pic, &head, head_r, srgb(s.head));
-    let eye = head_r * 0.22;
-    let ink_w = lines.weight(Tier::Detail, head_r).max(1.5);
-    for dx in [-0.38, 0.38] {
-        let c = pic + Vec2::new(dx * head_r, head_r * 0.12);
-        fill.segment(
-            c - Vec2::splat(eye),
-            c + Vec2::splat(eye),
-            ink_w,
-            lines.color(),
-        );
-        fill.segment(
-            c + Vec2::new(-eye, eye),
-            c + Vec2::new(eye, -eye),
-            ink_w,
-            lines.color(),
-        );
-    }
-    arrow(fill, middle, side, w, dir, toward, s);
-}
-
 /// The arrow on a board, pointing down the way.
 fn arrow(fill: &mut Fill, middle: Vec2, side: Vec2, w: f32, dir: Vec2, toward: f32, s: &Sign) {
     let across = dir.perp();

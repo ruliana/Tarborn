@@ -1,10 +1,10 @@
 //! Every number the simulation plays by, read from RON.
 //!
-//! `crates/tarborn/assets/sim.ron` holds the world, combat, blob, contact,
-//! arena and enemy numbers; `feel.ron` holds the controls. The copies built
-//! into the binary are the defaults, so the code itself carries no tuning
-//! numbers: change the file, not the code. The game re-reads both while it
-//! runs (see the game crate).
+//! `crates/tarborn/assets/sim.ron` holds the world and blob numbers; the
+//! move files (`moves.ron`, `skill_ladders.ron`, `cling.ron`) and `fuel.ron`
+//! hold the rest. The copies built into the binary are the defaults, so the
+//! code itself carries no tuning numbers: change the file, not the code. The
+//! game re-reads them while it runs (see the game crate).
 
 use std::sync::OnceLock;
 
@@ -12,42 +12,22 @@ use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
 use crate::blob::BlobParams;
-use crate::combat::CombatParams;
-use crate::contact::ContactParams;
-use crate::controller::FeelParams;
-use crate::enemy::EnemyParams;
 
 const BUILT_IN_SIM: &str = include_str!("../../tarborn/assets/sim.ron");
-const BUILT_IN_FEEL: &str = include_str!("../../tarborn/assets/feel.ron");
 
 /// Everything in `sim.ron`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SimParams {
     pub world: WorldParams,
-    pub combat: CombatParams,
     pub blob: BlobParams,
-    pub contact: ContactParams,
-    pub arena: ArenaParams,
-    pub enemies: EnemyParams,
 }
 
 /// Numbers about the world as a whole.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorldParams {
-    /// Seconds a chain of hits stays alive without another hit.
-    pub combo_window: f32,
     /// Half the screen around the player, in metres, for rooms that don't
-    /// set their own. Enemies see what is on screen.
+    /// set their own.
     pub default_view: Vec2,
-}
-
-/// The arena's waves.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct ArenaParams {
-    /// Seconds before the first wave drops in.
-    pub first_break: f32,
-    /// Seconds between one wave dying and the next dropping in.
-    pub wave_break: f32,
 }
 
 impl SimParams {
@@ -76,7 +56,6 @@ impl SimParams {
         if self.blob.point_count < 3 {
             return Err("blob.point_count must be at least 3".into());
         }
-        self.enemies.validate()?;
         Ok(())
     }
 }
@@ -84,15 +63,5 @@ impl SimParams {
 impl Default for SimParams {
     fn default() -> Self {
         Self::built_in().clone()
-    }
-}
-
-impl FeelParams {
-    /// The controls built into the binary (a copy of `feel.ron`).
-    pub fn built_in() -> &'static FeelParams {
-        static PARAMS: OnceLock<FeelParams> = OnceLock::new();
-        PARAMS.get_or_init(|| {
-            ron::from_str(BUILT_IN_FEEL).expect("built-in assets/feel.ron is valid")
-        })
     }
 }

@@ -7,50 +7,27 @@
 //! on this crate, and none of it depends on Bevy.
 
 pub mod archive;
-pub mod assemble;
-pub mod beats;
 pub mod check;
 pub mod chunk;
-pub mod connector;
 pub mod editor;
 pub mod feature;
 pub mod generate;
 pub mod grammar;
 pub mod library;
 pub mod metrics;
-pub mod mission;
 pub mod planner;
 pub mod reach;
 pub mod realise;
-pub mod roles;
 pub mod tape;
-pub mod tutorial;
 pub mod verify;
 
 pub use chunk::{
-    Chunk, ChunkError, ChunkParams, Coat, EnemySlot, Meta, Pacifist, RewardSlot, Route, Scores,
-    Shape, Side, Socket, SocketKind, Via, solid_bounds,
+    Chunk, ChunkError, ChunkParams, Coat, EnemyKind, EnemySlot, Meta, Notice, Pacifist, RewardSlot,
+    Route, Scores, Shape, Side, Socket, SocketKind, State, Via, solid_bounds,
 };
 pub use feature::SurfaceProperty;
 
-pub use assemble::{
-    Assembler, FightShortcut, FightSigns, Sign, Stage, StageExit, StageParams, StageReport,
-};
-pub use beats::{Beat, BeatDetector, BeatKind, BeatParams};
-pub use connector::{ConnectParams, Pair};
 pub use feature::Feature;
-pub use generate::{Accepted, GenerateParams, Generator, Outcome};
-pub use grammar::{
-    Access, CellPlan, Derivation, Grammar, Opening, Proposer, Section, WeightedProposer,
-};
-pub use mission::{Mission, MissionGrammar, NodeKind, Way};
-pub use planner::{Goal, Plan, Planner, PlannerParams, Solution, vary_enemies};
-pub use reach::{MoveReach, ReachModel, ReachParams};
-pub use realise::{Raster, RealiseParams, Realised, Realiser, Rect};
-pub use roles::{Coverage, Role, RoleParams};
-pub use tape::{Buttons, Change, Run, Tape, play, play_until};
-pub use tutorial::{Notice, Piece, Skill, Span, Tutorial};
-pub use verify::{Tried, Verifier, VerifyParams};
 
 use std::path::PathBuf;
 

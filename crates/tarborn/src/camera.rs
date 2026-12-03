@@ -270,47 +270,7 @@ impl Default for TraumaParams {
             fades: true,
             ..shake(trauma)
         };
-        let kicked = |trauma: f32, way: KickWay, pixels: f32| ShakeMoment {
-            kick: Some(Kick {
-                way,
-                pixels: Amount {
-                    base: pixels,
-                    ..Amount::default()
-                },
-            }),
-            ..shake(trauma)
-        };
-        let hit = |trauma: f32| kicked(trauma, KickWay::Toward, 6.0);
-        let mut slam = faded(0.25);
-        slam.trauma.per_speed = 0.01;
-        slam.kick = Some(Kick {
-            way: KickWay::Down,
-            pixels: Amount {
-                base: 6.0,
-                per_speed: 0.25,
-                ..Amount::default()
-            },
-        });
-        let mut launch = shake(0.05);
-        launch.trauma.per_power = 0.05;
-        let moments = [
-            ("hit_lunge", hit(0.3)),
-            ("hit_slam", hit(0.45)),
-            ("hit_shockwave", hit(0.2)),
-            ("hit_pogo", hit(0.2)),
-            ("hit_impact", hit(0.25)),
-            ("kill", faded(0.15)),
-            ("slam", slam),
-            ("block", faded(0.2)),
-            ("struck", faded(0.2)),
-            ("quake", faded(0.5)),
-            ("hurt", kicked(0.5, KickWay::Down, 8.0)),
-            ("death", shake(0.7)),
-            ("throw", shake(0.08)),
-            ("grab", shake(0.1)),
-            ("bounce", shake(0.0)),
-            ("launch", launch),
-        ];
+        let moments = [("death", faded(0.7))];
         Self {
             near: 4.0,
             far: 16.0,
@@ -414,7 +374,7 @@ impl CameraRig {
     /// Feeds one moment of play in. `player` is the blob centre, metres.
     pub fn react(&mut self, moment: &Moment, player: Vec2, params: &CameraParams) {
         let t = &params.trauma;
-        let Some(shake) = t.moments.get(moment.name) else {
+        let Some(shake) = t.moments.get(&moment.name) else {
             return;
         };
         let fade = match moment.at {
@@ -883,7 +843,7 @@ mod tests {
     fn hits_shake_and_the_shake_dies_out() {
         let p = CameraParams::default();
         let mut rig = CameraRig::at(Vec2::ZERO);
-        let hit = Moment::new("hit_slam").at(Vec2::new(1.0, 0.0));
+        let hit = Moment::new("death").at(Vec2::new(1.0, 0.0));
         rig.react(&hit, Vec2::ZERO, &p);
         assert!(rig.trauma() > 0.0);
         let poses = run(&mut rig, subject(Vec2::ZERO, false), &p, 0.2, FRAME);
@@ -897,7 +857,7 @@ mod tests {
     fn far_away_events_do_not_shake() {
         let p = CameraParams::default();
         let mut rig = CameraRig::at(Vec2::ZERO);
-        let quake = Moment::new("quake").at(Vec2::new(p.trauma.far + 1.0, 0.0));
+        let quake = Moment::new("death").at(Vec2::new(p.trauma.far + 1.0, 0.0));
         rig.react(&quake, Vec2::ZERO, &p);
         assert_eq!(rig.trauma(), 0.0);
     }

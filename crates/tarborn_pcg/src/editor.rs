@@ -12,10 +12,10 @@
 
 use std::path::Path;
 
+use crate::chunk::{EnemyKind, State};
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tarborn_sim::level::Edge;
-use tarborn_sim::{EnemyKind, State};
 
 use crate::chunk::{
     Chunk, ChunkError, ChunkParams, EnemySlot, Shape, Side, Socket, SocketKind, Via,
@@ -620,7 +620,7 @@ impl Editor {
     /// words. Returns its place in the chunk's list.
     pub fn add_notice(&mut self, at: Vec2, title: &str, text: &str) -> Option<usize> {
         let at = self.snap(at);
-        let notice = crate::tutorial::Notice {
+        let notice = crate::chunk::Notice {
             at,
             title: title.to_string(),
             text: text.to_string(),

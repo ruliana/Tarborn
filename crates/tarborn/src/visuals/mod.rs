@@ -2,14 +2,11 @@
 //! (see [`dressing`]) and a full-screen finish. V cycles between looks so they can be compared
 //! in play. Every number comes from `visuals.ron` (see [`tuning`]).
 
-pub mod baton;
 mod coats;
 mod dressing;
 mod face;
 mod fill;
 pub mod ink;
-mod organic;
-mod stains;
 pub mod tuning;
 pub mod wfc;
 
@@ -25,16 +22,16 @@ use bevy::render::extract_component::ExtractComponent;
 use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
 use bevy::sprite_render::{AlphaMode2d, Material2d, Material2dPlugin};
-use tarborn_sim::{AttackPhase, Attacker, Enemy, Event, HitKind, Sim, Solid, State};
+use tarborn_sim::Event;
+use tarborn_sim::form::Form;
+use tarborn_sim::moves::MoveKind;
 
 use crate::toggles::{AddToggle, Toggles};
-use crate::{Game, InputLatch, PIXELS_PER_METER, Room};
+use crate::{Game, InputLatch, Room};
 pub use dressing::Dressing;
-use face::{Eye, Mood, Pose};
+use face::{Eye, Mood};
 use fill::Fill;
 use ink::{InkChoice, Lines, Tier};
-use organic::OrganicChoice;
-use stains::Stains;
 pub use tuning::VisualTuning;
 use tuning::{linear, srgb};
 
@@ -43,9 +40,7 @@ const POST_SHADER: &str = "embedded://tarborn/visuals/shaders/post.wesl";
 /// The tar shader holds this many outline points.
 const MAX_TAR_POINTS: usize = 32;
 
-const LEVEL_Z: f32 = -10.0;
 /// Above the dressing's hanging parts, below the actors.
-const STAINS_Z: f32 = -8.5;
 /// Oil and cushions: over the dressing's ground, under the stains.
 const COATS_Z: f32 = -8.75;
 const ACTORS_Z: f32 = 1.0;
@@ -67,28 +62,19 @@ impl Plugin for VisualsPlugin {
         ))
         .init_resource::<VisualTuning>()
         .init_resource::<Look>()
-        .init_resource::<Stains>()
         .init_resource::<Faces>()
-        .init_resource::<OrganicChoice>()
-        .init_resource::<HealthBars>()
         .init_resource::<InkChoice>()
-        .add_toggle("enemy_motion", "Enemy motion")
-        .add_toggle("enemy_health", "Enemy health bars")
         .add_toggle("look", "Look")
         .add_toggle("ink", "Ink lines")
-        .add_systems(Startup, (spawn_layers, organic::spawn_label))
+        .add_systems(Startup, spawn_layers)
         .add_systems(
             Update,
             (
                 tuning::reload,
                 cycle_look,
-                cycle_organic,
-                toggle_health_bars,
                 ink::cycle,
-                organic::update_label,
                 apply_look,
                 dressing::systems(),
-                build_level,
                 coats::update,
                 observe_events,
                 build_actors,
@@ -145,54 +131,6 @@ impl Ink {
     }
 }
 
-/// Whether enemies show a health bar once hurt. Off unless the toggle menu
-/// turns it on; the starting value is `enemy.health_bars` in `visuals.ron`.
-#[derive(Resource, Default)]
-pub struct HealthBars {
-    flipped: Option<bool>,
-}
-
-impl HealthBars {
-    pub fn shown(&self, tuning: &VisualTuning) -> bool {
-        self.flipped.unwrap_or(tuning.enemy.health_bars)
-    }
-}
-
-fn toggle_health_bars(
-    mut toggles: ResMut<Toggles>,
-    tuning: Res<VisualTuning>,
-    mut bars: ResMut<HealthBars>,
-) {
-    if toggles.pressed("enemy_health") {
-        bars.flipped = Some(!bars.shown(&tuning));
-    }
-    toggles.show(
-        "enemy_health",
-        if bars.shown(&tuning) { "on" } else { "off" },
-    );
-}
-
-/// The toggle menu's "Enemy motion" cycles the organic enemy motion
-/// variants (see [`organic`]).
-fn cycle_organic(
-    mut toggles: ResMut<Toggles>,
-    time: Res<Time>,
-    tuning: Res<VisualTuning>,
-    mut choice: ResMut<OrganicChoice>,
-) {
-    choice.label_left = (choice.label_left - time.delta_secs()).max(0.0);
-    if toggles.pressed("enemy_motion") {
-        choice.cycle(&tuning.organic);
-        if let Some(v) = choice.current(&tuning.organic) {
-            info!("enemy motion: {}", v.name);
-        }
-    }
-    let name = choice
-        .current(&tuning.organic)
-        .map_or("", |v| v.name.as_str());
-    toggles.show("enemy_motion", name);
-}
-
 /// The toggle menu's "Look" cycles lines, Pitch and dithered Pitch.
 fn cycle_look(mut toggles: ResMut<Toggles>, mut look: ResMut<Look>) {
     if toggles.pressed("look") {
@@ -212,22 +150,16 @@ fn cycle_look(mut toggles: ResMut<Toggles>, mut look: ResMut<Look>) {
 }
 
 type AnyLayer = Or<(
-    With<LevelLayer>,
     With<coats::CoatLayer>,
     With<ActorsLayer>,
     With<TarLayer>,
-    With<StainsLayer>,
     With<EyesLayer>,
 )>;
 
 #[derive(Component)]
-struct LevelLayer;
-#[derive(Component)]
 struct ActorsLayer;
 #[derive(Component)]
 struct TarLayer;
-#[derive(Component)]
-struct StainsLayer;
 #[derive(Component)]
 struct EyesLayer;
 #[derive(Component)]
@@ -244,12 +176,6 @@ fn spawn_layers(
         alpha_mode: AlphaMode2d::Blend,
         ..default()
     });
-    commands.spawn((
-        StainsLayer,
-        Mesh2d(meshes.add(Fill::default().into_mesh())),
-        MeshMaterial2d(blend.clone()),
-        Transform::from_xyz(0.0, 0.0, STAINS_Z),
-    ));
     commands.spawn((
         EyesLayer,
         Mesh2d(meshes.add(Fill::default().into_mesh())),
@@ -272,12 +198,6 @@ fn spawn_layers(
         Mesh2d(meshes.add(Fill::default().into_mesh())),
         MeshMaterial2d(plain.clone()),
         Transform::from_xyz(0.0, 0.0, COATS_Z),
-    ));
-    commands.spawn((
-        LevelLayer,
-        Mesh2d(meshes.add(Fill::default().into_mesh())),
-        MeshMaterial2d(plain.clone()),
-        Transform::from_xyz(0.0, 0.0, LEVEL_Z),
     ));
     commands.spawn((
         ActorsLayer,
@@ -328,133 +248,11 @@ fn apply_look(
 
 // ---------------------------------------------------------------- level
 
-/// What the level mesh was last built from (the solids and the spikes: all
-/// `level_fill` reads), and the tuning it used.
-#[derive(Default)]
-struct BuiltLevel {
-    solids: Vec<Vec<Vec2>>,
-    hazards: Vec<Vec<Vec2>>,
-    tuning: Option<VisualTuning>,
-    lines: Option<Lines>,
-}
-
-fn build_level(
-    game: Res<Game>,
-    tuning: Res<VisualTuning>,
-    look: Res<Look>,
-    ink_choice: Res<InkChoice>,
-    layer: Single<&Mesh2d, With<LevelLayer>>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut built: Local<BuiltLevel>,
-) {
-    if !look.filled() {
-        return;
-    }
-    let solids: Vec<Vec<Vec2>> = game
-        .sim
-        .level
-        .solids
-        .iter()
-        .map(|s| s.outline(tuning.level.arc_tolerance))
-        .collect();
-    let hazards: Vec<Vec<Vec2>> = game
-        .sim
-        .hazards
-        .iter()
-        .map(|s| s.vertices.clone())
-        .collect();
-    let lines = Lines::dressing(&tuning, &ink_choice);
-    if built.solids == solids
-        && built.hazards == hazards
-        && built.tuning.as_ref() == Some(&*tuning)
-        && built.lines == Some(lines)
-    {
-        return;
-    }
-    let mesh = level_fill(&game.sim, &tuning, &lines).into_mesh();
-    if let Some(mut handle) = meshes.get_mut(&layer.0) {
-        *handle = mesh;
-    }
-    built.solids = solids;
-    built.hazards = hazards;
-    built.tuning = Some(tuning.clone());
-    built.lines = Some(lines);
-}
-
-/// The spikes; the solids themselves are drawn by the dressing.
-fn level_fill(sim: &Sim, tuning: &VisualTuning, lines: &Lines) -> Fill {
-    let look = &tuning.level;
-    let mut fill = Fill::default();
-    // Spikes as filled teeth.
-    let hazard = srgb(look.hazard);
-    for spikes in &sim.hazards {
-        let teeth = spike_teeth(spikes, look.spike_width / PIXELS_PER_METER)
-            .into_iter()
-            .map(|t| t.map(|v| v * PIXELS_PER_METER))
-            .collect::<Vec<_>>();
-        let w = teeth.first().map_or(1.0, |t| t[0].distance(t[1]));
-        let tooth = |k: usize| teeth[k];
-        let teeth = teeth.len();
-        // Halo, then ink, behind every tooth first, so neighbours share one
-        // zigzag line.
-        let line = lines.weight(Tier::Outline, w * 0.5);
-        let (out, inside) = lines.split(line);
-        let halo = lines.halo(line);
-        if halo > 0.0 {
-            for k in 0..teeth {
-                fill.polygon(&face::grow(&tooth(k), out + halo), lines.halo_color());
-            }
-        }
-        for k in 0..teeth {
-            fill.polygon(&face::grow(&tooth(k), out), lines.color());
-        }
-        for k in 0..teeth {
-            fill.polygon(&face::grow(&tooth(k), -inside), hazard);
-        }
-    }
-    fill
-}
-
-/// The teeth of a spike hazard. A hazard is a convex shape whose first edge
-/// is the base it stands on (a box's bottom, or a strip hugging a slope or
-/// an arc); teeth about `width` wide stand along that edge, following an arc
-/// as it curves, and point to the shape's far side. Works in whatever unit
-/// the solid and `width` are in.
-pub(crate) fn spike_teeth(hazard: &Solid, width: f32) -> Vec<[Vec2; 3]> {
-    let Some(base) = hazard.edges().next() else {
-        return Vec::new();
-    };
-    let len = base.length();
-    if len <= f32::EPSILON {
-        return Vec::new();
-    }
-    // How far the hazard stands off its base.
-    let height = hazard
-        .vertices
-        .iter()
-        .map(|v| v.distance(base.closest_point(*v)))
-        .fold(0.0_f32, f32::max);
-    let count = (len / width).ceil().max(1.0) as usize;
-    let at = |k: usize| len * k as f32 / count as f32;
-    (0..count)
-        .map(|k| {
-            let mid = (at(k) + at(k + 1)) * 0.5; // math: the middle of the tooth
-            // The base's left is into the hazard: the way the teeth point.
-            let tip = base.point_at(mid) - base.right_at(mid) * height;
-            [base.point_at(at(k)), base.point_at(at(k + 1)), tip]
-        })
-        .collect()
-}
-
 // ---------------------------------------------------------------- actors
 
 /// What faces remember between frames, so they blend instead of snapping.
 #[derive(Resource, Default)]
 struct Faces {
-    enemies: Vec<Mood>,
-    gaze: Vec<Vec2>,
-    motion: Vec<organic::Motion>,
-    batons: Vec<Option<baton::BatonPose>>,
     blob: Option<BlobMemory>,
     /// Seconds of wide eyes left on the blob.
     wide_left: f32,
@@ -479,24 +277,24 @@ fn darkness(game: &Game, tuning: &VisualTuning) -> f32 {
     }
 }
 
-/// Feeds this frame's simulation events to the stains and the blob's face.
+/// Feeds this frame's simulation events to the blob's face.
 fn observe_events(
     mut game: ResMut<Game>,
     tuning: Res<VisualTuning>,
     time: Res<Time>,
-    mut stains: ResMut<Stains>,
     mut faces: ResMut<Faces>,
 ) {
     let events = std::mem::take(&mut game.visual_events);
-    stains.observe(&game.sim, &events, time.elapsed_secs(), &tuning.stains);
     let wide = events.iter().any(|e| {
         matches!(
             e,
-            Event::Hit {
-                by: Attacker::Player,
-                kind: HitKind::Pogo | HitKind::Lunge,
-                ..
-            } | Event::Bounced { .. }
+            Event::Move(m) if matches!(
+                m.kind,
+                MoveKind::Lunge
+                    | MoveKind::PinballBounce
+                    | MoveKind::TimedBounce
+                    | MoveKind::ShrinkBounce
+            )
         )
     });
     if wide {
@@ -553,13 +351,10 @@ fn build_actors(
     look: Res<Look>,
     fixed: Res<Time<Fixed>>,
     time: Res<Time>,
-    stains: Res<Stains>,
-    organic: Res<OrganicChoice>,
     ink_choice: Res<InkChoice>,
     mut faces: ResMut<Faces>,
     actors: Single<&Mesh2d, With<ActorsLayer>>,
     eyes_layer: Single<&Mesh2d, With<EyesLayer>>,
-    stains_layer: Single<&Mesh2d, With<StainsLayer>>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     if !look.filled() {
@@ -569,243 +364,15 @@ fn build_actors(
     let now = time.elapsed_secs();
     let blend = 1.0 - (-tuning.face.blend * time.delta_secs()).exp();
     let sim = &game.sim;
-    let t = &tuning.enemy;
-    let f = &tuning.face;
     let dark = darkness(&game, &tuning);
-    let dark_color = srgb(f.dark.color);
-    // Anything drawn above the dark that isn't meant to glow is darkened with it.
-    let shade = |c: Color| c.mix(&dark_color, dark);
     let lines = Lines::characters(&tuning, &ink_choice);
-    let mut fill = Fill::default();
+    let fill = Fill::default();
     let mut eyes = Fill::default();
 
     if sim.tick < faces.last_tick {
         *faces = Faces::default();
     }
     faces.last_tick = sim.tick;
-    faces.enemies.resize(sim.enemies.len(), f.moods.unaware);
-    faces.gaze.resize(sim.enemies.len(), Vec2::ZERO);
-    faces
-        .motion
-        .resize(sim.enemies.len(), organic::Motion::default());
-    faces.batons.resize(sim.enemies.len(), None);
-    let variant = organic.current(&tuning.organic);
-    let dt = time.delta_secs();
-    let player = sim.blob.center() * PIXELS_PER_METER;
-
-    for (i, enemy) in sim.enemies.iter().enumerate() {
-        if !enemy.alive() {
-            faces.enemies[i] = f.moods.unaware;
-            faces.batons[i] = None;
-            continue;
-        }
-        let r = enemy.radius * PIXELS_PER_METER;
-        let phase = i as f32 * 1.37;
-        let carried = enemy.held || enemy.thrown;
-        let bend = match variant {
-            Some(v) => faces.motion[i].update(v, enemy, !carried, r, now, phase, dt),
-            None => organic::Bend::NONE,
-        };
-        // Visual only: the hop lifts the drawing, not the enemy.
-        let at = game.enemy_position(i, alpha) + bend.lift;
-        let target = if carried {
-            f.moods.dizzy
-        } else {
-            f.moods.of(enemy.state)
-        };
-        let mood = faces.enemies[i].lerp(target, blend);
-        faces.enemies[i] = mood;
-        let mut breathing = mood;
-        if let Some(v) = variant {
-            breathing.bob *= v.breath_scale;
-        }
-        let pose = bend.pose(Pose::new(
-            at - Vec2::Y * r,
-            &breathing,
-            enemy.facing,
-            now,
-            phase,
-        ));
-
-        if carried {
-            fill.circle(pose.apply(at), r + t.coat_width, 20, srgb(t.coat));
-        }
-        let look = t.kind(enemy.kind);
-        let body = enemy_body(enemy, at, t, &sim.enemy_params);
-        let body = match variant {
-            Some(v) => organic::shape(v, body, at, r, enemy.velocity.length(), now, phase),
-            None => body,
-        };
-        let body: Vec<Vec2> = body.into_iter().map(|p| pose.apply(p)).collect();
-        let middle = body.iter().copied().sum::<Vec2>() / body.len().max(1) as f32;
-        let color = enemy_fill(enemy, t);
-        ink::star(&mut fill, &lines, middle, &body, r, color);
-        stains.draw_enemy(&mut fill, i, at, r, enemy.facing, &pose, &tuning.stains);
-        if look.baton {
-            let b = &tuning.baton;
-            let want = b.target(enemy);
-            let k = 1.0 - (-b.rate(enemy) * dt).exp();
-            let now_pose = faces.batons[i].map_or(want, |p| p.lerp(want, k));
-            faces.batons[i] = Some(now_pose);
-            let (grip, dir) = now_pose.place(r, enemy.facing);
-            // A baton in hand never reaches below the guard's feet, so it
-            // can't sink into the floor it stands on.
-            let dir = if carried {
-                dir
-            } else {
-                baton::above(grip, dir, b.length * r, -r)
-            };
-            baton::draw(&mut fill, b, pose.apply(at + grip), dir, r, &lines);
-        }
-
-        // Where it looks.
-        let set = &look.eyes;
-        let head = at + Vec2::Y * body_lift(enemy, r, look.rise, &sim.enemy_params);
-        let to_player = (player - head).normalize_or_zero();
-        let gaze = match enemy.state {
-            _ if carried => Vec2::from_angle(now * f.spin_hz * std::f32::consts::TAU + phase),
-            State::Unaware => Vec2::new(enemy.facing * 0.5, (now * 0.5 + phase).sin() * 0.4),
-            State::Searching => Vec2::new(
-                (now * f.sweep_hz * std::f32::consts::TAU + phase).sin(),
-                -0.1,
-            ),
-            State::Dizzy => Vec2::from_angle(now * f.spin_hz * std::f32::consts::TAU + phase),
-            State::Attacking(AttackPhase::Recover) => Vec2::new(enemy.facing * 0.3, -0.8),
-            State::Dodging => enemy
-                .target
-                .map(|p| (p * PIXELS_PER_METER - head).normalize_or_zero())
-                .unwrap_or(to_player),
-            _ => to_player,
-        };
-        let gaze = faces.gaze[i].lerp(gaze, blend);
-        faces.gaze[i] = gaze;
-
-        let prone = enemy.state == State::Prone;
-        let attacking = matches!(
-            enemy.state,
-            State::Attacking(AttackPhase::Windup | AttackPhase::Strike)
-        );
-        let blinks = matches!(
-            enemy.state,
-            State::Unaware | State::Searching | State::Chasing | State::Defending | State::Fleeing
-        );
-        let shut = if blinks {
-            face::blink(now, phase, f.blink_every, f.blink_time)
-        } else {
-            0.0
-        };
-        let (mut center, stalk) = if prone {
-            (
-                at - Vec2::Y * r * 0.5 + Vec2::X * enemy.facing * r * 0.3,
-                false,
-            )
-        } else {
-            (
-                head + Vec2::new(set.offset.0 * enemy.facing, set.offset.1) * r,
-                set.stalk > 0.0,
-            )
-        };
-        if stalk {
-            // The stalk sways with the body and sticks out of its top.
-            let base = pose.apply(head + Vec2::Y * r * 0.6);
-            let sway = (now * 1.3 + phase).sin() * r * 0.15 + mood.lean * enemy.facing * r;
-            center = base + Vec2::new(set.offset.0 * enemy.facing * r + sway, set.stalk * r);
-            let bulb = set.size.0.max(set.size.1) * r * mood.scale * 0.65;
-            eyes.segment(base, center, bulb * 0.5, shade(color));
-            ink::circle(&mut eyes, &lines, center, bulb, 14, shade(color));
-        }
-        let size = Vec2::new(set.size.0, set.size.1) * r * mood.scale;
-        let iris = if attacking {
-            srgb(f.danger)
-        } else {
-            srgb(f.glint)
-        };
-        for off in face::eye_offsets(set) {
-            let local = Vec2::new(off.x * enemy.facing, off.y) * r;
-            let pos = if stalk {
-                center + local
-            } else {
-                pose.apply(center + local)
-            };
-            let side = if local.x.abs() > 1e-3 {
-                local.x.signum()
-            } else {
-                -enemy.facing
-            };
-            let slant = mood.slant * side;
-            if dark > 0.0 && !prone {
-                face::draw_glow(
-                    &mut eyes,
-                    pos,
-                    size.min_element() * f.dark.glow_radius,
-                    iris,
-                    f.dark.glow_alpha,
-                );
-            }
-            face::draw_eye(
-                &mut eyes,
-                &Eye {
-                    center: pos,
-                    size,
-                    open: mood.open * (1.0 - shut),
-                    slant,
-                    gaze,
-                    pupil: set.pupil * size.min_element() * mood.pupil,
-                    white: shade(srgb(f.socket)),
-                    iris,
-                    lid: shade(color),
-                    crossed: prone,
-                    x_width: f.x_width,
-                    border: 0.0,
-                    border_color: Color::NONE,
-                },
-            );
-            if set.brow > 0.0 && !prone {
-                let dir = Vec2::from_angle(slant);
-                let at = pos + Vec2::Y * (size.y * 0.5 + set.brow * r * 0.6);
-                eyes.segment(
-                    at - dir * size.x * 0.7,
-                    at + dir * size.x * 0.7,
-                    set.brow * r,
-                    shade(srgb(f.socket)),
-                );
-            }
-        }
-
-        // Shared marks: a ring bursting out on surprise, dots circling when dizzy.
-        let mark = shade(srgb(f.socket));
-        if enemy.state == State::Surprised && enemy.state_time < f.ping_time {
-            let k = enemy.state_time / f.ping_time;
-            face::ring(
-                &mut eyes,
-                pose.apply(at),
-                r * (1.0 + f.ping_radius * k),
-                f.ping_width * (1.0 - k),
-                mark,
-            );
-        }
-        if enemy.state == State::Dizzy || carried {
-            let top = pose.apply(head + Vec2::Y * r) + Vec2::Y * 8.0;
-            for k in 0..f.dizzy_dots {
-                let a = now * f.dizzy_hz * std::f32::consts::TAU
-                    + k as f32 * std::f32::consts::TAU / f.dizzy_dots as f32;
-                eyes.circle(
-                    top + Vec2::new(a.cos() * r * 0.6, a.sin() * r * 0.2),
-                    f.dizzy_dot_radius,
-                    8,
-                    mark,
-                );
-            }
-        }
-    }
-
-    let danger = srgb(t.danger);
-    for shot in &sim.projectiles {
-        let at = shot.position * PIXELS_PER_METER;
-        let shot_r = shot.radius * PIXELS_PER_METER * t.spit_radius_scale;
-        ink::circle(&mut fill, &lines, at, shot_r, 14, danger);
-    }
-
     blob_eyes(
         &mut eyes,
         &game,
@@ -820,14 +387,7 @@ fn build_actors(
         &lines,
     );
 
-    let mut walls = Fill::default();
-    stains.draw_walls(&mut walls, now, &tuning.stains);
-
-    for (layer, mesh) in [
-        (&actors.0, fill),
-        (&eyes_layer.0, eyes),
-        (&stains_layer.0, walls),
-    ] {
+    for (layer, mesh) in [(&actors.0, fill), (&eyes_layer.0, eyes)] {
         if let Some(mut handle) = meshes.get_mut(layer) {
             *handle = mesh.into_mesh();
         }
@@ -864,34 +424,25 @@ fn blob_eyes(
         .abs()
         * 0.5;
     let radius = (area / std::f32::consts::PI).sqrt().max(1.0);
-    let facing = sim.controller.facing();
+    let facing = if sim.blob.velocity().x < 0.0 {
+        -1.0
+    } else {
+        1.0
+    };
     let home = center + Vec2::new(b.eyes.offset.0 * facing, b.eyes.offset.1) * radius;
 
-    let hurt = sim.player_invulnerable() && !sim.controller.invulnerable();
     let look = b.look(|situation| match situation {
-        face::Situation::Hurt => hurt,
+        face::Situation::Hurt => false,
         face::Situation::Wide => faces.wide_left > 0.0,
-        face::Situation::ClingLimit => sim.controller.cling_blocked(),
-        face::Situation::Shrunk => sim.controller.is_shrunk(),
+        face::Situation::ClingLimit => false,
+        face::Situation::Shrunk => sim.form == Form::Shrunk,
         face::Situation::Idle => true,
     });
     let target = look.mood;
 
-    let range = b.glance_range * PIXELS_PER_METER;
-    let nearest = sim
-        .enemies
-        .iter()
-        .filter(|e| e.awake() && !e.held)
-        .map(|e| e.position * PIXELS_PER_METER - center)
-        .filter(|d| d.length() <= range)
-        .min_by(|a, b| a.length().total_cmp(&b.length()));
     let velocity = sim.blob.velocity();
-    let free_gaze = if sim.controller.is_lunging() || sim.controller.is_slamming() {
-        velocity.normalize_or_zero()
-    } else if let Some(d) = nearest {
-        d.normalize_or_zero()
-    } else if latch.aim != Vec2::ZERO {
-        latch.aim.normalize_or_zero()
+    let free_gaze = if latch.stick != Vec2::ZERO {
+        latch.stick.normalize_or_zero()
     } else if velocity.length() > 1.0 {
         velocity.normalize_or_zero() * 0.6
     } else {
@@ -902,7 +453,7 @@ fn blob_eyes(
         // Straight out of the screen: the eyes sit in the middle.
         face::GazeTarget::Viewer => Vec2::ZERO,
         // Toward the surface it is stopped at: the way the stick pushes.
-        face::GazeTarget::Edge => latch.aim.normalize_or(Vec2::new(facing, 0.0)),
+        face::GazeTarget::Edge => latch.stick.normalize_or(Vec2::new(facing, 0.0)),
     };
 
     let mem = faces.blob.get_or_insert(BlobMemory {
@@ -970,63 +521,6 @@ fn blob_eyes(
     }
 }
 
-/// How far a body rises as it winds up, px: `rise` of its radius by the
-/// end of the windup.
-pub fn body_lift(enemy: &Enemy, r: f32, rise: f32, kinds: &tarborn_sim::EnemyParams) -> f32 {
-    match (enemy.state, kinds.attack(enemy.kind)) {
-        (State::Attacking(AttackPhase::Windup), Some(attack)) => {
-            (enemy.state_time / attack.windup).min(1.0) * r * rise
-        }
-        _ => 0.0,
-    }
-}
-
-fn enemy_fill(enemy: &Enemy, t: &tuning::EnemyLook) -> Color {
-    match enemy.state {
-        _ if enemy.hit_cooldown > 0.0 => srgb(t.flash),
-        State::Attacking(AttackPhase::Windup | AttackPhase::Strike) => srgb(t.danger),
-        State::Attacking(AttackPhase::Recover) | State::Dizzy | State::Prone => srgb(t.open),
-        _ => srgb(t.fill),
-    }
-}
-
-/// An enemy's body outline, counter-clockwise in world pixels: its kind's
-/// shape (or the shared prone one), turned the way it faces and raised as
-/// it winds up.
-pub fn enemy_body(
-    enemy: &Enemy,
-    at: Vec2,
-    t: &tuning::EnemyLook,
-    kinds: &tarborn_sim::EnemyParams,
-) -> Vec<Vec2> {
-    let r = enemy.radius * PIXELS_PER_METER;
-    let look = t.kind(enemy.kind);
-    let (shape, lift) = match enemy.state {
-        _ if enemy.out > 0.0 => (&t.out, 0.0),
-        State::Prone => (&t.prone, 0.0),
-        _ => (&look.shape, body_lift(enemy, r, look.rise, kinds)),
-    };
-    let centre = at + Vec2::Y * lift;
-    match shape {
-        tuning::BodyShape::Circle => {
-            let n = t.circle_points;
-            (0..n)
-                .map(|k| centre + Vec2::from_angle(k as f32 / n as f32 * std::f32::consts::TAU) * r)
-                .collect()
-        }
-        tuning::BodyShape::Polygon(corners) => {
-            let place = |c: &Vec2| centre + Vec2::new(c.x * enemy.facing, c.y) * r;
-            // Mirroring turns the winding around; walk it backwards to keep
-            // it counter-clockwise.
-            if enemy.facing >= 0.0 {
-                corners.iter().map(place).collect()
-            } else {
-                corners.iter().rev().map(place).collect()
-            }
-        }
-    }
-}
-
 // ---------------------------------------------------------------- tar
 
 #[derive(ShaderType, Clone, Debug, Default)]
@@ -1071,12 +565,10 @@ impl Material2d for TarMaterial {
 #[allow(clippy::too_many_arguments)]
 fn update_tar(
     game: Res<Game>,
-    latch: Res<InputLatch>,
     tuning: Res<VisualTuning>,
     look: Res<Look>,
     ink_choice: Res<InkChoice>,
     fixed: Res<Time<Fixed>>,
-    time: Res<Time>,
     layer: Single<(&MeshMaterial2d<TarMaterial>, &mut Transform), With<TarLayer>>,
     mut materials: ResMut<Assets<TarMaterial>>,
 ) {
@@ -1133,7 +625,7 @@ fn update_tar(
         .truncate()
         .extend(t.ink_gap.strength.clamp(0.0, 1.0));
     u.gap_width = Vec4::new(gap, if ink > 0.0 { outside / ink } else { 0.0 }, 0.0, 0.0);
-    u.tint = match crate::tar_state_color(&game, &latch, time.elapsed_secs()) {
+    u.tint = match crate::tar_state_color(&game) {
         Some(color) => {
             let l = color.to_linear();
             Vec4::new(l.red, l.green, l.blue, 1.0)
@@ -1212,96 +704,5 @@ fn update_post(
             dither_spread: p.dither_spread,
             red_keep: p.red_keep,
         };
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use bevy::prelude::Vec2;
-    use tarborn_sim::{AttackPhase, Enemy, EnemyKind, EnemyParams, State};
-
-    use super::{PIXELS_PER_METER, VisualTuning, enemy_body};
-
-    /// The outlines as they were written in code, one match arm per kind,
-    /// before they moved into `visuals.ron`.
-    fn hand_written(enemy: &Enemy, at: Vec2, kinds: &EnemyParams) -> Vec<Vec2> {
-        let r = enemy.radius * PIXELS_PER_METER;
-        let facing = Vec2::X * enemy.facing;
-        let rect = |c: Vec2, size: Vec2| {
-            let h = size * 0.5;
-            vec![
-                c + Vec2::new(-h.x, -h.y),
-                c + Vec2::new(h.x, -h.y),
-                c + h,
-                c + Vec2::new(-h.x, h.y),
-            ]
-        };
-        let circle = |c: Vec2, r: f32| -> Vec<Vec2> {
-            (0..24)
-                .map(|k| c + Vec2::from_angle(k as f32 / 24.0 * std::f32::consts::TAU) * r)
-                .collect()
-        };
-        let lift = if enemy.kind == EnemyKind::Brute
-            && enemy.state == State::Attacking(AttackPhase::Windup)
-        {
-            (enemy.state_time / kinds.attack(enemy.kind).unwrap().windup).min(1.0) * r * 0.4
-        } else {
-            0.0
-        };
-        match (enemy.kind, enemy.state) {
-            (_, State::Prone) => rect(at - Vec2::Y * r * 0.5, Vec2::new(r * 2.4, r)),
-            (EnemyKind::Guard, _) => rect(at, Vec2::new(r * 1.6, r * 2.0)),
-            (EnemyKind::Dummy | EnemyKind::Grub, _) => circle(at, r),
-            (EnemyKind::Spitter, _) => [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y]
-                .iter()
-                .map(|c| at + *c * r * 1.2)
-                .collect(),
-            (EnemyKind::Skitter, _) => {
-                let tip = at + facing * r * 1.3;
-                let up = at - facing * r + Vec2::Y * r;
-                let down = at - facing * r - Vec2::Y * r;
-                if enemy.facing >= 0.0 {
-                    vec![down, tip, up]
-                } else {
-                    vec![up, tip, down]
-                }
-            }
-            (EnemyKind::Brute, _) => rect(at + Vec2::Y * lift, Vec2::splat(r * 2.0)),
-        }
-    }
-
-    /// Same polygon: the same corners in the same winding, from any start.
-    fn same_outline(a: &[Vec2], b: &[Vec2]) -> bool {
-        let close = |p: Vec2, q: Vec2| p.distance(q) < 1e-3;
-        a.len() == b.len()
-            && (0..a.len()).any(|shift| (0..a.len()).all(|k| close(a[(k + shift) % a.len()], b[k])))
-    }
-
-    #[test]
-    fn looks_from_data_match_the_hand_written_ones() {
-        let tuning = VisualTuning::default();
-        let kinds = EnemyParams::default();
-        let at = Vec2::new(30.0, -12.0);
-        let states = [
-            State::Unaware,
-            State::Prone,
-            State::Attacking(AttackPhase::Windup),
-        ];
-        for kind in EnemyKind::ALL {
-            for state in states {
-                for facing in [1.0, -1.0] {
-                    let mut enemy = Enemy::new(kind, Vec2::ZERO);
-                    enemy.state = state;
-                    enemy.state_time = 0.3;
-                    enemy.facing = facing;
-                    let data = enemy_body(&enemy, at, &tuning.enemy, &kinds);
-                    let code = hand_written(&enemy, at, &kinds);
-                    assert!(
-                        same_outline(&data, &code),
-                        "{kind:?} {state:?} facing {facing}: {data:?} vs {code:?}"
-                    );
-                }
-            }
-        }
     }
 }

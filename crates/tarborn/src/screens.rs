@@ -235,16 +235,6 @@ fn run_flow(
                 });
                 loading.0 = Some(task);
             }
-            Order::LoadTutorial => {
-                info!("loading the tutorial");
-                let params = flow.0.params.clone();
-                let task = AsyncComputeTaskPool::get().spawn(async move {
-                    let (sim, exit) =
-                        rooms::load_tutorial(params.exit_depth, params.seal_thickness)?;
-                    Ok((sim, Some(exit)))
-                });
-                loading.0 = Some(task);
-            }
             Order::ScanChunks => flow.0.chunks = rooms::chunk_files(),
             Order::OpenEditor => crate::editor::open(&mut editing),
             Order::OpenRoom(id) => *game = Game::new(Room::from_id(&id)),
@@ -407,7 +397,6 @@ fn update_ui(
                     t.loading,
                     flow.chunks.get(i).map_or("", String::as_str)
                 ),
-                Mode::Tutorial => t.loading_tutorial.clone(),
                 _ => format!(
                     "{} {} / {}",
                     t.loading,

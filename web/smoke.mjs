@@ -56,6 +56,7 @@ let resolveScreen = null;
 page.on("console", (m) => {
   const text = m.text().replace(/%c/g, "");
   if (/panicked/.test(text)) failures.push(text);
+  if (/WARN|ERROR/.test(text)) console.log(`${secs()} s: ${text.slice(0, 300)}`);
   const seen = text.match(/run: (\w+)/);
   if (seen) {
     screen = seen[1];

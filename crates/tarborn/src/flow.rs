@@ -105,10 +105,7 @@ pub struct Texts {
     pub restart_run: String,
     pub restart_room: String,
     pub restart_chunk: String,
-    pub tutorial: String,
-    pub restart_tutorial: String,
     /// Shown on the loading screen.
-    pub loading_tutorial: String,
     pub chunks: String,
     pub chunk_list: String,
     pub editor: String,
@@ -149,13 +146,11 @@ pub enum Screen {
 pub enum Mode {
     /// A run through the stages.
     Run,
-    /// A debug room (training, arena, dressing), outside any run.
+    /// A debug room (training, dressing, surfaces, dark), outside any run.
     Room(String),
     /// One chunk file played on its own, to playtest it: entry `i` of
     /// [`Flow::chunks`].
     Chunk(usize),
-    /// The hand-made tutorial stage, outside any run.
-    Tutorial,
 }
 
 /// One line of a menu.
@@ -167,8 +162,6 @@ pub enum Item {
     Chunks,
     /// Open the chunk editor.
     Editor,
-    /// Play the tutorial stage.
-    Tutorial,
     /// Play entry `i` of [`Flow::chunks`].
     Chunk(usize),
     /// The seed: Left and Right step it, Confirm rolls a random one.
@@ -229,8 +222,6 @@ pub enum Order {
     /// Build the chunk file at this path (relative to `assets/chunks/`, no
     /// extension) to be played on its own.
     LoadChunk(String),
-    /// Build the tutorial stage to be played on its own.
-    LoadTutorial,
     /// Read the list of chunk files again into [`Flow::chunks`].
     ScanChunks,
     /// Open the chunk editor on a fresh or the last chunk.
@@ -325,16 +316,10 @@ impl Flow {
     /// none.
     pub fn menu(&self) -> Vec<Item> {
         match self.screen {
-            Screen::Start => [
-                Item::Tutorial,
-                Item::Start,
-                Item::Seed,
-                Item::Chunks,
-                Item::Editor,
-            ]
-            .into_iter()
-            .chain((0..self.params.rooms.len()).map(Item::Room))
-            .collect(),
+            Screen::Start => [Item::Start, Item::Seed, Item::Chunks, Item::Editor]
+                .into_iter()
+                .chain((0..self.params.rooms.len()).map(Item::Room))
+                .collect(),
             Screen::Chunks => (0..self.chunks.len())
                 .map(Item::Chunk)
                 .chain([Item::Quit])
@@ -384,14 +369,12 @@ impl Flow {
             Item::Resume => t.resume.clone(),
             Item::Chunks => t.chunks.clone(),
             Item::Editor => t.editor.clone(),
-            Item::Tutorial => t.tutorial.clone(),
             Item::Chunk(i) => self.chunks.get(i).cloned().unwrap_or_default(),
             Item::ChunkList => t.chunk_list.clone(),
             Item::Restart => match self.mode {
                 Mode::Run => t.restart_run.clone(),
                 Mode::Room(_) => t.restart_room.clone(),
                 Mode::Chunk(_) => t.restart_chunk.clone(),
-                Mode::Tutorial => t.restart_tutorial.clone(),
             },
             Item::Again => t.again.clone(),
             Item::Quit => t.quit.clone(),
@@ -450,13 +433,6 @@ impl Flow {
         orders.push(Order::LoadChunk(path));
     }
 
-    fn load_tutorial(&mut self, orders: &mut Vec<Order>) {
-        self.mode = Mode::Tutorial;
-        self.loaded = false;
-        self.enter(Screen::Loading, orders);
-        orders.push(Order::LoadTutorial);
-    }
-
     fn chunk_list(&mut self, orders: &mut Vec<Order>) {
         let at = match self.mode {
             Mode::Chunk(i) => i,
@@ -493,9 +469,6 @@ impl Flow {
         match self.screen {
             Screen::Loading if self.loaded && self.timer >= p.loading_min => {
                 self.enter(Screen::Playing, &mut orders);
-            }
-            Screen::Transition if self.timer >= p.fade_out && self.mode == Mode::Tutorial => {
-                self.quit(&mut orders);
             }
             Screen::Transition if self.timer >= p.fade_out && self.mode != Mode::Run => {
                 self.chunk_list(&mut orders);
@@ -554,9 +527,7 @@ impl Flow {
             (Screen::Playing, Signal::Combo(c)) => {
                 self.stats.best_combo = self.stats.best_combo.max(*c);
             }
-            (Screen::Playing, Signal::Exit)
-                if matches!(self.mode, Mode::Chunk(_) | Mode::Tutorial) =>
-            {
+            (Screen::Playing, Signal::Exit) if matches!(self.mode, Mode::Chunk(_)) => {
                 self.enter(Screen::Transition, orders);
             }
             (Screen::Playing, Signal::Exit) if self.mode == Mode::Run => {
@@ -591,7 +562,6 @@ impl Flow {
                 self.enter(Screen::Editor, orders);
                 orders.push(Order::OpenEditor);
             }
-            Item::Tutorial => self.load_tutorial(orders),
             Item::Chunk(i) => self.load_chunk(i, orders),
             Item::ChunkList => self.chunk_list(orders),
             Item::Room(i) => {
@@ -603,7 +573,6 @@ impl Flow {
                 Mode::Run => self.start_run(orders),
                 Mode::Room(id) => self.open_room(id, orders),
                 Mode::Chunk(i) => self.load_chunk(i, orders),
-                Mode::Tutorial => self.load_tutorial(orders),
             },
             Item::Quit => self.quit(orders),
             Item::RateMusic(rating) => {
@@ -628,10 +597,7 @@ mod tests {
             stages: vec!["a".into(), "b".into(), "c".into()],
             ..RunParams::default()
         };
-        let mut f = Flow::new(params, 42);
-        // The title opens on the tutorial; most tests want the run.
-        f.cursor = 1;
-        f
+        Flow::new(params, 42)
     }
 
     /// Runs `seconds` of ticks with no signals, collecting the orders.
@@ -713,7 +679,7 @@ mod tests {
         );
         f.update(TICK, &[Signal::Back]);
         assert_eq!(f.screen, Screen::Start, "Escape while loading");
-        let orders = f.update(TICK, &[Signal::Down, Signal::Confirm]);
+        let orders = f.update(TICK, &[Signal::Confirm]);
         assert_eq!(loads(&orders), [0]);
         assert_eq!(f.stats, RunStats::default());
     }
@@ -755,18 +721,18 @@ mod tests {
             ],
         );
         assert_eq!(f.menu()[f.cursor], Item::Room(1));
-        assert_eq!(p.rooms[1].0, "arena");
+        assert_eq!(p.rooms[1].0, "dressing");
         let orders = f.update(TICK, &[Signal::Confirm]);
         assert_eq!(f.screen, Screen::Playing);
-        assert_eq!(f.mode, Mode::Room("arena".into()));
-        assert!(orders.contains(&Order::OpenRoom("arena".into())));
+        assert_eq!(f.mode, Mode::Room("dressing".into()));
+        assert!(orders.contains(&Order::OpenRoom("dressing".into())));
         assert_eq!(f.fade(), 0.0);
         // Escape pauses; Restart reopens the room; Quit goes to the start.
         f.update(TICK, &[Signal::Back]);
         assert_eq!(f.screen, Screen::Paused);
         let orders = f.update(TICK, &[Signal::Down, Signal::Confirm]);
         assert_eq!(f.screen, Screen::Playing);
-        assert!(orders.contains(&Order::OpenRoom("arena".into())));
+        assert!(orders.contains(&Order::OpenRoom("dressing".into())));
         f.update(TICK, &[Signal::Back]);
         let quit = f.menu().iter().position(|i| *i == Item::Quit).unwrap();
         f.update(TICK, &[Signal::Pick(quit)]);
@@ -874,36 +840,20 @@ mod tests {
     }
 
     #[test]
-    fn the_tutorial_opens_from_the_start_menu_and_ends_back_there() {
-        let mut f = flow();
-        let at = f.menu().iter().position(|i| *i == Item::Tutorial).unwrap();
-        let orders = f.update(TICK, &[Signal::Pick(at)]);
-        assert_eq!(f.mode, Mode::Tutorial);
-        assert!(orders.contains(&Order::LoadTutorial));
-        f.update(TICK, &[Signal::Loaded]);
-        f.update(1.0, &[]);
-        assert_eq!(f.screen, Screen::Playing);
-        // Reaching the exit goes back to the title.
-        f.update(TICK, &[Signal::Exit]);
-        f.update(f.params.fade_out + 0.1, &[]);
-        assert_eq!(f.screen, Screen::Start);
-    }
-
-    #[test]
     fn menus_wrap_and_answer_the_pointer() {
         let mut f = flow();
         f.cursor = 0;
         let n = f.menu().len();
-        assert_eq!(n, 5 + f.params.rooms.len());
+        assert_eq!(n, 4 + f.params.rooms.len());
         f.update(TICK, &[Signal::Up]);
         assert_eq!(f.cursor, n - 1);
         f.update(TICK, &[Signal::Down]);
         assert_eq!(f.cursor, 0);
-        f.update(TICK, &[Signal::Hover(2)]);
+        f.update(TICK, &[Signal::Hover(1)]);
         assert_eq!(f.menu()[f.cursor], Item::Seed);
         f.update(TICK, &[Signal::Hover(99)]);
-        assert_eq!(f.cursor, 2, "off the menu is ignored");
-        let orders = f.update(TICK, &[Signal::Pick(1)]);
+        assert_eq!(f.cursor, 1, "off the menu is ignored");
+        let orders = f.update(TICK, &[Signal::Pick(0)]);
         assert_eq!(loads(&orders), [0]);
     }
 

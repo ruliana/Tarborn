@@ -38,7 +38,7 @@ use tarborn_music::style::Style;
 use tarborn_music::telemetry::{BarLog, HitLog, MuteLog, Rating, RunLog};
 use tarborn_music::{MoveStrength, MusicFile, PatchBank, PlayerMove, from_ron};
 use tarborn_sfx::soft_limit;
-use tarborn_sim::{AttackPhase, BeatClock, BeatSnap, DT, Event, Sim, State, TICKS_PER_SECOND};
+use tarborn_sim::{BeatClock, BeatSnap, DT, Event, Sim, TICKS_PER_SECOND};
 // The wall and monotonic clocks: std's panic in the browser, these don't.
 use web_time::{Instant, SystemTime as WallClock};
 
@@ -161,7 +161,7 @@ pub fn move_of(
     moment: &PlayMoment,
     moves: &BTreeMap<String, PlayerMove>,
 ) -> Option<(String, Strength)> {
-    let m = moves.get(moment.name)?;
+    let m = moves.get(&moment.name)?;
     let strength = match m.strength {
         MoveStrength::Full => Strength::Full,
         MoveStrength::Power => Strength::Power(moment.power),
@@ -170,51 +170,19 @@ pub fn move_of(
     Some((m.hit.clone(), strength))
 }
 
-/// The name a state goes by in `music.ron`'s `mood.states`.
-pub fn state_name(state: State) -> &'static str {
-    match state {
-        State::Unaware => "unaware",
-        State::Surprised => "surprised",
-        State::Searching => "searching",
-        State::Chasing => "chasing",
-        State::Defending => "defending",
-        State::Attacking(AttackPhase::Windup) => "windup",
-        State::Attacking(AttackPhase::Strike) => "strike",
-        State::Attacking(AttackPhase::Recover) => "recover",
-        State::Dizzy => "dizzy",
-        State::Prone => "prone",
-        State::Fleeing => "fleeing",
-        State::Dodging => "dodging",
-    }
-}
-
-/// What the music sees of the sim: living enemies on screen and the combo.
+/// What the music sees of the sim: critters on screen (none until W3) and
+/// the chain.
 pub fn scene(sim: &Sim) -> Scene {
-    let player = sim.blob.center();
-    let on_screen = |p: Vec2| {
-        let d = (p - player).abs();
-        d.x <= sim.view.x && d.y <= sim.view.y
-    };
-    let near: Vec<State> = sim
-        .enemies
-        .iter()
-        .filter(|e| e.awake() && on_screen(e.position))
-        .map(|e| e.state)
-        .collect();
     Scene {
-        windups: near
-            .iter()
-            .filter(|s| **s == State::Attacking(AttackPhase::Windup))
-            .count() as u32,
-        enemies: near.into_iter().map(state_name).collect(),
-        combo: sim.combo.count,
+        windups: 0,
+        enemies: Vec::new(),
+        combo: u32::try_from(sim.chain.len()).unwrap_or(u32::MAX),
     }
 }
 
 impl MusicCues {
     /// Call before each sim tick: sets the clock to the music's tempo.
     pub fn conduct(&self, sim: &mut Sim) {
-        sim.beat_snap = self.beat_snap;
         if let Some((bpm, beats_per_bar)) = self.tempo {
             if sim.clock.bpm() != bpm {
                 sim.clock.set_tempo(sim.tick, bpm);
@@ -1140,200 +1108,6 @@ mod tests {
         assert!(file.beat_snap.enabled && file.beat_snap.max_shift > 0.0);
     }
 
-    /// A room with one guard near the player and one far off screen.
-    fn room() -> Sim {
-        let mut sim = Sim::new(tarborn_sim::Level::test_room(), Vec2::ZERO);
-        sim.enemies = vec![
-            tarborn_sim::Enemy::guard(Vec2::new(3.0, 0.6)),
-            tarborn_sim::Enemy::guard(Vec2::new(200.0, 0.6)),
-        ];
-        sim
-    }
-
-    fn settle(sim: &Sim, seconds: f32) -> Mood {
-        let p: MusicFile = from_ron(BUILT_IN).unwrap();
-        let mut mood = Mood::default();
-        for _ in 0..(seconds / DT) as usize {
-            mood.update(&scene(sim), DT, &p.mood);
-        }
-        mood
-    }
-
-    fn layer(intensity: f32) -> usize {
-        let p: MusicFile = from_ron(BUILT_IN).unwrap();
-        p.director
-            .layer_at
-            .iter()
-            .filter(|&&at| intensity >= at)
-            .count()
-    }
-
-    #[test]
-    fn a_calm_room_is_calm() {
-        let sim = room();
-        assert_eq!(scene(&sim).enemies, vec!["unaware"]);
-        let mood = settle(&sim, 5.0);
-        assert_eq!(layer(mood.intensity), 0, "{mood:?}");
-        assert_eq!(mood.danger, 0.0);
-    }
-
-    #[test]
-    fn being_spotted_brings_the_band_in() {
-        let mut sim = room();
-        sim.enemies[0].state = State::Defending;
-        let mood = settle(&sim, 2.0);
-        assert_eq!(layer(mood.intensity), 1, "{mood:?}");
-    }
-
-    #[test]
-    fn a_fight_is_full_band_and_lingers() {
-        let mut sim = room();
-        sim.enemies[0].state = State::Attacking(AttackPhase::Strike);
-        let mood = settle(&sim, 1.0);
-        assert_eq!(layer(mood.intensity), 2, "{mood:?}");
-        // A combo keeps it up after the enemy goes down.
-        sim.enemies[0].state = State::Prone;
-        sim.combo.count = 3;
-        assert_eq!(layer(settle(&sim, 3.0).intensity), 2);
-        // The far guard doesn't count, even attacking.
-        let mut far = room();
-        far.enemies[1].state = State::Attacking(AttackPhase::Strike);
-        assert_eq!(layer(settle(&far, 2.0).intensity), 0);
-    }
-
-    #[test]
-    fn windups_are_danger() {
-        let mut sim = room();
-        let calm = settle(&sim, 2.0);
-        sim.enemies[0].state = State::Attacking(AttackPhase::Windup);
-        let windup = settle(&sim, 2.0);
-        assert!(windup.danger > calm.danger, "{windup:?}");
-        assert_eq!(scene(&sim).windups, 1);
-    }
-
-    #[test]
-    fn the_mood_rises_fast_and_falls_slowly() {
-        let p: MusicFile = from_ron(BUILT_IN).unwrap();
-        let mut sim = room();
-        sim.enemies[0].state = State::Attacking(AttackPhase::Strike);
-        let mut mood = Mood::default();
-        for _ in 0..(1.0 / DT) as usize {
-            mood.update(&scene(&sim), DT, &p.mood);
-        }
-        let peak = mood.intensity;
-        sim.enemies[0].state = State::Unaware;
-        for _ in 0..(1.0 / DT) as usize {
-            mood.update(&scene(&sim), DT, &p.mood);
-        }
-        assert!(mood.intensity > peak * 0.6, "{peak} -> {}", mood.intensity);
-    }
-
-    #[test]
-    fn every_state_has_a_name_the_mood_knows() {
-        let p: MusicFile = from_ron(BUILT_IN).unwrap();
-        for phase in [
-            AttackPhase::Windup,
-            AttackPhase::Strike,
-            AttackPhase::Recover,
-        ] {
-            assert!(
-                p.mood
-                    .states
-                    .contains_key(state_name(State::Attacking(phase)))
-            );
-        }
-        for s in [
-            State::Surprised,
-            State::Searching,
-            State::Chasing,
-            State::Defending,
-            State::Dizzy,
-            State::Prone,
-            State::Fleeing,
-            State::Dodging,
-        ] {
-            assert!(p.mood.states.contains_key(state_name(s)), "{s:?}");
-        }
-    }
-
-    /// Replays a bot tape in the training chunk and feeds every event to
-    /// the built-in style's drummer, as the game does.
-    fn drum(style: &str, tape: &tarborn_pcg::Tape, ticks: u64) -> Vec<(String, String)> {
-        use tarborn_pcg::{BeatParams, Chunk, ChunkParams, chunk_dir, play};
-        let chunk = Chunk::load(
-            &chunk_dir("rooms").join("training.ron"),
-            &ChunkParams::default(),
-        )
-        .expect("the training chunk loads");
-        let mut sim = chunk.sim();
-        let run = play(&mut sim, tape, ticks, &BeatParams::default());
-        let style: Style = music_data(&format!("styles/{style}.ron")).unwrap();
-        let mut drummer = Drummer::new(style.kit.clone());
-        let (key, _) = tarborn_music::theory::Pc::parse("C").unwrap();
-        let mut hits = Vec::new();
-        let moves = from_ron::<MusicFile>(BUILT_IN).unwrap().player_moves;
-        for (_, event) in &run.events {
-            let Some((name, _)) = move_of(&play::moment(event, &sim), &moves) else {
-                continue;
-            };
-            let moment = Moment {
-                key,
-                chord: None,
-                from_bar_line: 2.0,
-            };
-            if let (Some(strike), _) = drummer.hear(&name, 1.0, moment) {
-                hits.push((name, strike.patch));
-            }
-            drummer.advance(DT);
-        }
-        hits
-    }
-
-    #[test]
-    fn bot_tapes_drum_on_the_right_moves() {
-        use tarborn_pcg::{Buttons, Tape};
-        let right = Buttons::dir(Vec2::X);
-        // Lunge at the grub and keep pressing Jump until it dies.
-        let fight = Tape::new()
-            .at(0, right.with_jump())
-            .at(8, right)
-            .at(13, Buttons::NONE)
-            .at(45, Buttons::NONE.with_jump())
-            .at(53, Buttons::NONE)
-            .at(65, Buttons::NONE.with_jump())
-            .at(73, Buttons::NONE);
-        for (style, kick, snare, crash) in [
-            ("industrial", "ind_kick", "ind_snare", "ind_crash"),
-            ("forest", "for_kick", "for_rim", "for_crash"),
-        ] {
-            let hits = drum(style, &fight, 300);
-            let names: Vec<&str> = hits.iter().map(|(n, _)| n.as_str()).collect();
-            for (name, patch) in &hits {
-                let expected = match name.as_str() {
-                    "jump" | "launch" | "slam" => kick,
-                    "lunge" | "hit" | "throw" => snare,
-                    "kill" => crash,
-                    _ => continue,
-                };
-                assert_eq!(patch, expected, "{style}: {name}");
-            }
-            for needed in ["lunge", "hit", "kill"] {
-                assert!(names.contains(&needed), "{style}: no {needed} in {names:?}");
-            }
-        }
-        // A slam lands on the kick.
-        let slam = Tape::new()
-            .at(60, Buttons::NONE.with_jump())
-            .at(70, Buttons::NONE)
-            .at(110, Buttons::dir(Vec2::NEG_Y).with_jump())
-            .at(120, Buttons::NONE);
-        let hits = drum("industrial", &slam, 300);
-        assert!(
-            hits.contains(&("slam".to_string(), "ind_kick".into())),
-            "{hits:?}"
-        );
-    }
-
     #[test]
     fn a_drumming_player_ducks_the_band() {
         let file: MusicFile = from_ron(BUILT_IN).unwrap();
@@ -1644,13 +1418,13 @@ mod tests {
     #[test]
     fn cues_notice_a_new_room() {
         let mut cues = MusicCues::default();
-        let mut sim = Sim::training_room(Vec2::ZERO);
+        let mut sim = Sim::new(tarborn_sim::Level::default(), Vec2::ZERO);
         for _ in 0..10 {
-            sim.step(Default::default());
+            sim.step(&Default::default());
         }
         cues.observe(&sim, &[]);
         assert!(!cues.restarted);
-        let fresh = Sim::training_room(Vec2::ZERO);
+        let fresh = Sim::new(tarborn_sim::Level::default(), Vec2::ZERO);
         cues.observe(&fresh, &[]);
         assert!(cues.restarted);
     }
@@ -1661,10 +1435,9 @@ mod tests {
             tempo: Some((200.0, 3)),
             ..MusicCues::default()
         };
-        let mut sim = Sim::training_room(Vec2::ZERO);
+        let mut sim = Sim::new(tarborn_sim::Level::default(), Vec2::ZERO);
         cues.conduct(&mut sim);
         assert_eq!(sim.clock.bpm(), 200.0);
-        assert_eq!(sim.beat_snap, BeatSnap::default());
         assert_eq!(sim.clock.beats_per_bar(), 3);
     }
 }

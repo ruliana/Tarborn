@@ -1,9 +1,9 @@
 //! The chunk editor's document: edits snap, undo, and stay valid chunks.
 
 use glam::Vec2;
+use tarborn_pcg::EnemyKind;
 use tarborn_pcg::editor::{Editor, EditorParams, Hang, Picked};
 use tarborn_pcg::{ChunkParams, Feature, Route, Shape, Side, SocketKind, SurfaceProperty};
-use tarborn_sim::EnemyKind;
 
 const V: fn(f32, f32) -> Vec2 = Vec2::new;
 
@@ -314,31 +314,6 @@ fn the_chunk_round_trips_through_ron_as_the_generator_writes_it() {
 }
 
 #[test]
-fn an_edited_room_with_a_slope_and_a_hill_is_proven_by_the_bots() {
-    use tarborn_pcg::check::{CheckParams, Checker};
-    use tarborn_pcg::metrics::{MetricParams, Metrics};
-    use tarborn_pcg::{BeatParams, Planner, PlannerParams, RealiseParams, Verifier, VerifyParams};
-    let mut e = blank();
-    e.add_slope(V(6.0, 1.0), V(9.0, 2.5), Hang::Floor);
-    e.add_arc_points(V(14.0, 1.0), V(16.0, 1.0), V(12.0, 1.0), 0, false);
-    assert!(e.problems().is_empty(), "{:?}", e.problems());
-    let beats = BeatParams::default();
-    let checker = Checker::new(
-        CheckParams::default(),
-        ChunkParams::default(),
-        Verifier::new(
-            VerifyParams::default(),
-            RealiseParams::default(),
-            Planner::new(PlannerParams::default(), beats.clone()),
-            Metrics::new(MetricParams::default(), beats),
-        ),
-    );
-    let prepared = checker.prepare(&e.chunk).unwrap();
-    let route = checker.check_route(&prepared, 0, 1);
-    assert!(route.passed(), "{route:?}");
-}
-
-#[test]
 fn spikes_stand_on_their_ground_and_go_when_it_does() {
     let mut e = blank();
     assert!(e.add_surface(SurfaceProperty::Spikes, V(5.0, 1.0), Some(V(9.0, 1.0))));
@@ -407,10 +382,6 @@ fn the_rules_that_must_agree_do_agree() {
     // curve is one surface for the spikes.
     let step = 2.0 * (1.0 - chunk.arc_tolerance / chunk.min_arc_radius).acos();
     assert!(editor.surface_corner_degrees > step.to_degrees());
-    // The generator's spikes stand as deep as the editor's.
-    let realise = tarborn_pcg::RealiseParams::default();
-    assert_eq!(realise.spike_height, chunk.spike_height);
-    assert_eq!(realise.coat_height, chunk.coat_height);
 }
 
 #[test]

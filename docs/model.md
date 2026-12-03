@@ -56,3 +56,11 @@ Planned by later workstreams, named here so nothing collides: `Material`, `Prop`
 ## Process
 
 Tests first: a workstream's first PR holds tests tagged `#[ignore = "Wn.m"]` that fail on assertions; the second makes them pass and removes the tags. `.github/finished-steps.txt` lists finished workstreams; CI (`.github/scripts/ignored-guard.sh`) fails if any test is still ignored for one of them.
+
+## What Gate 0 removed
+
+The sticky-era code is gone from `rebuild`; recover anything from the tag `old-sticky`. Removed: the controller, grip/sticky and lunge-grab-throw combat, the old enemies (all kinds), hitboxes, arena and the old fixtures, the whole assembly/mission/beats/roles/tutorial generator in `tarborn_pcg`, every bot binary, and the game's enemy, projectile, health bar, baton, stain and organic-motion drawing. `tarborn_pcg` keeps the chunk format, the editor document and the editor's tools; its planner, reach, verify, check and metrics (W5) and generate, realise, grammar and archive (W10) are doc stubs. Stages are one hand-built chunk (`assets/chunks/stages/level1.ron`) until W8. The editor's bot Check/Watch actions are removed and return with W5.
+
+## Defaults taken (unconfirmed by Ronie)
+
+Integration branch `rebuild`, with main tagged `old-sticky`. What hurts Tar: enemy touch is knockback plus a fuel drain, a hazard resets Tar to the chunk start. Both are parameters, not structure, so they change cheaply.

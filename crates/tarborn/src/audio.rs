@@ -18,7 +18,8 @@ use std::num::NonZero;
 use std::sync::Arc;
 use std::time::Duration;
 use tarborn_sfx::{Library, SAMPLE_RATE, Sfx};
-use tarborn_sim::{AttackPhase, DT, Enemy, Event, Sim, State};
+use tarborn_sim::form::Form;
+use tarborn_sim::{DT, Event, Sim};
 
 use crate::moment::{Amount, moment};
 use crate::toggles::{AddToggle, Toggles};
@@ -103,7 +104,6 @@ pub struct CueTracker {
     air_time: f32,
     /// Blob velocity at the end of the previous tick: the speed it hit with.
     velocity: Vec2,
-    states: Vec<State>,
     /// Cues waiting to be played.
     pub cues: Vec<Cue>,
     /// Enemies whose windup ended: cut their telegraph sound.
@@ -121,7 +121,7 @@ impl CueTracker {
     pub fn observe(&mut self, sim: &Sim, events: &[Event], p: &CueParams) {
         let blob = &sim.blob;
         let center = blob.center();
-        let shrunk = sim.controller.is_shrunk();
+        let shrunk = sim.form == Form::Shrunk;
         let touching = blob.touching_count() > 0;
         let on_wall = shrunk
             && blob
@@ -153,7 +153,7 @@ impl CueTracker {
         let mut landed_by_move = false;
         for event in events {
             let moment = moment(event, sim);
-            let Some(sound) = p.moments.get(moment.name) else {
+            let Some(sound) = p.moments.get(&moment.name) else {
                 continue;
             };
             landed_by_move |= sound.landing;
@@ -187,34 +187,6 @@ impl CueTracker {
             play("stick", k, None, None);
         }
 
-        // Enemy telegraphs and alerts, from state changes.
-        for (i, enemy) in sim.enemies.iter().enumerate() {
-            let Some(&before) = self.states.get(i) else {
-                continue;
-            };
-            if before == enemy.state || !enemy.alive() {
-                continue;
-            }
-            let kind = kind_name(enemy);
-            let windup = State::Attacking(AttackPhase::Windup);
-            if before == windup {
-                self.cuts.push(i);
-            }
-            match enemy.state {
-                State::Attacking(AttackPhase::Windup) => play(
-                    &format!("{kind}_windup"),
-                    1.0,
-                    Some(enemy.position),
-                    Some(i),
-                ),
-                State::Attacking(AttackPhase::Strike) => {
-                    play(&format!("{kind}_strike"), 1.0, Some(enemy.position), None)
-                }
-                State::Surprised => play("surprised", 1.0, Some(enemy.position), None),
-                _ => {}
-            }
-        }
-
         self.air_time = if touching { 0.0 } else { self.air_time + DT };
         self.remember(sim, touching, on_wall);
     }
@@ -224,13 +196,7 @@ impl CueTracker {
         self.touching = touching;
         self.on_wall = on_wall;
         self.velocity = sim.blob.velocity();
-        self.states.clear();
-        self.states.extend(sim.enemies.iter().map(|e| e.state));
     }
-}
-
-fn kind_name(enemy: &Enemy) -> String {
-    format!("{:?}", enemy.kind).to_lowercase()
 }
 
 // ---- Bevy side --------------------------------------------------------------
@@ -529,7 +495,7 @@ fn fade_voices(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tarborn_sim::{Enemy, Intent, Level, Solid, TarModes};
+    use tarborn_sim::{Button, Intent, Level, Solid};
 
     fn params() -> CueParams {
         CueParams::from_ron(BUILT_IN).expect("the sound file parses")
@@ -545,7 +511,7 @@ mod tests {
     fn run(sim: &mut Sim, tracker: &mut CueTracker, intent: Intent, seconds: f32) -> Vec<Cue> {
         let p = params();
         for _ in 0..(seconds / DT).round() as usize {
-            let events = sim.step(intent);
+            let events = sim.step(&intent);
             tracker.observe(sim, &events, &p);
         }
         std::mem::take(&mut tracker.cues)
@@ -553,16 +519,6 @@ mod tests {
 
     fn names(cues: &[Cue]) -> Vec<&str> {
         cues.iter().map(|c| c.sound.as_str()).collect()
-    }
-
-    fn grip() -> Intent {
-        Intent {
-            modes: TarModes {
-                sticky: true,
-                bouncy: false,
-            },
-            ..Intent::default()
-        }
     }
 
     #[test]
@@ -575,7 +531,7 @@ mod tests {
     #[test]
     fn every_cue_the_game_can_fire_has_a_sound() {
         let library = Library::from_ron(BUILT_IN).unwrap();
-        let mut expected: Vec<String> = [
+        let expected: Vec<String> = [
             "jump",
             "launch",
             "lunge",
@@ -606,34 +562,8 @@ mod tests {
         ]
         .map(String::from)
         .to_vec();
-        // The brute's strike is its quake, which has its own sound.
-        for kind in ["guard", "spitter", "skitter", "brute"] {
-            expected.push(format!("{kind}_windup"));
-        }
-        for kind in ["guard", "spitter", "skitter"] {
-            expected.push(format!("{kind}_strike"));
-        }
         for name in expected {
             assert!(library.sounds.contains_key(&name), "no sound for {name}");
-        }
-    }
-
-    #[test]
-    fn telegraphs_last_about_as_long_as_the_windup() {
-        let library = Library::from_ron(BUILT_IN).unwrap();
-        let kinds = &tarborn_sim::SimParams::built_in().enemies;
-        for (name, windup) in [
-            ("guard_windup", tarborn_sim::EnemyKind::Guard),
-            ("spitter_windup", tarborn_sim::EnemyKind::Spitter),
-            ("skitter_windup", tarborn_sim::EnemyKind::Skitter),
-            ("brute_windup", tarborn_sim::EnemyKind::Brute),
-        ] {
-            let windup = kinds.attack(windup).unwrap().windup;
-            let len = library.sounds[name].length();
-            assert!(
-                (len - windup).abs() < 0.1,
-                "{name} lasts {len} s for a {windup} s windup"
-            );
         }
     }
 
@@ -662,7 +592,7 @@ mod tests {
         let mut tracker = CueTracker::default();
         run(&mut sim, &mut tracker, Intent::default(), 1.0);
         let roll = Intent {
-            roll: 1.0,
+            stick: Vec2::X,
             ..Intent::default()
         };
         let cues = run(&mut sim, &mut tracker, roll, 2.0);
@@ -675,8 +605,11 @@ mod tests {
         let mut tracker = CueTracker::default();
         run(&mut sim, &mut tracker, Intent::default(), 1.0);
         let press = Intent {
-            jump_pressed: true,
-            jump_held: false,
+            expand: Button {
+                pressed: true,
+                held: true,
+                released: false,
+            },
             ..Intent::default()
         };
         let mut cues = run(&mut sim, &mut tracker, press, DT);
@@ -685,88 +618,17 @@ mod tests {
     }
 
     #[test]
-    fn falling_while_gripping_sticks_instead_of_landing() {
-        let mut sim = Sim::new(floor(), Vec2::new(0.0, 4.0));
-        let mut tracker = CueTracker::default();
-        let cues = run(&mut sim, &mut tracker, grip(), 2.0);
-        let names = names(&cues);
-        assert!(names.contains(&"stick"), "{names:?}");
-        assert!(!names.contains(&"land"), "{names:?}");
-    }
-
-    #[test]
-    fn rolling_into_a_wall_while_gripping_sticks() {
-        let mut level = floor();
-        level
-            .solids
-            .push(Solid::rect(Vec2::new(3.0, 0.0), Vec2::new(5.0, 6.0)));
-        let mut sim = Sim::new(level, Vec2::new(0.0, 0.6));
-        let mut tracker = CueTracker::default();
-        run(&mut sim, &mut tracker, Intent::default(), 1.0);
-        let cues = run(
-            &mut sim,
-            &mut tracker,
-            Intent {
-                roll: 1.0,
-                ..grip()
-            },
-            3.0,
-        );
-        assert!(names(&cues).contains(&"stick"), "{:?}", names(&cues));
-    }
-
-    #[test]
-    fn a_guard_telegraphs_its_swing_and_far_sounds_are_quieter() {
-        let mut sim = Sim::new(floor(), Vec2::new(0.0, 0.6));
-        sim.enemies.push(Enemy::guard(Vec2::new(2.5, 0.6)));
-        let mut tracker = CueTracker::default();
-        let cues = run(&mut sim, &mut tracker, Intent::default(), 4.0);
-        let windup = cues
-            .iter()
-            .find(|c| c.sound == "guard_windup")
-            .unwrap_or_else(|| panic!("no telegraph in {:?}", names(&cues)));
-        assert_eq!(windup.owner, Some(0));
-        assert!(names(&cues).contains(&"guard_strike"));
-        let p = params();
-        assert_eq!(p.hearing(0.0), 1.0);
-        assert!((p.hearing(1000.0) - p.far_volume).abs() < 1e-6);
-    }
-
-    #[test]
-    fn hitting_a_windup_cuts_its_telegraph() {
-        let mut sim = Sim::new(floor(), Vec2::new(0.0, 0.6));
-        sim.enemies.push(Enemy::guard(Vec2::new(2.5, 0.6)));
-        let mut tracker = CueTracker::default();
-        let p = params();
-        let mut saw_windup = false;
-        for _ in 0..(4.0 / DT) as usize {
-            let events = sim.step(Intent::default());
-            tracker.observe(&sim, &events, &p);
-            if sim.enemies[0].state == State::Attacking(AttackPhase::Windup) {
-                saw_windup = true;
-                // Interrupt it.
-                sim.enemies[0].state = State::Dizzy;
-                let events = sim.step(Intent::default());
-                tracker.observe(&sim, &events, &p);
-                break;
-            }
-        }
-        assert!(saw_windup);
-        assert_eq!(tracker.cuts, [0]);
-    }
-
-    #[test]
     fn a_new_room_resets_quietly_and_cuts_telegraphs() {
         let p = params();
         let mut tracker = CueTracker::default();
-        let mut sim = Sim::training_room(Vec2::new(0.0, 2.0));
+        let mut sim = Sim::new(floor(), Vec2::new(0.0, 2.0));
         for _ in 0..60 {
-            let events = sim.step(Intent::default());
+            let events = sim.step(&Intent::default());
             tracker.observe(&sim, &events, &p);
         }
         tracker.cues.clear();
-        let mut sim = Sim::arena_room();
-        let events = sim.step(Intent::default());
+        let mut sim = Sim::new(floor(), Vec2::new(0.0, 2.0));
+        let events = sim.step(&Intent::default());
         tracker.observe(&sim, &events, &p);
         assert!(tracker.cut_all);
         assert!(tracker.cues.is_empty());
@@ -786,10 +648,9 @@ mod tests {
         let count = app.world().resource::<SoundBank>().sounds.len();
         assert_eq!(count, Library::from_ron(BUILT_IN).unwrap().sounds.len());
 
-        let mut sim = Sim::new(floor(), Vec2::new(0.0, 0.6));
-        sim.enemies.push(Enemy::guard(Vec2::new(2.5, 0.6)));
+        let mut sim = Sim::new(floor(), Vec2::new(0.0, 4.0));
         for _ in 0..(4.0 / DT) as usize {
-            let events = sim.step(Intent::default());
+            let events = sim.step(&Intent::default());
             app.world_mut()
                 .resource_mut::<SoundCues>()
                 .observe(&sim, &events);
@@ -801,7 +662,7 @@ mod tests {
             .iter(world)
             .map(|v| v.sound.clone())
             .collect();
-        assert!(voices.iter().any(|v| v == "guard_windup"), "{voices:?}");
+        assert!(voices.iter().any(|v| v == "land"), "{voices:?}");
         assert!(world.resource::<SoundCues>().tracker.cues.is_empty());
     }
 

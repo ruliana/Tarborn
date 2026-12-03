@@ -11,7 +11,6 @@ fn v(x: f32, y: f32) -> Vec2 {
 }
 
 #[test]
-#[ignore = "W0.1"]
 fn a_floor_room_holds_tar_up() {
     let s = Scenario::new(Room::floor()).tar_at(v(0.0, 3.0)).settle();
     assert!(s.grounded(), "Tar fell through the floor");
@@ -19,7 +18,6 @@ fn a_floor_room_holds_tar_up() {
 }
 
 #[test]
-#[ignore = "W0.2"]
 fn every_room_builder_adds_something_solid() {
     let base = Room::floor().level.solids.len();
     assert!(base >= 1, "the floor is a solid");
@@ -40,7 +38,6 @@ fn every_room_builder_adds_something_solid() {
 }
 
 #[test]
-#[ignore = "W0.3"]
 fn a_press_lands_on_the_tick_it_was_timed_for() {
     let mut s = Scenario::new(Room::floor()).tar_at(v(0.0, 3.0)).settle();
     let start = s.sim.tick;
@@ -55,7 +52,6 @@ fn a_press_lands_on_the_tick_it_was_timed_for() {
 }
 
 #[test]
-#[ignore = "W0.4"]
 fn offsets_are_counted_from_contact() {
     let mut s = Scenario::new(Room::floor()).tar_at(v(0.0, 0.6)).settle();
     s.press(Verb::Expand).at_offset(Anchor::Contact, -3);
@@ -74,7 +70,6 @@ fn offsets_are_counted_from_contact() {
 }
 
 #[test]
-#[ignore = "W0.5"]
 fn a_held_button_stays_down_for_its_ticks() {
     let mut s = Scenario::new(Room::floor()).tar_at(v(0.0, 3.0)).settle();
     s.hold(Verb::Shrink, 7).run(12);
@@ -83,7 +78,6 @@ fn a_held_button_stays_down_for_its_ticks() {
 }
 
 #[test]
-#[ignore = "W0.6"]
 fn readers_report_what_happened() {
     let mut s = Scenario::new(Room::floor()).tar_at(v(0.0, 3.0)).settle();
     s.press(Verb::Expand).run(120);

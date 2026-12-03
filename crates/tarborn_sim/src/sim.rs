@@ -6,7 +6,8 @@
 
 use glam::Vec2;
 
-use crate::blob::Blob;
+use crate::DT;
+use crate::blob::{Blob, TarModes};
 use crate::chain::Chain;
 use crate::cling::ClingParams;
 use crate::event::Event;
@@ -16,7 +17,7 @@ use crate::intent::Intent;
 use crate::ladder::SkillLadderSet;
 use crate::level::Level;
 use crate::motion::Motion;
-use crate::moves::MoveParams;
+use crate::moves::{MoveEvent, MoveParams, ground, resolve_launch};
 
 /// One step of the pipeline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,7 +105,54 @@ impl Sim {
 
     /// Advances one fixed tick and returns what happened.
     pub fn step(&mut self, intent: &Intent) -> Vec<Event> {
-        let _ = intent;
-        Vec::new()
+        self.tick += 1;
+        self.trace.clear();
+        let bonus = self.params.fuel.bonus(self.fuel.level);
+        let mut events = Vec::new();
+        let mut launches = Vec::new();
+        for stage in Stage::ORDER {
+            if self.tracing {
+                self.trace.push(stage);
+            }
+            match stage {
+                Stage::Moves => {
+                    let grounded = self.blob.support_normal(TarModes::default()).is_some();
+                    if let Some(base) = ground::jump(
+                        intent,
+                        grounded,
+                        self.form,
+                        &self.params.moves,
+                        &self.params.ladders,
+                    ) {
+                        let launch = resolve_launch(base, &self.params.ladders.landing, bonus);
+                        events.push(Event::Move(MoveEvent {
+                            kind: launch.kind,
+                            rung: launch.rung,
+                            launch,
+                        }));
+                        launches.push(launch);
+                    }
+                }
+                Stage::Blob => {
+                    for launch in launches.drain(..) {
+                        self.blob.launch(launch.velocity);
+                    }
+                    // Fuel's hang bonus is the only thing that scales gravity.
+                    self.blob.gravity_scale = 1.0 / bonus.hang;
+                    self.blob
+                        .step(&self.level, DT, intent.stick.x, TarModes::default());
+                }
+                // Input, form, hits, critters, world, chain and fuel are
+                // filled in by their workstreams; they run here in order.
+                Stage::Input
+                | Stage::Form
+                | Stage::Hits
+                | Stage::Critters
+                | Stage::World
+                | Stage::Chain
+                | Stage::Fuel => {}
+            }
+        }
+        events
     }
 }

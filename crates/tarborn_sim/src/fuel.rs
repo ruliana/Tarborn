@@ -72,10 +72,10 @@ impl FuelParams {
 
     /// The bonus at `level`: exactly [`FuelBonus::NONE`] at 0.
     pub fn bonus(&self, level: f32) -> FuelBonus {
-        let _ = level;
+        let level = level.clamp(0.0, 1.0);
         FuelBonus {
-            hang: 0.0,
-            jump: 0.0,
+            hang: 1.0 + (self.hang_at_full - 1.0) * level,
+            jump: 1.0 + (self.jump_at_full - 1.0) * level,
         }
     }
 }

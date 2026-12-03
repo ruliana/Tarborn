@@ -56,9 +56,8 @@ pub struct MoveEvent {
 /// Applies the skill ladder's gain, then the fuel bonus, to a launch. Every
 /// move's speed passes through here exactly once.
 pub fn resolve_launch(base: Launch, ladder: &SkillLadder, bonus: FuelBonus) -> Launch {
-    let _ = (ladder, bonus);
     Launch {
-        velocity: Vec2::ZERO,
+        velocity: base.velocity * ladder.gain(base.rung) * bonus.jump,
         ..base
     }
 }

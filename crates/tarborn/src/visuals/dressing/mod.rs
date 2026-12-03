@@ -12,6 +12,7 @@
 //! up while the game runs.
 
 mod build;
+mod items;
 pub mod set;
 pub mod shape;
 
@@ -372,7 +373,7 @@ fn rebuild(
     let plain = colors.add(ColorMaterial::default());
     for (i, layer) in set.skyline.layers.iter().enumerate() {
         let mut rng = Rng::new(seed.wrapping_add(101 * (i as u64 + 1)));
-        let fill = build::skyline(&shape, layer, &mut rng);
+        let fill = build::skyline(&shape, set, layer, &mut rng);
         commands.spawn((
             SkyLayer {
                 parallax: layer.parallax,
@@ -527,7 +528,7 @@ mod tests {
                 assert!(!hangers.is_empty(), "{}: nothing hangs", set.name);
                 build::draw_hanging(&hangers, &shape, set, 1.0, 1, &mut fill);
                 for layer in &set.skyline.layers {
-                    let _ = build::skyline(&shape, layer, &mut rng);
+                    let _ = build::skyline(&shape, set, layer, &mut rng);
                 }
             }
         }

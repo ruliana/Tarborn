@@ -1036,7 +1036,7 @@ fn column(fill: &mut Fill, style: &Column, x: f32, y0: f32, y1: f32, color: Colo
 }
 
 /// One skyline layer, in world pixels, standing on the floor of the open space.
-pub fn skyline(shape: &Shape, layer: &SkyLayer, rng: &mut Rng) -> Fill {
+pub fn skyline(shape: &Shape, set: &DressingSet, layer: &SkyLayer, rng: &mut Rng) -> Fill {
     let mut fill = Fill::default();
     let color = srgb(layer.color);
     let (left, right) = (shape.open_min.x, shape.open_max.x);
@@ -1176,6 +1176,13 @@ pub fn skyline(shape: &Shape, layer: &SkyLayer, rng: &mut Rng) -> Fill {
                         );
                     }
                     towers.push((cx - w * 0.3, w * 0.6, base + h));
+                }
+                Some(Structure::Item { name }) => {
+                    // W9: stub until PR B draws items.
+                    if let Some(recipe) = set.items.get(name) {
+                        let haze = (color, layer.haze);
+                        super::items::draw_item(&mut fill, recipe, x, lot, base, haze, rng);
+                    }
                 }
                 Some(Structure::Gap) | None => {}
             }

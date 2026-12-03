@@ -12,6 +12,29 @@ pub struct Fill {
 }
 
 impl Fill {
+    // W9: used by item checks; PR B removes the allow.
+    #[allow(dead_code)]
+    /// The box round everything drawn, or `None` when nothing is.
+    pub fn bounds(&self) -> Option<(Vec2, Vec2)> {
+        self.positions.iter().fold(None, |acc, p| {
+            let p = Vec2::new(p[0], p[1]);
+            Some(acc.map_or((p, p), |(lo, hi)| (lo.min(p), hi.max(p))))
+        })
+    }
+
+    #[allow(dead_code)]
+    /// The distinct vertex colours (rounded to 8 bits), for checks.
+    pub fn palette(&self) -> Vec<[u8; 4]> {
+        let mut out: Vec<[u8; 4]> = Vec::new();
+        for c in &self.colors {
+            let q = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+            if !out.contains(&q) {
+                out.push(q);
+            }
+        }
+        out
+    }
+
     /// A convex polygon, as a fan from its first vertex.
     pub fn polygon(&mut self, points: &[Vec2], color: Color) {
         if points.len() < 3 {

@@ -25,6 +25,9 @@ pub struct DressingSet {
     pub hanging: Hanging,
     pub skyline: Skyline,
     pub sign: Sign,
+    /// The scenery items this set can show, by name (see `items.rs`).
+    #[serde(default)]
+    pub items: std::collections::BTreeMap<String, super::items::Recipe>,
 }
 
 /// The sign that marks a way where fighting through is quicker: a board on
@@ -335,6 +338,10 @@ pub struct Skyline {
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct SkyLayer {
     pub color: Rgb,
+    /// How far the colours of items fade toward `color`: 0 keeps them, 1
+    /// draws plain silhouettes.
+    #[serde(default)]
+    pub haze: f32,
     /// 0 = fixed to the level, 1 = fixed to the screen.
     pub parallax: f32,
     /// Lot width and gap between lots.
@@ -386,6 +393,10 @@ pub enum Structure {
         width: (f32, f32),
         branches: usize,
         line: f32,
+    },
+    /// A scenery item from the set's `items`, by name.
+    Item {
+        name: String,
     },
     Gap,
 }

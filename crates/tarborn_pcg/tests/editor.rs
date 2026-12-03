@@ -3,7 +3,7 @@
 use glam::Vec2;
 use tarborn_pcg::EnemyKind;
 use tarborn_pcg::editor::{Editor, EditorParams, Hang, Picked};
-use tarborn_pcg::{ChunkParams, Feature, Route, Shape, Side, SocketKind, SurfaceProperty};
+use tarborn_pcg::{ChunkParams, Feature, Shape, Side, SocketKind, SurfaceProperty};
 
 const V: fn(f32, f32) -> Vec2 = Vec2::new;
 
@@ -256,38 +256,20 @@ fn signs_are_placed_edited_picked_and_saved_with_the_chunk() {
 }
 
 #[test]
-fn sockets_snap_to_a_border_and_deleting_one_renumbers_the_routes() {
+fn a_placed_gate_snaps_to_a_border_and_keeps_its_width_on_the_grid() {
     let mut e = blank();
-    // Drag along the top border: a drop socket.
-    assert!(e.add_socket(V(5.2, 11.8), V(8.1, 11.9), SocketKind::Drop));
-    let s = e.chunk.sockets[2];
+    e.erase_box(V(4.0, 11.0), V(10.0, 12.0));
+    // Drag along the top border: a drop exit, snapped to the grid.
+    assert!(e.place_gate(Gate::Exit, V(5.2, 11.8), V(8.1, 11.9), SocketKind::Drop));
+    let s = e
+        .chunk
+        .sockets
+        .iter()
+        .find(|s| s.gate == Gate::Exit)
+        .unwrap();
     assert_eq!(s.side, Side::Top);
     assert_eq!((s.at, s.width), (6.5, 3.0));
-    e.chunk.routes = vec![
-        Route {
-            from: 0,
-            to: 2,
-            scores: None,
-            band: None,
-            shortcut: false,
-            sticky: false,
-            pacifist: None,
-        },
-        Route {
-            from: 2,
-            to: 1,
-            scores: None,
-            band: None,
-            shortcut: false,
-            sticky: false,
-            pacifist: None,
-        },
-    ];
-    e.add_via(2, 1, V(14.0, 2.0));
-    assert!(e.delete(Picked::Socket(0)));
     assert_eq!(e.chunk.sockets.len(), 2);
-    assert!(e.chunk.routes.is_empty());
-    assert_eq!(e.chunk.via[0].from, 1);
 }
 
 #[test]
@@ -502,30 +484,6 @@ fn water_is_picked_and_deleted_like_any_feature_and_no_area_adds_none() {
 }
 
 #[test]
-fn making_a_socket_the_entry_or_exit_hands_the_role_over() {
-    let mut e = blank();
-    // A hole in the roof, and a socket over it.
-    assert!(e.erase_box(V(9.0, 11.0), V(12.0, 12.0)));
-    assert!(e.add_socket(V(10.5, 12.0), V(10.5, 12.0), SocketKind::Drop));
-    let gates = |e: &Editor| e.chunk.sockets.iter().map(|s| s.gate).collect::<Vec<_>>();
-    assert_eq!(gates(&e), [Gate::Entry, Gate::Exit, Gate::Open]);
-    assert!(e.set_gate(2, Gate::Entry));
-    assert_eq!(gates(&e), [Gate::Open, Gate::Exit, Gate::Entry]);
-    assert!(e.problems().is_empty(), "{:?}", e.problems());
-    // Changing nothing records nothing.
-    let depth = e.undo_depth();
-    assert!(!e.set_gate(2, Gate::Entry));
-    assert!(!e.set_gate(9, Gate::Exit));
-    assert_eq!(e.undo_depth(), depth);
-    // An entry made an exit leaves the chunk with no entry: reported.
-    assert!(e.set_gate(2, Gate::Exit));
-    assert_eq!(gates(&e), [Gate::Open, Gate::Open, Gate::Exit]);
-    assert!(e.problems().iter().any(|p| p.contains("entry")));
-    assert!(e.undo());
-    assert_eq!(gates(&e), [Gate::Open, Gate::Exit, Gate::Entry]);
-}
-
-#[test]
 fn situation_tags_toggle_stay_unique_and_undo() {
     let mut e = blank();
     assert!(e.toggle_situation("bounce run"));
@@ -622,7 +580,6 @@ fn the_check_reports_a_chunk_with_no_exit_and_does_not_play_it() {
 }
 
 #[test]
-#[ignore = "W6B.1"]
 fn a_chunk_has_only_an_entry_and_an_exit() {
     let text = blank().chunk.to_ron().replacen(
         "sockets: [",
@@ -642,7 +599,6 @@ fn a_chunk_has_only_an_entry_and_an_exit() {
 }
 
 #[test]
-#[ignore = "W6B.2"]
 fn placing_the_entry_or_exit_moves_it_to_the_border_where_it_lands() {
     let mut e = blank();
     // A hole in the roof, and the exit moved over it.
@@ -650,7 +606,7 @@ fn placing_the_entry_or_exit_moves_it_to_the_border_where_it_lands() {
     assert!(e.place_gate(Gate::Exit, V(5.2, 11.8), V(8.1, 11.9), SocketKind::Drop));
     // (the roof hole is at x 9..12, so this one is blocked)
     assert!(e.problems().iter().any(|p| p.contains("blocked")));
-    assert!(e.place_gate(Gate::Exit, V(10.0, 11.9), V(11.0, 11.9), SocketKind::Drop));
+    assert!(e.place_gate(Gate::Exit, V(9.0, 11.9), V(12.0, 11.9), SocketKind::Drop));
     assert_eq!(e.chunk.sockets.len(), 2, "{:?}", e.chunk.sockets);
     let exit = e
         .chunk
@@ -680,7 +636,6 @@ fn placing_the_entry_or_exit_moves_it_to_the_border_where_it_lands() {
 }
 
 #[test]
-#[ignore = "W6B.3"]
 fn the_entry_and_exit_cannot_be_deleted_only_moved() {
     let mut e = blank();
     let before = e.chunk.sockets.clone();

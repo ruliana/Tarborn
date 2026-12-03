@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use tarborn_sim::level::Edge;
 
 use crate::chunk::{
-    Chunk, ChunkError, ChunkParams, EnemySlot, Gate, PropSlot, Shape, Side, Socket, SocketKind, Via,
+    Chunk, ChunkError, ChunkParams, EnemySlot, Gate, PropSlot, Shape, Side, Socket, SocketKind,
 };
 use crate::feature::{self, Compiled, Feature, SurfaceProperty};
 
@@ -58,7 +58,6 @@ pub enum Picked {
     Feature(usize),
     Enemy(usize),
     Socket(usize),
-    Via(usize),
     Spawn,
     Notice(usize),
     /// A flammable prop, by its place in the chunk's list.
@@ -145,9 +144,6 @@ impl Editor {
             coats: Vec::new(),
             enemies: vec![],
             sockets: vec![],
-            reward_slots: vec![],
-            routes: vec![],
-            via: vec![],
             spawn: None,
             view: None,
             waves: vec![],
@@ -219,9 +215,7 @@ impl Editor {
         let after = std::mem::replace(&mut self.chunk, before);
         self.record();
         self.chunk = after;
-        // What the bots measured, and the recipe it was generated from,
-        // describe the chunk as it was.
-        self.chunk.routes.clear();
+        // The recipe it was generated from describes the chunk as it was.
         self.chunk.meta.source = None;
         self.rebuild();
         self.revision += 1;
@@ -674,25 +668,6 @@ impl Editor {
         max.x > min.x && max.y > min.y && min.cmpge(lo).all() && max.cmple(hi).all()
     }
 
-    /// Makes socket `i` the chunk's entry or exit (the socket that was
-    /// becomes an open one), or an open socket again. Returns whether
-    /// anything changed.
-    pub fn set_gate(&mut self, i: usize, gate: Gate) -> bool {
-        if i >= self.chunk.sockets.len() {
-            return false;
-        }
-        self.edit(|e| {
-            if gate != Gate::Open {
-                for s in &mut e.chunk.sockets {
-                    if s.gate == gate {
-                        s.gate = Gate::Open;
-                    }
-                }
-            }
-            e.chunk.sockets[i].gate = gate;
-        })
-    }
-
     /// Adds the situation tag `name` to the chunk, or takes it off if it is
     /// there. Blank names are refused. One undo step.
     pub fn toggle_situation(&mut self, name: &str) -> bool {
@@ -722,11 +697,49 @@ impl Editor {
 
     /// Makes the opening where a drag along the border lands the chunk's
     /// `gate` (entry or exit), in place of the one it had: the nearest
-    /// border to `a`, centred on `a` and `b`'s midpoint along it, snapped to
-    /// the grid. A chunk has only these two openings.
+    /// border to `a`, centred on `a` and `b`'s midpoint along it (or
+    /// `socket_width` wide when they are the same point), snapped to the
+    /// grid. A chunk has only these two openings.
     pub fn place_gate(&mut self, gate: Gate, a: Vec2, b: Vec2, kind: SocketKind) -> bool {
-        let _ = (gate, a, b, kind);
-        false // W6B.2
+        let (min, max) = self.chunk.bounds;
+        let dists = [
+            (Side::Left, (a.x - min.x).abs()),
+            (Side::Right, (a.x - max.x).abs()),
+            (Side::Bottom, (a.y - min.y).abs()),
+            (Side::Top, (a.y - max.y).abs()),
+        ];
+        let side = dists
+            .into_iter()
+            .min_by(|x, y| x.1.total_cmp(&y.1))
+            .map(|(s, _)| s)
+            .expect("four sides");
+        let along = |p: Vec2| match side {
+            Side::Left | Side::Right => p.y,
+            Side::Top | Side::Bottom => p.x,
+        };
+        let (lo, hi) = (along(a).min(along(b)), along(a).max(along(b)));
+        let s = self.chunk_params.cell;
+        let width = if hi - lo < s {
+            self.params.socket_width
+        } else {
+            hi - lo
+        };
+        let width = (width / s).round().max(1.0) * s;
+        let at = ((lo + hi) * 0.5 / s).round() * s;
+        let socket = Socket {
+            side,
+            at,
+            width,
+            kind,
+            gate,
+        };
+        self.edit(|e| {
+            let sockets = &mut e.chunk.sockets;
+            match sockets.iter_mut().find(|k| k.gate == gate) {
+                Some(old) => *old = socket,
+                None => sockets.push(socket),
+            }
+        })
     }
 
     // ----- things in the chunk -----
@@ -782,51 +795,6 @@ impl Editor {
         self.edit(|e| e.chunk.spawn = Some(at))
     }
 
-    /// A checkpoint for the bots on the route `from` to `to`.
-    pub fn add_via(&mut self, from: usize, to: usize, at: Vec2) -> bool {
-        let at = self.snap(at);
-        self.edit(|e| e.chunk.via.push(Via { from, to, at }))
-    }
-
-    /// Opens a socket where a drag along the chunk's border lands: the
-    /// nearest border to `a`, centred on `a` and `b`'s midpoint along it
-    /// (or `socket_width` wide when `a == b`), snapped to the grid.
-    pub fn add_socket(&mut self, a: Vec2, b: Vec2, kind: SocketKind) -> bool {
-        let (min, max) = self.chunk.bounds;
-        let dists = [
-            (Side::Left, (a.x - min.x).abs()),
-            (Side::Right, (a.x - max.x).abs()),
-            (Side::Bottom, (a.y - min.y).abs()),
-            (Side::Top, (a.y - max.y).abs()),
-        ];
-        let side = dists
-            .into_iter()
-            .min_by(|x, y| x.1.total_cmp(&y.1))
-            .map(|(s, _)| s)
-            .expect("four sides");
-        let along = |p: Vec2| match side {
-            Side::Left | Side::Right => p.y,
-            Side::Top | Side::Bottom => p.x,
-        };
-        let (lo, hi) = (along(a).min(along(b)), along(a).max(along(b)));
-        let s = self.chunk_params.cell;
-        let width = if hi - lo < s {
-            self.params.socket_width
-        } else {
-            hi - lo
-        };
-        let width = (width / s).round().max(1.0) * s;
-        let at = ((lo + hi) * 0.5 / s).round() * s;
-        let socket = Socket {
-            side,
-            at,
-            width,
-            kind,
-            gate: crate::chunk::Gate::Open,
-        };
-        self.edit(|e| e.chunk.sockets.push(socket))
-    }
-
     /// Resizes the chunk to whole cells, keeping its lower-left corner.
     pub fn resize(&mut self, size: Vec2) -> bool {
         let s = self.chunk_params.cell;
@@ -863,12 +831,6 @@ impl Editor {
                 .iter()
                 .enumerate()
                 .map(|(i, n)| (Picked::Notice(i), n.at)),
-        );
-        points.extend(
-            c.via
-                .iter()
-                .enumerate()
-                .map(|(i, v)| (Picked::Via(i), v.at)),
         );
         if let Some(k) = nearest(points) {
             return Some(k);
@@ -916,8 +878,7 @@ impl Editor {
             .map(Picked::Feature)
     }
 
-    /// Removes what is under `p`. Removing a socket also drops the routes
-    /// and checkpoints that name it and renumbers the rest.
+    /// Removes what is under `p`. The entry and the exit can't be removed, only moved.
     pub fn delete_at(&mut self, p: Vec2) -> bool {
         let Some(picked) = self.pick(p) else {
             return false;
@@ -935,9 +896,6 @@ impl Editor {
                 Picked::Enemy(i) => {
                     c.enemies.remove(i);
                 }
-                Picked::Via(i) => {
-                    c.via.remove(i);
-                }
                 Picked::Notice(i) => {
                     c.notices.remove(i);
                 }
@@ -945,25 +903,8 @@ impl Editor {
                     c.props.remove(i);
                 }
                 Picked::Spawn => c.spawn = None,
-                Picked::Socket(i) => {
-                    c.sockets.remove(i);
-                    let keep = |n: usize| n != i;
-                    let shift = |n: usize| if n > i { n - 1 } else { n };
-                    c.routes.retain(|r| keep(r.from) && keep(r.to));
-                    c.via.retain(|v| keep(v.from) && keep(v.to));
-                    for r in &mut c.routes {
-                        r.from = shift(r.from);
-                        r.to = shift(r.to);
-                    }
-                    for v in &mut c.via {
-                        v.from = shift(v.from);
-                        v.to = shift(v.to);
-                    }
-                    c.reward_slots.retain(|s| keep(s.socket));
-                    for s in &mut c.reward_slots {
-                        s.socket = shift(s.socket);
-                    }
-                }
+                // The entry and the exit are moved, never deleted.
+                Picked::Socket(_) => {}
             }
         })
     }

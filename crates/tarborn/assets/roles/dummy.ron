@@ -1,0 +1,26 @@
+// The dummy: a walker that goes out in one hit. A role is data; a new
+// critter is a new file in this folder. Unknown keys are refused when it
+// loads, so a stray `health` cannot hide here (nothing has health).
+// Units: metres, seconds, metres per second.
+(
+    name: "dummy",
+    // Width and height of the body, feet at the bottom centre.
+    size: (0.9, 1.4),
+    // Walks back and forth. wall_probe: how far past its own edge it looks
+    // for a wall. ledge_probe: how far down it looks for floor under its
+    // front foot (no floor within it is a ledge). Both turn it round.
+    locomotion: Walk(speed: 1.5, wall_probe: 0.1, ledge_probe: 0.4),
+    // Seconds out of action after a hit, before it gets up.
+    pass_out: 5.0,
+    // While out it is solid. Tar landing on it comes back up with this share
+    // of its landing speed; a landing slower than rest_speed just rests.
+    foothold: (bounce_gain: 0.7, rest_speed: 2.0),
+    // What knocks it out: any of these, from Tar. A bounce is Tar arriving
+    // in the air at bounce_speed or more. A lunge or a slam counts for
+    // move_window seconds after the move happened.
+    hit_rule: (by: [Lunge, Slam, Bounce], bounce_speed: 4.0, move_window: 0.6),
+    // Touching it awake without a hit: Tar is knocked away at `knockback`
+    // m/s and loses `fuel_drain` of the meter; it never ends the run. The
+    // same critter bumps again only after `cooldown` seconds.
+    touch: (knockback: 6.0, fuel_drain: 0.15, cooldown: 0.5),
+)

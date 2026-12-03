@@ -1,4 +1,105 @@
-// Every move's numbers, under its MoveKind. W1 grows this file.
+// Every move's numbers. Speeds are metres per second, times are seconds,
+// angles are radians. Moves that are timed against a surface (the landing
+// and wall ladders) get their gains from skill_ladders.ron.
 (
+    // A plain jump: Expand pressed on the floor at full size.
     jump_speed: 12.0,
+
+    // Landing: Expand pressed near the floor, early (buffered) or late.
+    landing: (
+        // A press this long before landing waits for the landing.
+        buffer_time: 0.12,
+        // Tar must have been in the air this long for a landing to count as
+        // one (a rolling bump does not).
+        min_air_time: 0.1,
+        // A timed bounce leaves at least this share of the impact speed.
+        impact_share: 0.85,
+        // A shrink-expand at the same timing is this much stronger.
+        shrink_gain: 1.25,
+    ),
+
+    // Hop: Shrink, then let go, on the floor.
+    hop: (
+        // Upward speed of a hop.
+        speed: 6.0,
+        // Horizontal speed a hop from standing starts from; each hop adds
+        // `gain` to the speed it starts from, up to `limit`.
+        base: 4.0,
+        gain: 1.5,
+        // Above the roll cap, below the slowest bounce.
+        limit: 11.0,
+        // A hop within this long of the last one continues its chain.
+        chain_window: 0.7,
+        // A release this long before landing hops on landing.
+        buffer_time: 0.12,
+    ),
+
+    // High jump: Shrink held, then Expand. The longer Shrink was held, up to
+    // hold_time, the closer the jump gets to `gain` times a plain jump.
+    high_jump: (
+        gain: 1.4,
+        hold_time: 0.5,
+    ),
+
+    // Pinball: Expand held in the air. Each bounce in a chain leaves `gain`
+    // faster than the last, as a share of the first, up to `cap` over it.
+    pinball: (
+        gain: 0.12,
+        cap: 0.6,
+        // A chain ends when this long passes with no bounce.
+        window: 2.0,
+        // Expand counts as held (not pressed) after this long.
+        hold_time: 0.15,
+    ),
+
+    // Kick: Expand while clinging. Strength is `speed` times the wall
+    // ladder's gain; Shrink held first multiplies it by `shrink_gain`. The
+    // angle runs from `angle_slide` (a kick after the slide began) to
+    // `angle_instant` (the best rung), from the horizontal.
+    kick: (
+        speed: 5.0,
+        shrink_gain: 1.25,
+        angle_slide: 0.35,
+        angle_instant: 1.1,
+    ),
+
+    // Slam: Expand in the air with the stick pushed down this far.
+    slam: (
+        speed: 24.0,
+        stick_down: 0.5,
+    ),
+
+    // The body's size while Shrink is held.
+    form: (
+        shrink_scale: 0.65,
+        shrink_time: 0.1,
+        expand_time: 0.08,
+    ),
+
+    // Stick-driven movement.
+    steer: (
+        // 0 = Dead Cells responsive (Tar runs at the stick and stops where
+        // it is let go), 1 = Gish-like (speed builds and carries).
+        momentum: 0.0,
+        // The fastest the stick alone can make Tar go. Below the hop
+        // limit, which is below the slowest bounce.
+        roll_cap: 9.0,
+        // How fast speed follows the stick, in m/s per second.
+        control: 120.0,
+        // Share of the rolling push kept at momentum 0, so the body still
+        // turns as it runs.
+        responsive_roll_share: 0.35,
+        // After a launch, the stick can speed Tar up but not slow it down
+        // for this long, so launches carry.
+        steer_pause: 0.2,
+        // A press this long after leaving the floor still jumps.
+        coyote_time: 0.1,
+        // Slower than this on a surface is standing still.
+        rest_speed: 0.3,
+        // Stick pushes weaker than this count as none.
+        deadzone: 0.1,
+        // Floors steeper than this (the floor normal's up share) are too
+        // steep to stand still on: Tar slides.
+        stand_normal_y: 0.8,
+    ),
 )

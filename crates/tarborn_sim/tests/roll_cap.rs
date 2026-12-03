@@ -6,7 +6,6 @@ use common::{param, v};
 use tarborn_sim::testkit::{Room, Scenario};
 
 #[test]
-#[ignore = "W1.22"]
 fn full_stick_for_ten_seconds_on_flat_ground_never_exceeds_the_cap() {
     let cap = param("moves.ron", "steer.roll_cap");
     let mut s = Scenario::new(Room::floor()).tar_at(v(0.0, 3.0)).settle();
@@ -21,10 +20,10 @@ fn full_stick_for_ten_seconds_on_flat_ground_never_exceeds_the_cap() {
 }
 
 #[test]
-#[ignore = "W1.23"]
 fn down_a_slope_the_stick_adds_no_more_than_the_cap() {
     // Gravity may carry Tar past the cap (the default, to confirm with
-    // Ronie); the stick's own share may not.
+    // Ronie); the stick's own share may not. Horizontal speed, which is
+    // what the stick steers.
     let cap = param("moves.ron", "steer.roll_cap");
     let slope = Room::floor().with_slope(v(0.0, 0.0), 12.0, 12.0);
     let fastest = |stick: f32| {
@@ -33,7 +32,7 @@ fn down_a_slope_the_stick_adds_no_more_than_the_cap() {
         let mut fastest = 0.0_f32;
         for _ in 0..240 {
             s.run(1);
-            fastest = fastest.max(s.sim.blob.velocity().length());
+            fastest = fastest.max(s.sim.blob.velocity().x.abs());
         }
         fastest
     };

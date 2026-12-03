@@ -8,7 +8,7 @@ use glam::Vec2;
 
 use crate::DT;
 use crate::beat::BeatClock;
-use crate::blob::{Blob, TarModes};
+use crate::blob::Blob;
 use crate::chain::Chain;
 use crate::cling::ClingParams;
 use crate::critters::{Critters, TarBody};
@@ -19,8 +19,9 @@ use crate::hazard::HazardZone;
 use crate::intent::Intent;
 use crate::ladder::SkillLadderSet;
 use crate::level::Level;
-use crate::motion::Motion;
-use crate::moves::{MoveEvent, MoveParams, ground, resolve_launch};
+use crate::motion::{self, Motion};
+use crate::moves::state::MoveState;
+use crate::moves::{self, MoveParams, form as form_step, steer};
 
 /// One step of the pipeline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,6 +81,8 @@ pub struct Sim {
     pub params: Params,
     pub form: Form,
     pub motion: Motion,
+    /// What the movement stages remember between ticks.
+    pub movement: MoveState,
     pub chain: Chain,
     pub fuel: Fuel,
     /// The critters (W3).
@@ -106,6 +109,7 @@ impl Sim {
             params: Params::built_in(),
             form: Form::default(),
             motion: Motion::default(),
+            movement: MoveState::default(),
             chain: Chain::default(),
             fuel: Fuel::default(),
             critters: Critters::default(),
@@ -139,39 +143,82 @@ impl Sim {
                 self.trace.push(stage);
             }
             match stage {
+                Stage::Form => {
+                    let held = intent.shrink.held && !self.movement.sprung;
+                    form_step::step(
+                        &mut self.form,
+                        &mut self.blob,
+                        held,
+                        &self.params.moves.form,
+                    );
+                }
                 Stage::Moves => {
-                    let grounded = self.blob.support_normal(TarModes::default()).is_some();
-                    if let Some(base) = ground::jump(
+                    let out = moves::tick(
+                        &mut self.movement,
+                        &mut self.blob,
                         intent,
-                        grounded,
-                        self.form,
-                        &self.params.moves,
-                        &self.params.ladders,
-                    ) {
-                        let launch = resolve_launch(base, &self.params.ladders.landing, bonus);
-                        events.push(Event::Move(MoveEvent {
-                            kind: launch.kind,
-                            rung: launch.rung,
-                            launch,
-                        }));
-                        launches.push(launch);
-                    }
+                        &self.params,
+                        bonus,
+                        self.tick,
+                    );
+                    events.extend(out.events);
+                    launches.extend(out.launches);
                 }
                 Stage::Blob => {
                     for launch in launches.drain(..) {
                         self.blob.launch(launch.velocity);
                     }
-                    // Fuel's hang bonus is the only thing that scales gravity.
-                    self.blob.gravity_scale = 1.0 / bonus.hang;
-                    self.blob
-                        .step(&self.level, DT, intent.stick.x, TarModes::default());
+                    let clinging = self.movement.clinging();
+                    // Fuel's hang bonus is the only thing that scales
+                    // gravity, and a cling takes gravity away altogether.
+                    self.blob.gravity_scale = if clinging { 0.0 } else { 1.0 / bonus.hang };
+                    self.blob.friction_scale = if clinging { 0.0 } else { 1.0 };
+                    let steer_params = &self.params.moves.steer;
+                    let grounded = self.blob.support_normal().is_some();
+                    let bouncy = moves::is_bouncy(&self.movement, &self.blob, &self.params.moves);
+                    let roll = if clinging || intent.stick.x.abs() <= steer_params.deadzone {
+                        0.0
+                    } else {
+                        intent.stick.x
+                    };
+                    if clinging {
+                        self.blob.drive_scale = 0.0;
+                    } else {
+                        steer::steer(
+                            &mut self.movement,
+                            &mut self.blob,
+                            intent,
+                            grounded,
+                            bouncy,
+                            steer_params,
+                        );
+                    }
+                    let rebound = self.blob.step(&self.level, DT, roll, bouncy);
+                    let out = moves::after_step(
+                        &mut self.movement,
+                        &self.blob,
+                        rebound,
+                        &self.params,
+                        bonus,
+                        self.tick,
+                    );
+                    for launch in &out.launches {
+                        self.blob.launch(launch.velocity);
+                    }
+                    events.extend(out.events);
+                    self.motion = motion::classify(
+                        clinging,
+                        self.blob.support_normal().is_some(),
+                        self.blob.velocity().length(),
+                        steer_params.rest_speed,
+                    );
                 }
                 Stage::Hits => {
                     let tar = TarBody {
                         center: self.blob.center(),
                         radius: self.blob.params.radius * self.blob.scale,
                         velocity: self.blob.velocity(),
-                        airborne: self.blob.support_normal(TarModes::default()).is_none(),
+                        airborne: self.blob.support_normal().is_none(),
                     };
                     let out = self.critters.hit_stage(&tar, self.tick, &events);
                     self.blob.shift(out.shift, &self.level);
@@ -182,9 +229,9 @@ impl Sim {
                 Stage::Critters => {
                     events.extend(self.critters.critter_stage(&self.level, &self.hazards));
                 }
-                // Input, form, world, chain and fuel are filled in by their
+                // Input, world, chain and fuel are filled in by their
                 // workstreams; they run here in order.
-                Stage::Input | Stage::Form | Stage::World | Stage::Chain | Stage::Fuel => {}
+                Stage::Input | Stage::World | Stage::Chain | Stage::Fuel => {}
             }
         }
         events

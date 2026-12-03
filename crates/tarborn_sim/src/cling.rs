@@ -1,5 +1,5 @@
-//! The slime cling that replaces sticking. W1 fills in the behaviour; this
-//! is the contract.
+//! The slime cling that replaces sticking: the types and the numbers. The
+//! behaviour is in `moves::cling`.
 
 use std::sync::OnceLock;
 
@@ -45,9 +45,18 @@ pub struct ClingParams {
     pub slide_time: f32,
     /// Seconds a ceiling sags before it drops.
     pub droop_time: f32,
-    /// Kick strength left at the end of the hold, as a share of the first
-    /// instant's.
-    pub kick_floor: f32,
+    /// How fast Tar slides down a wall, in metres per second.
+    pub slide_speed: f32,
+    /// How fast a ceiling's sag lowers Tar.
+    pub sag_speed: f32,
+    /// Climbing a wall, in metres per second.
+    pub climb_speed: f32,
+    /// Crawling along a ceiling, in metres per second.
+    pub crawl_speed: f32,
+    /// The small push into the surface that keeps the contact.
+    pub press_speed: f32,
+    /// After a cling ends, the same surface cannot be clung to for this long.
+    pub recling_time: f32,
 }
 
 impl ClingParams {

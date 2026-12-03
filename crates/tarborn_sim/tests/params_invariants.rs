@@ -6,7 +6,6 @@ use common::param;
 use tarborn_sim::ladder::SkillLadderSet;
 
 #[test]
-#[ignore = "W1.25"]
 fn the_roll_cap_is_below_the_hop_limit_which_is_below_the_slowest_bounce() {
     let cap = param("moves.ron", "steer.roll_cap");
     let limit = param("moves.ron", "hop.limit");
@@ -54,7 +53,6 @@ fn ladders_are_ordered_never_punish_and_the_lowest_rung_is_forgiving() {
 }
 
 #[test]
-#[ignore = "W1.27"]
 fn the_wall_ladder_orders_all_five_rungs_and_covers_the_hold() {
     let wall = &SkillLadderSet::built_in().wall;
     let shrink = param("moves.ron", "kick.shrink_gain");
@@ -75,7 +73,6 @@ fn the_wall_ladder_orders_all_five_rungs_and_covers_the_hold() {
 }
 
 #[test]
-#[ignore = "W1.28"]
 fn the_vocabulary_is_in_the_files() {
     let jump = param("moves.ron", "jump_speed");
     assert!(param("moves.ron", "hop.speed") < jump);
@@ -95,14 +92,12 @@ fn the_vocabulary_is_in_the_files() {
 }
 
 #[test]
-#[ignore = "W1.29"]
 fn surfaces_say_how_well_they_cling() {
     assert!(param("sim.ron", "blob.surfaces.plain.cling_gain") > 0.0);
     assert_eq!(param("sim.ron", "blob.surfaces.slippery.cling_gain"), 0.0);
 }
 
 #[test]
-#[ignore = "W1.30"]
 fn no_grip_is_left_in_the_blob_parameters() {
     let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tarborn/assets");
     let text = std::fs::read_to_string(dir.join("sim.ron")).unwrap();

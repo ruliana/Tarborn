@@ -23,9 +23,9 @@
     // chunk). The real list lives in situations/*.ron (W10); these are names to
     // start from, and any tag already in a chunk is kept.
     situations: ["bounce run", "wall-kick shaft", "slam pit", "roll line", "ledge hop", "burn trail"],
-    // The roles the Opening tool gives ([ ] picks): open makes new openings,
-    // entry and exit mark one that is there. A chunk has exactly one of each.
-    gates: [Open, Entry, Exit],
+    // The roles the Opening tool places ([ ] picks). A chunk has exactly one
+    // entry and one exit, and no other opening: placing one moves it.
+    gates: [Entry, Exit],
     // Arc tool: strip thicknesses in grid squares (T cycles; 0 is solid
     // all the way to the centre).
     arc_thicknesses: [1, 2, 3, 0],
@@ -38,7 +38,7 @@
         (tool: Water, icon: "water", label: "Water", help: "Click two corners (grid points) for a pool. Water is a hazard: touching it sends Tar back to the start of the chunk. Right-click removes the pool."),
         (tool: Prop, icon: "prop", label: "Prop", help: "Click two corners (grid points) for a flammable thing Tar can set alight (paper, web, leaf, cloth, rope). [ ] picks the material. Props are passable and sit where you put them; right-click removes one."),
         (tool: Enemy, icon: "enemy", label: "Enemy", help: "Click to place.   [ ] picks the kind, Shift-click faces it left."),
-        (tool: Socket, icon: "opening", label: "Opening", help: "Click two points along the border to open a socket.   K picks walk, drop or climb.   [ ] picks open, entry or exit: with entry or exit, click an opening that is there to make it the way in or out (a chunk has exactly one of each; the old one becomes an open one)."),
+        (tool: Socket, icon: "opening", label: "Opening", help: "Click two points along the border to place the way in or the way out (a chunk has exactly one of each; placing one moves it).   [ ] picks entry or exit, K picks walk, drop or climb."),
         (tool: Sign, icon: "sign", label: "Sign", help: "Click to stand a sign and type its words: the first line is the title. Click a sign to rewrite it, right-click removes it. Ctrl+Enter finishes."),
         (tool: Tag, icon: "tag", label: "Tag", help: "Names what the chunk practises. [ ] picks a situation, a click toggles it on the chunk."),
         (tool: Spawn, icon: "start", label: "Start", help: "Click to place where Tar starts."),
@@ -51,6 +51,8 @@
         (action: Grid, icon: "grid", label: "Grid", key: "G", help: "Shows or hides the grid."),
         (action: Save, icon: "save", label: "Save", key: "Ctrl+S", help: "Saves the chunk (over the file it was opened from)."),
         (action: Open, icon: "open", label: "Open next", key: "Ctrl+O", help: "Opens the next chunk or tutorial lesson."),
+        (action: Check, icon: "check", label: "Check", key: "V", help: "Sets the bots to play the chunk: one that only rolls, jumps and hops, and one that chains. The line says whether it is proven (the first gets through), how long each takes, and the flow grade."),
+        (action: Watch, icon: "watch", label: "Watch", key: "B", help: "Watches a bot's line from the last check, the fast one first, then the safe one. Press again to stop."),
         (action: New, icon: "new", label: "New", key: "Ctrl+N", help: "Starts a blank chunk."),
     ],
     // The toolbar: button size and icon size (pixels), the gap between
@@ -79,7 +81,6 @@
         socket_drop: (0.45, 0.7, 0.95, 1.0),
         socket_climb: (0.9, 0.5, 0.9, 1.0),
         spawn: (1.0, 0.82, 0.4, 1.0),
-        via: (0.8, 0.8, 0.8, 0.9),
         prop: (0.95, 0.6, 0.25, 1.0),
         water: (0.35, 0.65, 1.0, 1.0),
         entry: (0.5, 0.9, 0.5, 1.0),
@@ -119,7 +120,10 @@
         problems: "problems",
         new_sign_title: "Title",
         new_sign_text: "Write here.",
-        no_opening: "Click an opening that is already there",
+        checking: "The bots are playing the chunk...",
+        watch_first: "Check the chunk first (V), and a bot has to have got through",
+        watching: "Watching the bot's",
+        stale: "The chunk changed while the bots played: check again (V)",
         typing: "Enter: new line.  Ctrl+Enter or a click elsewhere: done",
     ),
 )

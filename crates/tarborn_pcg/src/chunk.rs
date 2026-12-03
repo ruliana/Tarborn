@@ -148,11 +148,9 @@ pub enum SocketKind {
 }
 
 /// What a socket is for. A stage is linear: every chunk has exactly one
-/// way in and one way out, and any other opening is just open.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// way in and one way out, and no other opening.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Gate {
-    #[default]
-    Open,
     /// Where Tar comes in.
     Entry,
     /// Where Tar goes on.
@@ -168,8 +166,7 @@ pub struct Socket {
     pub at: f32,
     pub width: f32,
     pub kind: SocketKind,
-    /// Entry, exit or neither. Format v2 needs exactly one of each.
-    #[serde(default)]
+    /// Entry or exit. Format v2 needs exactly one of each and nothing else.
     pub gate: Gate,
 }
 
@@ -217,14 +214,6 @@ impl Socket {
             Side::Top => Vec2::NEG_Y,
         }
     }
-}
-
-/// A point where assembly may place a reward: just inside `socket`, so a
-/// way that comes in through that socket passes it.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub struct RewardSlot {
-    pub at: Vec2,
-    pub socket: usize,
 }
 
 /// What kind of enemy a slot holds. A data-only placeholder: the sticky-era
@@ -286,80 +275,6 @@ fn right() -> f32 {
 
 fn unaware() -> State {
     State::Unaware
-}
-
-/// What the bots measured on one route. Filled in by the metrics step.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct Scores {
-    pub diversity: f32,
-    pub complexity: f32,
-    pub difficulty: f32,
-    pub novelty: f32,
-    /// Ticks taken by the easiest solution.
-    pub length: f32,
-}
-
-/// A route the bots proved passable, from one socket to another. Routes are
-/// directional: a climb can be hard upward and trivial downward.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Route {
-    /// Index into the chunk's sockets.
-    pub from: usize,
-    pub to: usize,
-    #[serde(default)]
-    pub scores: Option<Scores>,
-    /// The difficulty band the bots' measurement puts it in.
-    #[serde(default)]
-    pub band: Option<usize>,
-    /// A sticky route much easier than the grammar meant: an intended
-    /// shortcut.
-    #[serde(default)]
-    pub shortcut: bool,
-    /// Its easiest way sticks to a wall or ceiling.
-    #[serde(default)]
-    pub sticky: bool,
-    /// How the pacifist bot, which never uses an enemy, fared on it.
-    /// `None` when it wasn't measured.
-    #[serde(default)]
-    pub pacifist: Option<Pacifist>,
-}
-
-/// How a route goes for the pacifist bot.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub enum Pacifist {
-    /// It can't get through: enemies are part of the way.
-    Blocked,
-    /// It gets through in this many ticks.
-    Through { length: f32 },
-}
-
-impl Route {
-    /// Ticks that using enemies saves over avoiding them: infinite when the
-    /// route needs them, `None` when unmeasured.
-    pub fn combat_saves(&self) -> Option<f32> {
-        match self.pacifist? {
-            Pacifist::Blocked => Some(f32::INFINITY),
-            Pacifist::Through { length } => Some(length - self.scores?.length),
-        }
-    }
-
-    /// Whether the way through enemies wins: the pacifist can't get through,
-    /// or is at least `min_saves` ticks slower.
-    pub fn combat_wins(&self, min_saves: f32) -> bool {
-        self.combat_saves().is_some_and(|s| s >= min_saves)
-    }
-}
-
-/// A checkpoint the bots pass on the way along one route, placed by whoever
-/// made the chunk. Generated chunks know their own way (the derivation names
-/// every opening); a hand-made one can say where a long route should go so
-/// the bots search it leg by leg instead of all at once.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Via {
-    /// The route it belongs to, as socket indices.
-    pub from: usize,
-    pub to: usize,
-    pub at: Vec2,
 }
 
 /// Where a chunk came from.
@@ -433,14 +348,6 @@ pub struct Chunk {
     pub enemies: Vec<EnemySlot>,
     #[serde(default)]
     pub sockets: Vec<Socket>,
-    /// Points where assembly may place a reward.
-    #[serde(default)]
-    pub reward_slots: Vec<RewardSlot>,
-    #[serde(default)]
-    pub routes: Vec<Route>,
-    /// Checkpoints for the bots, in the order a route passes them.
-    #[serde(default)]
-    pub via: Vec<Via>,
     /// Where the blob starts, for a room played on its own.
     #[serde(default)]
     pub spawn: Option<Vec2>,
@@ -607,17 +514,11 @@ impl Chunk {
         let inside_solid = |p: Vec2| solids.iter().any(|s| s.penetration(p, 0.0).is_some());
         let in_bounds = |p: Vec2| p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y;
 
-        // Spawn and reward slots must be in open space. Enemies only
+        // The spawn must be in open space. Enemies only
         // need to be inside the chunk: their bodies settle onto the ground
         // themselves (the training room's dummy starts in the slope).
         let mut points: Vec<(String, Vec2, bool)> = Vec::new();
         points.extend(self.spawn.map(|p| ("spawn".to_string(), p, true)));
-        points.extend(
-            self.reward_slots
-                .iter()
-                .enumerate()
-                .map(|(i, r)| (format!("reward slot {i}"), r.at, true)),
-        );
         points.extend(
             self.enemies
                 .iter()
@@ -673,6 +574,12 @@ impl Chunk {
                 problems.push(format!("socket {i} is blocked by a solid"));
             }
         }
+        if self.sockets.len() > 2 {
+            problems.push(format!(
+                "a chunk has only an entry and an exit, but has {} sockets",
+                self.sockets.len()
+            ));
+        }
         for (gate, name) in [(Gate::Entry, "entry"), (Gate::Exit, "exit")] {
             let n = self.sockets.iter().filter(|s| s.gate == gate).count();
             if n != 1 {
@@ -704,22 +611,6 @@ impl Chunk {
                 problems.push(format!("situation {name} is listed twice"));
             }
         }
-        for (i, via) in self.via.iter().enumerate() {
-            if via.from >= self.sockets.len() || via.to >= self.sockets.len() {
-                problems.push(format!("checkpoint {i} names a socket that doesn't exist"));
-            } else if !in_bounds(via.at) || inside_solid(via.at) {
-                problems.push(format!("checkpoint {i} at {} isn't in open space", via.at));
-            }
-        }
-        for (i, route) in self.routes.iter().enumerate() {
-            let n = self.sockets.len();
-            if route.from >= n || route.to >= n {
-                problems.push(format!("route {i} names a socket that doesn't exist"));
-            } else if route.from == route.to {
-                problems.push(format!("route {i} starts and ends at the same socket"));
-            }
-        }
-
         if problems.is_empty() {
             Ok(())
         } else {
@@ -858,9 +749,6 @@ impl Chunk {
                 .collect(),
             enemies: Vec::new(),
             sockets: Vec::new(),
-            reward_slots: Vec::new(),
-            routes: Vec::new(),
-            via: Vec::new(),
             spawn: Some(spawn),
             view: None,
             waves: Vec::new(),

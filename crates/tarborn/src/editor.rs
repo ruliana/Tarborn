@@ -8,8 +8,15 @@ use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
 use serde::Deserialize;
+use std::sync::Arc;
 use tarborn_pcg::editor::{Editor, EditorParams, Hang};
+
+use bevy::tasks::{AsyncComputeTaskPool, Task, TaskPool, block_on, futures_lite::future};
+use tarborn_pcg::check::{Check, Checker};
+use tarborn_pcg::flow::GradeTable;
+use tarborn_pcg::tape::Tape;
 use tarborn_pcg::{Chunk, EnemyKind, Feature, Gate, Shape, SocketKind, SurfaceProperty};
+use tarborn_sim::TICKS_PER_SECOND;
 
 use crate::flow::{Screen, Signal};
 use crate::screens::{RunFlow, Signals};
@@ -74,6 +81,8 @@ pub enum Action {
     Save,
     Open,
     New,
+    Check,
+    Watch,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -109,7 +118,6 @@ struct Colors {
     socket_drop: Rgba,
     socket_climb: Rgba,
     spawn: Rgba,
-    via: Rgba,
     prop: Rgba,
     water: Rgba,
     entry: Rgba,
@@ -140,7 +148,10 @@ struct Texts {
     new_sign_title: String,
     new_sign_text: String,
     typing: String,
-    no_opening: String,
+    checking: String,
+    watch_first: String,
+    watching: String,
+    stale: String,
 }
 
 /// Everything in `assets/editor.ron`.
@@ -198,6 +209,15 @@ struct Drag {
     world: Vec2,
 }
 
+/// A bot's tape being replayed on the chunk, tick by tick, from the chunk's
+/// own start with no game tuning, as the checker played it.
+struct Watch {
+    tape: Tape,
+    tick: u64,
+    /// The tick the replay stops at: the bot's finish and a moment more.
+    end: u64,
+}
+
 #[derive(Resource)]
 pub struct EditSession {
     ui: EditorUi,
@@ -224,9 +244,19 @@ pub struct EditSession {
     material: usize,
     /// The situation tag the Tag tool toggles, an index into `ui.situations`.
     tag: usize,
-    /// The role the Opening tool gives: an index into `ui.gates` (open
-    /// makes sockets, entry and exit mark one that is there).
+    /// The role the Opening tool places: an index into `ui.gates` (entry or
+    /// exit).
     gate: usize,
+    /// The bots at work on the chunk, the check that came back for it (and
+    /// the revision it was made for), and the bot being watched.
+    checker: Arc<Checker>,
+    checking: Option<(u64, Task<Check>)>,
+    checked: Option<(u64, Check)>,
+    watch: Option<Watch>,
+    /// Counts the watches begun, so the world is rebuilt for each.
+    watch_serial: u64,
+    /// Whether the next watch is the fast line (the chain bot's).
+    watch_fast: bool,
     /// Which property the Surface tool lays, an index into `ui.surfaces`.
     surface: usize,
     /// The arc being placed: the centre, then the start, as clicked.
@@ -236,7 +266,7 @@ pub struct EditSession {
     ceiling: bool,
     socket_kind: SocketKind,
     /// The revision and playtest state the world was last built for.
-    built: Option<(u64, bool)>,
+    built: Option<(u64, bool, u64)>,
     /// Problems with the chunk's data, refreshed on every change.
     problems: Vec<String>,
     status: String,
@@ -278,6 +308,12 @@ impl EditSession {
             tag: 0,
             gate: 0,
             surface: 0,
+            checker: Arc::new(Checker::standard()),
+            checking: None,
+            checked: None,
+            watch: None,
+            watch_serial: 0,
+            watch_fast: true,
             arc_pts: Vec::new(),
             arc_flip: false,
             thickness: 0,
@@ -430,7 +466,7 @@ impl EditSession {
 
     /// The role the Opening tool gives.
     fn role(&self) -> Gate {
-        self.ui.gates.get(self.gate).copied().unwrap_or(Gate::Open)
+        self.ui.gates.get(self.gate).copied().unwrap_or(Gate::Entry)
     }
 
     /// The material the Prop tool places.
@@ -461,6 +497,8 @@ impl EditSession {
             Action::Save => self.save(),
             Action::Open => self.open_next(),
             Action::New => self.new_chunk(),
+            Action::Check => self.start_check(),
+            Action::Watch => self.start_watch(),
         }
     }
 
@@ -470,8 +508,106 @@ impl EditSession {
         match action {
             Action::Undo => self.editor.can_undo(),
             Action::Redo => self.editor.can_redo(),
+            Action::Watch => self.checked.as_ref().is_some_and(|(_, c)| {
+                c.verdict
+                    .as_ref()
+                    .is_some_and(|v| v.safe.tape.is_some() || v.fast.tape.is_some())
+            }),
             _ => true,
         }
+    }
+
+    /// Sets the bots to work on the chunk as it stands, on another thread
+    /// where there is one. The result comes back through `poll_check`.
+    fn start_check(&mut self) {
+        self.watch = None;
+        self.checked = None;
+        let (chunk, checker) = (self.editor.chunk.clone(), self.checker.clone());
+        let task = AsyncComputeTaskPool::get_or_init(TaskPool::default)
+            .spawn(async move { checker.check(&chunk) });
+        self.checking = Some((self.editor.revision, task));
+        self.status = self.ui.texts.checking.clone();
+        self.built = None;
+    }
+
+    /// Takes in a finished check, if the bots are done.
+    fn poll_check(&mut self) {
+        let Some((revision, task)) = self.checking.as_mut() else {
+            return;
+        };
+        let Some(check) = block_on(future::poll_once(task)) else {
+            return;
+        };
+        let revision = *revision;
+        self.checking = None;
+        if revision != self.editor.revision {
+            self.status = self.ui.texts.stale.clone();
+            return;
+        }
+        self.status = Self::verdict_text(&check);
+        self.checked = Some((revision, check));
+    }
+
+    /// What the bots made of the chunk, in a line.
+    fn verdict_text(check: &Check) -> String {
+        let Some(verdict) = check.verdict.as_ref() else {
+            return format!("{} problems: no bot played it", check.problems.len());
+        };
+        let seconds = |f: &tarborn_pcg::verify::Finish| {
+            f.ticks().map_or("no finish".to_string(), |t| {
+                format!("{:.1} s", t as f32 / TICKS_PER_SECOND)
+            })
+        };
+        let grade = check
+            .grade(&GradeTable::default())
+            .map_or(String::new(), |g| format!(", flow grade {g:?}"));
+        format!(
+            "{}: safe line {}, fast line {}{grade}",
+            if check.proven() {
+                "Proven"
+            } else {
+                "Not proven"
+            },
+            seconds(&verdict.safe),
+            seconds(&verdict.fast),
+        )
+    }
+
+    /// Replays a bot's line on the chunk: the fast line first, then the
+    /// safe one on the next press. Pressing again while it plays stops it.
+    fn start_watch(&mut self) {
+        if self.watch.take().is_some() {
+            self.watch_serial += 1;
+            return;
+        }
+        let Some((_, check)) = self.checked.as_ref() else {
+            self.status = self.ui.texts.watch_first.clone();
+            return;
+        };
+        let verdict = check.verdict.as_ref();
+        let line = |fast: bool| {
+            let f = verdict.map(|v| if fast { &v.fast } else { &v.safe })?;
+            Some((f.tape.clone()?, f.ticks()?))
+        };
+        let pick = line(self.watch_fast)
+            .map(|l| (self.watch_fast, l))
+            .or_else(|| line(!self.watch_fast).map(|l| (!self.watch_fast, l)));
+        let Some((fast, (tape, ticks))) = pick else {
+            self.status = self.ui.texts.watch_first.clone();
+            return;
+        };
+        self.watch_fast = !fast;
+        self.watch_serial += 1;
+        self.status = format!(
+            "{} {}",
+            self.ui.texts.watching,
+            if fast { "fast line" } else { "safe line" }
+        );
+        self.watch = Some(Watch {
+            tape,
+            tick: 0,
+            end: ticks + (TICKS_PER_SECOND as u64) * 2,
+        });
     }
 
     fn new_chunk(&mut self) {
@@ -524,6 +660,7 @@ impl Plugin for EditorPlugin {
         app.init_gizmo_group::<EditorGizmos>()
             .insert_resource(EditSession::new())
             .add_systems(Startup, spawn_ui)
+            .add_systems(FixedUpdate, editor_watch.before(crate::tick))
             .add_systems(
                 Update,
                 (
@@ -638,6 +775,12 @@ fn editor_input(
         }
         if keys.just_pressed(KeyCode::KeyG) {
             acts.push(Action::Grid);
+        }
+        if keys.just_pressed(KeyCode::KeyV) {
+            acts.push(Action::Check);
+        }
+        if keys.just_pressed(KeyCode::KeyB) {
+            acts.push(Action::Watch);
         }
         if keys.just_pressed(KeyCode::KeyC) {
             s.ceiling = !s.ceiling;
@@ -760,14 +903,6 @@ fn editor_input(
                     s.status = format!("Tags: {}", s.editor.chunk.situations.join(", "));
                 }
             }
-            // Entry or exit: a click on an opening that is there.
-            (Tool::Socket, _) if s.role() != Gate::Open => match s.editor.pick(world) {
-                Some(tarborn_pcg::editor::Picked::Socket(i)) => {
-                    let role = s.role();
-                    s.editor.set_gate(i, role);
-                }
-                _ => s.status = s.ui.texts.no_opening.clone(),
-            },
             (Tool::Sign, _) => {
                 let found = match s.editor.pick(world) {
                     Some(tarborn_pcg::editor::Picked::Notice(i)) => Some(i),
@@ -827,7 +962,8 @@ fn editor_input(
             }
             (Tool::Socket, Some(a)) => {
                 let kind = s.socket_kind;
-                s.editor.add_socket(a.world, world, kind);
+                let role = s.role();
+                s.editor.place_gate(role, a.world, world, kind);
             }
         }
     }
@@ -851,6 +987,11 @@ fn editor_input(
     }
     if s.editor.revision != revision {
         s.confirm = false;
+        // What the bots saw is of the chunk as it was.
+        s.checked = None;
+        if s.watch.take().is_some() {
+            s.watch_serial += 1;
+        }
     }
 }
 
@@ -866,13 +1007,18 @@ fn editor_sync(
         return;
     }
     let s = &mut *session;
+    s.poll_check();
     if s.needs_frame {
         s.needs_frame = false;
         s.frame(Vec2::new(window.width(), window.height()));
     }
     let playtest = flow.0.playtest;
-    let now = (s.editor.revision, playtest);
+    let now = (s.editor.revision, playtest, s.watch_serial);
     if s.built == Some(now) {
+        if s.watch.is_some() {
+            // Follow the bot.
+            s.center = game.sim.blob.center();
+        }
         return;
     }
     s.built = Some(now);
@@ -895,6 +1041,28 @@ fn editor_sync(
         notices,
     };
     *game = Game::with(Room::Edit, sim, Some(exit));
+}
+
+/// The bot being watched plays one tick of its tape on the chunk's world,
+/// as the checker played it (no game tuning). The game's own tick is frozen
+/// while editing, so nothing else moves the world.
+fn editor_watch(flow: Res<RunFlow>, mut session: ResMut<EditSession>, mut game: ResMut<Game>) {
+    if !editing(&flow) || flow.0.playtest {
+        return;
+    }
+    let Some(watch) = session.watch.as_mut() else {
+        return;
+    };
+    if watch.tick > watch.end {
+        session.watch = None;
+        return;
+    }
+    let game = &mut *game;
+    game.previous.clone_from(&game.sim.blob.positions);
+    let events = game.sim.step(&watch.tape.intent(watch.tick));
+    watch.tick += 1;
+    game.visual_events.extend_from_slice(&events);
+    game.events.extend(events);
 }
 
 /// While editing, the camera is ours; in a playtest it follows the blob.
@@ -1123,7 +1291,6 @@ fn editor_draw(
         let col = match socket.gate {
             Gate::Entry => color(c.entry),
             Gate::Exit => color(c.exit),
-            Gate::Open => continue,
         };
         let (a, b) = socket.ends(chunk.bounds);
         let inward = socket.inward();
@@ -1158,9 +1325,6 @@ fn editor_draw(
         gizmos.circle_2d(px(p), 0.5 * PIXELS_PER_METER, col);
         gizmos.line_2d(px(p - Vec2::X * 0.3), px(p + Vec2::X * 0.3), col);
         gizmos.line_2d(px(p - Vec2::Y * 0.3), px(p + Vec2::Y * 0.3), col);
-    }
-    for via in &chunk.via {
-        gizmos.circle_2d(px(via.at), 0.25 * PIXELS_PER_METER, color(c.via));
     }
 
     let Some(world) = s.cursor else { return };
@@ -1636,8 +1800,7 @@ fn tool_state(s: &EditSession) -> String {
         Tool::Sign if s.typing.is_some() => "writing".to_string(),
         Tool::Slope if s.ceiling => "ceiling".to_string(),
         Tool::Slope => "floor".to_string(),
-        Tool::Socket if s.role() != Gate::Open => format!("make {:?}", s.role()).to_lowercase(),
-        Tool::Socket => format!("{:?}", s.socket_kind).to_lowercase(),
+        Tool::Socket => format!("{:?}, {:?}", s.role(), s.socket_kind).to_lowercase(),
         _ => String::new(),
     }
 }
@@ -1699,6 +1862,6 @@ mod tests {
         let ui: EditorUi = ron::from_str(BUILT_IN).expect("editor.ron parses");
         assert!(ui.tools.len() <= TOOL_KEYS.len(), "every tool has a key");
         assert!(!ui.enemies.is_empty() && !ui.arc_thicknesses.is_empty());
-        assert!(!ui.situations.is_empty() && ui.gates.contains(&Gate::Open));
+        assert!(!ui.situations.is_empty() && ui.gates == [Gate::Entry, Gate::Exit]);
     }
 }

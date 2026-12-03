@@ -218,3 +218,44 @@ fn fuel_never_changes_the_body_size() {
     assert_eq!(empty.sim.blob.params, full.sim.blob.params);
     assert_eq!(empty.sim.form, full.sim.form);
 }
+
+/// The fuel lost over `ticks` ticks of `stick` on the floor, from `start`.
+fn lost_on_floor(stick: Vec2, start: f32, ticks: u32) -> (f32, Motion) {
+    let mut s = Scenario::new(Room::floor())
+        .tar_at(Vec2::new(0.0, 3.0))
+        .settle();
+    s.sim.fuel.level = start;
+    let intent = Intent {
+        stick,
+        ..Intent::default()
+    };
+    for _ in 0..ticks {
+        s.sim.step(&intent);
+    }
+    (start - s.sim.fuel.level, s.sim.motion)
+}
+
+#[test]
+fn the_real_sim_drains_fuel_when_tar_stops() {
+    let (lost, motion) = lost_on_floor(Vec2::ZERO, 0.5, 120);
+    assert_eq!(motion, Motion::Stopped);
+    assert!(lost > 0.0, "a resting Tar lost {lost}");
+}
+
+#[test]
+fn the_real_sim_drains_less_when_tar_rolls_than_when_it_stops() {
+    let (stopped, _) = lost_on_floor(Vec2::ZERO, 0.5, 120);
+    let (rolled, motion) = lost_on_floor(Vec2::new(1.0, 0.0), 0.5, 120);
+    assert_eq!(motion, Motion::Rolling);
+    assert!(rolled > 0.0, "a rolling Tar lost {rolled}");
+    assert!(rolled < stopped, "rolling {rolled} >= stopped {stopped}");
+}
+
+#[test]
+fn the_real_sim_drains_nothing_in_the_air() {
+    let mut s = Scenario::new(Room::floor()).tar_at(Vec2::new(0.0, 40.0));
+    s.sim.fuel.level = 0.5;
+    s.run(60);
+    assert_eq!(s.sim.motion, Motion::Airborne);
+    assert_eq!(s.sim.fuel.level, 0.5);
+}

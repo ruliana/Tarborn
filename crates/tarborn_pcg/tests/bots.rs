@@ -73,7 +73,6 @@ fn proves(id: &str) {
 macro_rules! proving {
     ($($name:ident: $room:literal;)*) => {$(
         #[test]
-        #[ignore = "W5.5"]
         fn $name() {
             proves($room);
         }

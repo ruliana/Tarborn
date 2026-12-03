@@ -54,7 +54,6 @@ fn an_empty_plan_measures_nothing() {
 }
 
 #[test]
-#[ignore = "W5.4"]
 fn a_route_is_measured_from_the_run_of_its_quickest_solution() {
     let best = rolling();
     let plan = Plan {
@@ -74,7 +73,6 @@ fn a_route_is_measured_from_the_run_of_its_quickest_solution() {
 }
 
 #[test]
-#[ignore = "W5.4"]
 fn lines_are_the_distinct_solutions_within_the_slack_and_the_gap_is_the_slowest() {
     let best = rolling();
     let metrics = Metrics::default();
@@ -114,7 +112,6 @@ fn lines_are_the_distinct_solutions_within_the_slack_and_the_gap_is_the_slowest(
 }
 
 #[test]
-#[ignore = "W5.4"]
 fn a_route_with_no_button_inputs_is_fully_lenient() {
     assert_eq!(
         Metrics::default().leniency(&start(), exit(), &rolling()),
@@ -141,7 +138,6 @@ fn jump_and_where_it_goes() -> (Solution, Vec2) {
 }
 
 #[test]
-#[ignore = "W5.4"]
 fn leniency_is_how_many_shifted_inputs_still_get_there() {
     let (solution, at) = jump_and_where_it_goes();
     let metrics = Metrics::default();
@@ -154,7 +150,6 @@ fn leniency_is_how_many_shifted_inputs_still_get_there() {
 }
 
 #[test]
-#[ignore = "W5.4"]
 fn leniency_is_measured_without_changing_the_solution() {
     let (solution, at) = jump_and_where_it_goes();
     let before = solution.clone();

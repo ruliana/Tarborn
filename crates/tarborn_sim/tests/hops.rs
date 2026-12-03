@@ -15,7 +15,8 @@ fn kinds(s: &Scenario) -> Vec<MoveKind> {
 }
 
 /// Taps Shrink (down one tick, up the next) once Tar is on the ground, and
-/// returns Tar's horizontal speed right after the hop.
+/// returns the horizontal speed the hop gave Tar: the speed it had going in
+/// plus what the hop launched with.
 fn tap(s: &mut Scenario) -> f32 {
     for _ in 0..300 {
         if s.grounded() {
@@ -23,8 +24,16 @@ fn tap(s: &mut Scenario) -> f32 {
         }
         s.run(1);
     }
-    s.hold(Verb::Shrink, 1).run(2);
-    vx(s)
+    s.hold(Verb::Shrink, 1).run(1);
+    let before = vx(s);
+    s.run(1);
+    let hops: Vec<_> = s
+        .moves()
+        .into_iter()
+        .filter(|m| m.kind == MoveKind::Hop)
+        .collect();
+    let launch = hops.last().expect("the tap should have hopped");
+    before + launch.launch.velocity.x
 }
 
 fn chain(stick: f32, hops: usize) -> (Scenario, Vec<f32>) {
@@ -53,7 +62,6 @@ fn jump_top(shrunk_for: Option<u32>) -> (Scenario, f32) {
 }
 
 #[test]
-#[ignore = "W1.7"]
 fn shrink_then_release_hops_less_than_a_jump() {
     let mut s = on_the_floor();
     s.hold(Verb::Shrink, 1).run(300);
@@ -65,7 +73,6 @@ fn shrink_then_release_hops_less_than_a_jump() {
 }
 
 #[test]
-#[ignore = "W1.8"]
 fn each_hop_adds_speed_until_the_limit_and_never_passes_it() {
     let limit = param("moves.ron", "hop.limit");
     let (_, speeds) = chain(1.0, 10);
@@ -91,7 +98,6 @@ fn each_hop_adds_speed_until_the_limit_and_never_passes_it() {
 }
 
 #[test]
-#[ignore = "W1.9"]
 fn a_hop_after_a_pause_starts_again_from_the_base_gain() {
     let window = param("moves.ron", "hop.chain_window");
     let (mut s, speeds) = chain(1.0, 5);
@@ -109,7 +115,6 @@ fn a_hop_after_a_pause_starts_again_from_the_base_gain() {
 }
 
 #[test]
-#[ignore = "W1.10"]
 fn hopping_against_the_facing_direction_loses_the_gain() {
     let (mut s, speeds) = chain(1.0, 5);
     assert!(speeds[4] > speeds[0] + 1.0, "no chain to lose: {speeds:?}");
@@ -125,7 +130,6 @@ fn hopping_against_the_facing_direction_loses_the_gain() {
 }
 
 #[test]
-#[ignore = "W1.11"]
 fn shrink_then_expand_jumps_higher_than_expand_alone() {
     let (_, plain) = jump_top(None);
     let (s, high) = jump_top(Some(12));
@@ -134,7 +138,6 @@ fn shrink_then_expand_jumps_higher_than_expand_alone() {
 }
 
 #[test]
-#[ignore = "W1.12"]
 fn holding_shrink_longer_never_lowers_the_high_jump_and_it_stops_at_a_cap() {
     let tops: Vec<f32> = [12, 36, 72, 144, 300]
         .iter()

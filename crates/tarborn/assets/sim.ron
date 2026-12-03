@@ -27,39 +27,28 @@
         roll_accel: 120.0,
         air_accel: 14.0,
         friction: 0.3,
-        grip_friction: 0.5,
         bounce_friction: 0.01,
         restitution: 0.85,
         min_bounce_speed: 3.0,
-        grip_range: 0.15,
-        grip_pull: 0.1,
-        grip_inv_mass: 1.0,
-        unstick_time: 0.15,
-        unstick_same_surface: 0.5,
         linear_damping: 0.3,
         max_point_speed: 32.0,
-        // Rolling: contacts this share of the radius behind the centre let go.
-        peel: 0.2,
-        // Surfaces pointing up more than this are floors (always jumpable).
+        // Surfaces pointing up more than this are floors (Tar can stand and jump).
         floor_normal_y: 0.3,
-        roll_deadzone: 0.1,
-        // A held contact facing the roll by more than this is a corner ahead.
-        corner_dot: 0.5,
-        // A normal (or roll) pointing down more than this is hanging: no peel.
-        hang_normal_y: 0.5,
-        // What each kind of surface does to the blob. grip: sticky tar can
-        // hold on. traction (0..1): the push it gets off the surface, for
+        // A normal pointing down more than this is a ceiling.
+        ceiling_normal_y: 0.5,
+        // What each kind of surface does to the blob. cling_gain: how well the
+        // slime clings (0 for none). traction (0..1): the push it gets off the surface, for
         // rolling, steering and friction. spring_speed: a surface that
         // throws the blob back leaves at least this fast (m/s) along its
         // normal, however gently it landed; spring_restitution: and gives
         // back this share of the landing speed when that is more.
         surfaces: (
-            plain: (grip: true, traction: 1.0, spring_speed: 0.0, spring_restitution: 0.0),
+            plain: (cling_gain: 1.0, traction: 1.0, spring_speed: 0.0, spring_restitution: 0.0),
             // Oil: nothing holds, nothing pushes off, nothing slows.
-            slippery: (grip: false, traction: 0.0, spring_speed: 0.0, spring_restitution: 0.0),
+            slippery: (cling_gain: 0.0, traction: 0.0, spring_speed: 0.0, spring_restitution: 0.0),
             // A cushion: always throws back, hard. Pinball chains build on
             // it (feel.ron), so cushions in a row ping Tar along.
-            bouncy: (grip: false, traction: 0.2, spring_speed: 17.0, spring_restitution: 1.0),
+            bouncy: (cling_gain: 0.0, traction: 0.2, spring_speed: 17.0, spring_restitution: 1.0),
         ),
     ),
 )

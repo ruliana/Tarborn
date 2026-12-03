@@ -6,7 +6,7 @@
 use glam::Vec2;
 
 use super::Room;
-use crate::blob::{Blob, TarModes};
+use crate::blob::Blob;
 use crate::event::Event;
 use crate::fuel::Fuel;
 use crate::intent::{Button, Intent};
@@ -70,7 +70,7 @@ pub struct Scenario {
 }
 
 fn is_grounded(sim: &Sim) -> bool {
-    sim.blob.support_normal(TarModes::default()).is_some()
+    sim.blob.support_normal().is_some()
 }
 
 impl Scenario {

@@ -25,7 +25,7 @@ pub mod sim;
 pub mod testkit;
 
 pub use beat::{BeatClock, BeatPosition, BeatSnap};
-pub use blob::{Blob, BlobParams, TarModes};
+pub use blob::{Blob, BlobParams};
 pub use event::{Event, EventName};
 pub use intent::{Button, Intent};
 pub use level::{Level, Solid, SurfaceKind};

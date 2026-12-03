@@ -11,7 +11,7 @@ use tarborn_sim::Sim;
 
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets");
 
-const BUILT_IN: [(&str, &str); 3] = [
+const BUILT_IN: [(&str, &str); 4] = [
     (
         "training",
         include_str!("../assets/chunks/rooms/training.ron"),
@@ -24,6 +24,7 @@ const BUILT_IN: [(&str, &str); 3] = [
         "surfaces",
         include_str!("../assets/chunks/rooms/surfaces.ron"),
     ),
+    ("gym", include_str!("../assets/chunks/rooms/gym.ron")),
 ];
 
 /// The run's stages, built in so the browser (no disk) can play them: the

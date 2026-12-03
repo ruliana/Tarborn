@@ -819,7 +819,7 @@ mod tests {
         let mut f = flow();
         let p = f.params.clone();
         // Down past Start, Seed, the chunk list and the editor, to the
-        // second room.
+        // third room (the gym and the training room come first).
         f.update(
             TICK,
             &[
@@ -828,10 +828,11 @@ mod tests {
                 Signal::Down,
                 Signal::Down,
                 Signal::Down,
+                Signal::Down,
             ],
         );
-        assert_eq!(f.menu()[f.cursor], Item::Room(1));
-        assert_eq!(p.rooms[1].0, "dressing");
+        assert_eq!(f.menu()[f.cursor], Item::Room(2));
+        assert_eq!(p.rooms[2].0, "dressing");
         let orders = f.update(TICK, &[Signal::Confirm]);
         assert_eq!(f.screen, Screen::Playing);
         assert_eq!(f.mode, Mode::Room("dressing".into()));

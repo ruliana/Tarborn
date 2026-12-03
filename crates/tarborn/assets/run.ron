@@ -27,6 +27,7 @@
     ),
     // The debug rooms on the start menu: (room id, label).
     rooms: [
+        ("gym", "Movement gym"),
         ("training", "Training room"),
         ("dressing", "Dressing room"),
         ("surfaces", "Surfaces room"),

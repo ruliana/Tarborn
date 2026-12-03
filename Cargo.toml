@@ -17,7 +17,7 @@ tarborn_sfx = { path = "crates/tarborn_sfx" }
 tarborn_pcg = { path = "crates/tarborn_pcg" }
 tarborn_music = { path = "crates/tarborn_music" }
 serde = { version = "1.0.229", features = ["derive"] }
-ron = "0.12.3"
+ron = { version = "0.12.3", features = ["indexmap"] }
 
 # Bevy is unusably slow at opt-level 0. Optimise our code a little and dependencies fully.
 [profile.dev]

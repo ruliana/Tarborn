@@ -6,7 +6,9 @@ mod camera;
 mod editor;
 mod feel;
 mod flow;
+mod gym;
 mod input;
+mod knobs;
 mod magnet;
 mod moment;
 mod music;
@@ -63,6 +65,7 @@ fn main() {
         .add_plugins(visuals::VisualsPlugin)
         .add_plugins(screens::ScreensPlugin)
         .add_plugins(editor::EditorPlugin)
+        .add_plugins(gym::GymPlugin)
         .add_plugins(version::VersionPlugin)
         .add_systems(Startup, spawn_camera)
         // Sample input after Bevy has updated devices this frame but before the
@@ -79,6 +82,8 @@ fn main() {
 /// The rooms to play in. T switches between them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Room {
+    /// The movement gym: one lesson per move, and the tuning panel.
+    Gym,
     /// One of each enemy and some terrain, to try things out.
     Training,
     /// Slopes, arcs, an arch and ledges, to see the level dressing on.
@@ -106,6 +111,7 @@ impl Room {
     /// The debug room named `id` on the start screen.
     fn from_id(id: &str) -> Self {
         match id {
+            "gym" => Room::Gym,
             "dressing" => Room::Dressing,
             "surfaces" => Room::Surfaces,
             "dark" => Room::Dark,
@@ -137,6 +143,7 @@ impl Game {
         // Rooms are read from their chunk files each time, so an edited file
         // takes effect on the next restart (R) or room switch (T).
         let sim = match room {
+            Room::Gym => rooms::load("gym"),
             Room::Training | Room::Dark | Room::Stage | Room::Edit => rooms::load("training"),
             Room::Dressing => rooms::load("dressing"),
             Room::Surfaces => rooms::load("surfaces"),
@@ -209,10 +216,11 @@ fn read_input(
     }
     if keys.just_pressed(KeyCode::KeyT) {
         let other = match game.room {
+            Room::Gym => Room::Training,
             Room::Training => Room::Dressing,
             Room::Dressing => Room::Surfaces,
             Room::Surfaces => Room::Dark,
-            Room::Dark | Room::Stage | Room::Edit => Room::Training,
+            Room::Dark | Room::Stage | Room::Edit => Room::Gym,
         };
         *game = Game::new(other);
     }

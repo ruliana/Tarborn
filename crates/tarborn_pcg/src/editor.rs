@@ -62,6 +62,8 @@ pub enum Picked {
     Notice(usize),
     /// A flammable prop, by its place in the chunk's list.
     Prop(usize),
+    /// A flat patch of colour, by its place in the chunk's list.
+    Paint(usize),
 }
 
 /// The kind of solid ground a slope or arc makes.
@@ -651,6 +653,34 @@ impl Editor {
         self.edit(|e| e.chunk.props.push(slot))
     }
 
+    /// Colours the ground under `at` with `color` (a name in the dressing
+    /// set's palette): a paint the shape of that solid, whatever it is (box,
+    /// triangle, arc). Painting a painted solid again changes its colour.
+    /// Refused where there is no ground, and for a blank colour name.
+    pub fn paint_solid(&mut self, at: Vec2, color: &str) -> bool {
+        // W9.7 PR B
+        let _ = (self, at, color);
+        false
+    }
+
+    /// Takes the paint off the ground under `at`, so it is dressed again: every
+    /// paint of exactly that solid's shape goes. Refused where there is no
+    /// ground or nothing painted on it.
+    pub fn unpaint_solid(&mut self, at: Vec2) -> bool {
+        // W9.7 PR B
+        let _ = (self, at);
+        false
+    }
+
+    /// A free patch of `color`: a box between two corners (snapped), inside
+    /// the chunk, drawn over the ground and not part of it (keys on a
+    /// keyboard, a label on a book).
+    pub fn add_paint_box(&mut self, color: &str, a: Vec2, b: Vec2) -> bool {
+        // W9.7 PR B
+        let _ = (self, color, a, b);
+        false
+    }
+
     /// A pool of water: a box between two corners (snapped), inside the
     /// chunk, that sends Tar back to the start on touch.
     pub fn add_water(&mut self, a: Vec2, b: Vec2) -> bool {
@@ -874,9 +904,10 @@ impl Editor {
             (a, b) => a.or(b),
         };
         let water = hit(&self.built.water);
-        top(top(hit(&self.built.hazards), hit(&coats)), water)
-            .or_else(|| hit(&self.built.solids))
-            .map(Picked::Feature)
+        if let Some(i) = top(top(hit(&self.built.hazards), hit(&coats)), water) {
+            return Some(Picked::Feature(i));
+        }
+        hit(&self.built.solids).map(Picked::Feature)
     }
 
     /// Removes what is under `p`. The entry and the exit can't be removed, only moved.
@@ -902,6 +933,9 @@ impl Editor {
                 }
                 Picked::Prop(i) => {
                     c.props.remove(i);
+                }
+                Picked::Paint(i) => {
+                    c.paints.remove(i);
                 }
                 Picked::Spawn => c.spawn = None,
                 // The entry and the exit are moved, never deleted.

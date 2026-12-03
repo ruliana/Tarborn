@@ -26,6 +26,12 @@ const BUILT_IN: [(&str, &str); 3] = [
     ),
 ];
 
+/// The run's stages, built in so the browser (no disk) can play them.
+const BUILT_IN_STAGES: [(&str, &str); 1] = [(
+    "stages/level1",
+    include_str!("../assets/chunks/stages/level1.ron"),
+)];
+
 /// The chunk rules, from `assets/pcg/chunk.ron` or the built-in copy.
 pub fn chunk_params() -> ChunkParams {
     params()
@@ -133,9 +139,10 @@ pub fn load_chunk(path: &str, exit_depth: f32, seal: f32) -> Result<(Sim, Option
     let file = PathBuf::from(DIR).join(format!("chunks/{path}.ron"));
     let chunk = match Chunk::load(&file, &params) {
         Ok(chunk) => chunk,
-        Err(e) => {
-            return Err(e.to_string());
-        }
+        Err(e) => match BUILT_IN_STAGES.iter().find(|(id, _)| *id == path) {
+            Some((_, text)) => Chunk::from_ron(text).map_err(|e| e.to_string())?,
+            None => return Err(e.to_string()),
+        },
     };
     let exit = chunk.sockets.last().map(|socket| {
         let (at, half) = socket.region(chunk.bounds, exit_depth);

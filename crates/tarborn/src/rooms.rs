@@ -79,7 +79,7 @@ pub struct Exit {
 }
 
 /// Where a stage ends: the blob's centre inside the box, touching something
-/// if `contact`, and moving no faster than `max_speed`. W8 reworks stages.
+/// if `contact`, and moving no faster than `max_speed`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Goal {
     /// The middle of the goal region.
@@ -115,15 +115,6 @@ impl Exit {
     pub fn reached(&self, sim: &Sim) -> bool {
         self.doors.iter().any(|d| d.goal.reached(sim))
     }
-}
-
-/// A run stage: `assets/chunks/stages/<id>.ron` played as a single chunk
-/// with every opening walled off and its exit inside the last socket.
-// W8: stages come back as linear lists of chunks (W10 generates them).
-pub fn load_stage(id: &str, _seed: u64, exit_depth: f32, seal: f32) -> Result<(Sim, Exit), String> {
-    let (sim, exit) = load_chunk(&format!("stages/{id}"), exit_depth, seal)?;
-    let exit = exit.ok_or_else(|| format!("stage {id} has no exit socket"))?;
-    Ok((sim, exit))
 }
 
 /// Any chunk file, `assets/chunks/<path>.ron`, played on its own: its
@@ -163,6 +154,12 @@ pub fn load_chunk(path: &str, exit_depth: f32, seal: f32) -> Result<(Sim, Option
     // exit is sealed too, just past the exit region, so the blob can't
     // leave while the screen fades.
     Ok((chunk.sealed(seal).sim(), exit))
+}
+
+/// The ids of the hand-built debug rooms that have a chunk file.
+#[allow(dead_code)] // stub until W8 PR B
+pub fn room_files() -> Vec<String> {
+    Vec::new() // W8.4
 }
 
 /// The size of one screen of chunk.
@@ -264,6 +261,32 @@ mod tests {
         }
     }
 
+    /// A hazard sends Tar back to where the chunk starts, so a fall onto
+    /// spikes costs a few seconds, never the run.
+    #[test]
+    fn a_hazard_resets_tar_to_the_chunk_start() {
+        use tarborn_sim::event::Event;
+        use tarborn_sim::props::WorldEvent;
+        let mut sim = load("surfaces");
+        let start = sim.level.start;
+        let zone = sim
+            .level
+            .hazards
+            .first()
+            .expect("the surfaces room has spikes");
+        let (lo, hi) = zone.shape.bounds();
+        let inside = (lo + hi) / 2.0;
+        sim.blob = tarborn_sim::Blob::new(inside, sim.blob.params.clone());
+        let events = sim.step(&tarborn_sim::Intent::default());
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, Event::World(WorldEvent::Reset { .. }))),
+            "{events:?}"
+        );
+        assert!((sim.blob.center() - start).length() < 0.5);
+    }
+
     #[test]
     fn the_chunk_list_leaves_out_the_rooms() {
         let files = chunk_files();
@@ -276,7 +299,8 @@ mod tests {
 
     #[test]
     fn the_run_stage_loads_with_an_exit_on_the_right() {
-        let (sim, exit) = load_stage("level1", 1, 1.0, 1.0).expect("the slice stage loads");
+        let (sim, exit) = load_chunk("stages/level1", 1.0, 1.0).expect("the slice stage loads");
+        let exit = exit.expect("the stage chunk has an exit");
         assert!(!sim.level.solids.is_empty());
         assert_eq!(exit.doors.len(), 1);
         assert_eq!(exit.doors[0].outward, Vec2::X);

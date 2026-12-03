@@ -2,6 +2,7 @@
 // entrance on the left and exit on the right. W8 replaces stages with
 // linear lists of chunks; W10 generates them.
 (
+    format: 2,
     id: "level1",
     meta: (generator: "hand-built"),
     bounds: ((0.0, 0.0), (40.0, 14.0)),
@@ -14,9 +15,13 @@
         Rect((0.0, 13.0), (40.0, 14.0)),
         Rect((24.0, 5.0), (30.0, 5.5)),
     ],
+    props: [
+        (shape: Rect((10.0, 2.0), (10.8, 3.5)), material: "paper"),
+        (shape: Rect((26.0, 5.5), (27.0, 7.0)), material: "web"),
+    ],
     sockets: [
-        (side: Left, at: 3.5, width: 3.0, kind: Walk),
-        (side: Right, at: 3.5, width: 3.0, kind: Walk),
+        (side: Left, at: 3.5, width: 3.0, kind: Walk, gate: Entry),
+        (side: Right, at: 3.5, width: 3.0, kind: Walk, gate: Exit),
     ],
     spawn: Some((3.0, 3.0)),
 )

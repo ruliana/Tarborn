@@ -53,7 +53,7 @@ pub fn load(id: &str) -> Sim {
     let params = params();
     let path = PathBuf::from(DIR).join(format!("chunks/rooms/{id}.ron"));
     match Chunk::load(&path, &params) {
-        Ok(chunk) => chunk.sim(),
+        Ok(chunk) => chunk.standalone(&params).sim(),
         Err(e) => {
             warn!("{e}; using the built-in {id} room");
             let (_, text) = BUILT_IN
@@ -62,6 +62,7 @@ pub fn load(id: &str) -> Sim {
                 .unwrap_or_else(|| panic!("no built-in room {id}"));
             Chunk::from_ron(text)
                 .expect("built-in room files parse")
+                .standalone(&params)
                 .sim()
         }
     }

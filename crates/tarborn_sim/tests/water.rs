@@ -32,7 +32,6 @@ fn resets(s: &Scenario) -> Vec<Hazard> {
 }
 
 #[test]
-#[ignore = "W4.1"]
 fn water_puts_tar_back_at_the_start_of_the_chunk() {
     let mut s = in_hazard(Hazard::Water);
     s.run(1);
@@ -45,7 +44,6 @@ fn water_puts_tar_back_at_the_start_of_the_chunk() {
 }
 
 #[test]
-#[ignore = "W4.1"]
 fn the_reset_is_named_for_the_shared_key() {
     let mut s = in_hazard(Hazard::Water);
     s.run(1);
@@ -53,7 +51,6 @@ fn the_reset_is_named_for_the_shared_key() {
 }
 
 #[test]
-#[ignore = "W4.1"]
 fn spikes_are_the_same_kind_of_thing() {
     let mut s = in_hazard(Hazard::Spikes);
     s.run(1);
@@ -62,7 +59,6 @@ fn spikes_are_the_same_kind_of_thing() {
 }
 
 #[test]
-#[ignore = "W4.1"]
 fn a_reset_leaves_tar_at_rest() {
     let mut s = in_hazard(Hazard::Water);
     s.sim.blob.launch(Vec2::new(6.0, 4.0));
@@ -72,7 +68,6 @@ fn a_reset_leaves_tar_at_rest() {
 }
 
 #[test]
-#[ignore = "W4.1"]
 fn after_the_reset_tar_is_clear_of_the_water_and_not_reset_again() {
     let mut s = in_hazard(Hazard::Water);
     s.run(240);
@@ -89,7 +84,6 @@ fn tar_clear_of_water_is_left_alone() {
 }
 
 #[test]
-#[ignore = "W4.1"]
 fn a_reset_puts_the_fires_out_so_the_attempt_starts_clean() {
     let mut s = in_hazard(Hazard::Water);
     let far = Solid::rect(Vec2::new(10.0, 0.0), Vec2::new(11.0, 1.0));

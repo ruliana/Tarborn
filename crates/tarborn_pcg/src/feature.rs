@@ -255,6 +255,14 @@ impl Feature {
         }
     }
 
+    /// The pool of water this feature is, if it is one.
+    pub fn water(&self) -> Vec<Shape> {
+        match self {
+            Feature::Water(v) => vec![Shape::Poly(v.clone())],
+            _ => Vec::new(),
+        }
+    }
+
     /// The convex slabs of coated surface this feature is made of, given
     /// the ground it may lie on.
     pub fn coats(&self, ground: &[Solid], p: &ChunkParams) -> Vec<(SurfaceKind, Shape)> {
@@ -436,6 +444,7 @@ fn standing(ground: &[Solid], edge: &Edge, p: &ChunkParams) -> Vec<Edge> {
 pub struct Compiled {
     pub solids: Vec<(usize, Shape)>,
     pub hazards: Vec<(usize, Shape)>,
+    pub water: Vec<(usize, Shape)>,
     pub coats: Vec<(usize, SurfaceKind, Shape)>,
 }
 
@@ -452,6 +461,9 @@ pub fn compile(features: &[Feature], p: &ChunkParams) -> Compiled {
     for (i, f) in features.iter().enumerate() {
         for shape in f.hazards(&ground, p) {
             out.hazards.push((i, shape));
+        }
+        for shape in f.water() {
+            out.water.push((i, shape));
         }
         for (kind, shape) in f.coats(&ground, p) {
             out.coats.push((i, kind, shape));

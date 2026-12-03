@@ -32,7 +32,6 @@ fn ignitions(s: &Scenario) -> Vec<&WorldEvent> {
 }
 
 #[test]
-#[ignore = "W4.1"]
 fn the_starter_materials_exist_and_burn() {
     let set = MaterialSet::built_in();
     for name in STARTERS {
@@ -64,7 +63,6 @@ fn a_surface_naming_a_missing_material_is_refused() {
 }
 
 #[test]
-#[ignore = "W4.1"]
 fn every_surface_kind_has_a_material_with_a_cling_gain() {
     use tarborn_sim::SurfaceKind;
     let set = MaterialSet::built_in();
@@ -75,7 +73,6 @@ fn every_surface_kind_has_a_material_with_a_cling_gain() {
 }
 
 #[test]
-#[ignore = "W4.1"]
 fn touching_a_prop_ignites_it_exactly_once() {
     let mut s = on_the_floor();
     prop_under_tar(&mut s, "paper");
@@ -95,7 +92,6 @@ fn touching_a_prop_ignites_it_exactly_once() {
 }
 
 #[test]
-#[ignore = "W4.1"]
 fn the_event_is_named_for_the_shared_key() {
     let mut s = on_the_floor();
     prop_under_tar(&mut s, "leaf");
@@ -115,7 +111,6 @@ fn a_prop_nobody_touches_stays_unlit() {
 }
 
 #[test]
-#[ignore = "W4.1"]
 fn a_prop_does_not_block_tar() {
     let mut s = Scenario::new(Room::floor()).tar_at(Vec2::new(4.0, 3.0));
     let shape = Solid::rect(Vec2::new(3.0, 1.0), Vec2::new(5.0, 2.0));
@@ -126,7 +121,6 @@ fn a_prop_does_not_block_tar() {
 }
 
 #[test]
-#[ignore = "W4.1"]
 fn a_prop_burns_for_its_burn_time_then_is_ash() {
     let mut s = on_the_floor();
     prop_under_tar(&mut s, "paper");
@@ -153,7 +147,6 @@ fn a_prop_burns_for_its_burn_time_then_is_ash() {
 }
 
 #[test]
-#[ignore = "W4.1"]
 fn ash_never_catches_again() {
     let mut s = on_the_floor();
     prop_under_tar(&mut s, "web");
@@ -165,7 +158,6 @@ fn ash_never_catches_again() {
 }
 
 #[test]
-#[ignore = "W4.1"]
 fn a_material_that_is_not_flammable_never_ignites() {
     let mut s = on_the_floor();
     prop_under_tar(&mut s, "stone");

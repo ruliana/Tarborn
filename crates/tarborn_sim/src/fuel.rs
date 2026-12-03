@@ -10,6 +10,8 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
+use crate::motion::Motion;
+
 const BUILT_IN: &str = include_str!("../../tarborn/assets/fuel.ron");
 
 /// How full the meter is.
@@ -42,6 +44,8 @@ pub struct Drain {
     pub air: f32,
     pub roll: f32,
     pub stopped: f32,
+    /// Held to a wall or ceiling by the slime.
+    pub cling: f32,
 }
 
 /// Everything in `fuel.ron`.
@@ -52,6 +56,12 @@ pub struct FuelParams {
     pub links: BTreeMap<String, f32>,
     /// Seconds a link stays on the chain.
     pub window: f32,
+    /// Each link already on the chain adds this share of a link's worth to
+    /// the next one: longer chains feed more per link.
+    pub length_gain: f32,
+    /// Each different name already on the chain adds this share of a link's
+    /// worth to the next one: alternating moves pay more than repeating one.
+    pub variety_gain: f32,
     /// The most links the chain keeps.
     pub max_len: usize,
     pub drain: Drain,
@@ -77,6 +87,22 @@ impl FuelParams {
             hang: 1.0 + (self.hang_at_full - 1.0) * level,
             jump: 1.0 + (self.jump_at_full - 1.0) * level,
         }
+    }
+}
+
+impl Fuel {
+    /// Advances the meter one step of `dt` seconds: adds `gain` (what the
+    /// chain fed this tick), then drains by `motion`. Returns
+    /// [`FuelEvent::Full`] on the tick the meter reaches full.
+    pub fn step(
+        &mut self,
+        motion: Motion,
+        gain: f32,
+        params: &FuelParams,
+        dt: f32,
+    ) -> Option<FuelEvent> {
+        let _ = (motion, gain, params, dt);
+        None
     }
 }
 

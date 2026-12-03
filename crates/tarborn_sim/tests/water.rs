@@ -3,7 +3,7 @@
 use glam::Vec2;
 use tarborn_sim::Solid;
 use tarborn_sim::event::Event;
-use tarborn_sim::hazard::{Hazard, HazardZone};
+use tarborn_sim::hazard::{Hazard, HazardRegion};
 use tarborn_sim::props::{Burn, Prop, WorldEvent};
 use tarborn_sim::testkit::{Room, Scenario};
 
@@ -17,7 +17,7 @@ fn in_hazard(hazard: Hazard) -> Scenario {
     s.sim.level.start = START;
     let c = s.sim.blob.center();
     let shape = Solid::rect(c - Vec2::splat(2.0), c + Vec2::splat(2.0));
-    s.sim.level.hazards.push(HazardZone { hazard, shape });
+    s.sim.level.hazards.push(HazardRegion { hazard, shape });
     s
 }
 

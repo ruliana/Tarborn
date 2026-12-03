@@ -50,6 +50,7 @@ struct Queued {
 }
 
 /// A world, a script of inputs and a record of what happened.
+#[derive(Clone)]
 pub struct Scenario {
     pub sim: Sim,
     /// Every event so far, with the tick it came on.
@@ -57,6 +58,8 @@ pub struct Scenario {
     /// Every input given, with the tick it was given on.
     pub inputs: Vec<(u64, Intent)>,
     queue: Vec<Queued>,
+    /// Stick pushes: first tick, length in ticks, direction.
+    sticks: Vec<(u64, u32, Vec2)>,
     /// Where Tar rested when the script started.
     baseline: f32,
     peak: f32,
@@ -81,6 +84,7 @@ impl Scenario {
             log: Vec::new(),
             inputs: Vec::new(),
             queue: Vec::new(),
+            sticks: Vec::new(),
             predicted_contact: None,
             airborne_seen: false,
             contact: None,
@@ -157,6 +161,21 @@ impl Scenario {
         self.queue(verb, ticks)
     }
 
+    /// Pushes the stick toward `(x, y)` for `ticks` ticks from the next tick
+    /// on. Later pushes win where they overlap.
+    pub fn push(&mut self, x: f32, y: f32, ticks: u32) -> &mut Self {
+        let next = self.sim.tick + 1;
+        self.sticks.push((next, ticks, Vec2::new(x, y)));
+        self
+    }
+
+    /// Releases the stick from the next tick on (a push of nothing).
+    pub fn release_stick(&mut self) -> &mut Self {
+        let next = self.sim.tick + 1;
+        self.sticks.push((next, u32::MAX, Vec2::ZERO));
+        self
+    }
+
     /// Times the last queued input at an absolute tick.
     pub fn at_tick(&mut self, tick: u64) -> &mut Self {
         if let Some(last) = self.queue.last_mut() {
@@ -186,6 +205,11 @@ impl Scenario {
 
     fn intent_at(&self, tick: u64) -> Intent {
         let mut intent = Intent::default();
+        for &(start, len, stick) in &self.sticks {
+            if tick >= start && tick - start < u64::from(len) {
+                intent.stick = stick;
+            }
+        }
         for queued in &self.queue {
             let Some(start) = self.start_of(queued) else {
                 continue;

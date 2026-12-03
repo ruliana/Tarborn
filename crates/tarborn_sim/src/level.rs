@@ -930,7 +930,7 @@ pub struct Level {
     /// Things Tar can set alight: they don't block, they burn.
     pub props: Vec<crate::props::Prop>,
     /// Regions that reset Tar (spikes, water) or put a critter out for good.
-    pub hazards: Vec<crate::hazard::HazardZone>,
+    pub hazards: Vec<crate::hazard::HazardRegion>,
     /// Where Tar starts again after a hazard: the start of the chunk.
     pub start: Vec2,
 }

@@ -11,9 +11,11 @@ use crate::beat::BeatClock;
 use crate::blob::{Blob, TarModes};
 use crate::chain::Chain;
 use crate::cling::ClingParams;
+use crate::critters::{Critters, TarBody};
 use crate::event::Event;
 use crate::form::Form;
 use crate::fuel::{Fuel, FuelParams};
+use crate::hazard::{HazardRegion, HazardZone};
 use crate::intent::Intent;
 use crate::ladder::SkillLadderSet;
 use crate::level::Level;
@@ -80,6 +82,10 @@ pub struct Sim {
     pub motion: Motion,
     pub chain: Chain,
     pub fuel: Fuel,
+    /// The critters (W3).
+    pub critters: Critters,
+    /// Hazard regions, until W4 moves them into the level.
+    pub hazards: Vec<HazardZone>,
     /// Half the screen around Tar, in metres: what the camera frames.
     pub view: Vec2,
     pub tick: u64,
@@ -102,6 +108,8 @@ impl Sim {
             motion: Motion::default(),
             chain: Chain::default(),
             fuel: Fuel::default(),
+            critters: Critters::default(),
+            hazards: Vec::new(),
             view: sim_params.world.default_view,
             tick: 0,
             clock: BeatClock::default(),
@@ -158,6 +166,29 @@ impl Sim {
                     self.blob
                         .step(&self.level, DT, intent.stick.x, TarModes::default());
                 }
+                Stage::Hits => {
+                    let tar = TarBody {
+                        center: self.blob.center(),
+                        radius: self.blob.params.radius * self.blob.scale,
+                        velocity: self.blob.velocity(),
+                        airborne: self.blob.support_normal(TarModes::default()).is_none(),
+                    };
+                    let out = self.critters.hit_stage(&tar, self.tick, &events);
+                    self.blob.shift(out.shift, &self.level);
+                    self.blob.add_velocity(out.velocity);
+                    self.fuel.level = (self.fuel.level - out.fuel_drain).max(0.0);
+                    events.extend(out.events);
+                }
+                Stage::Critters => {
+                    // The sim's own zones and the level's hazard regions.
+                    let zones: Vec<HazardZone> = self
+                        .hazards
+                        .iter()
+                        .copied()
+                        .chain(self.level.hazards.iter().map(HazardRegion::zone))
+                        .collect();
+                    events.extend(self.critters.critter_stage(&self.level, &zones));
+                }
                 Stage::World => {
                     let out = crate::props::step(
                         &mut self.level,
@@ -169,14 +200,9 @@ impl Sim {
                         self.blob = Blob::new(start, self.blob.params.clone());
                     }
                 }
-                // Input, form, hits, critters, chain and fuel are filled in
-                // by their workstreams; they run here in order.
-                Stage::Input
-                | Stage::Form
-                | Stage::Hits
-                | Stage::Critters
-                | Stage::Chain
-                | Stage::Fuel => {}
+                // Input, form, chain and fuel are filled in by their
+                // workstreams; they run here in order.
+                Stage::Input | Stage::Form | Stage::Chain | Stage::Fuel => {}
             }
         }
         events

@@ -1,9 +1,6 @@
 //! How a critter looks: its eyes follow its [`Behaviour`] and [`Condition`].
 //! Pure maths; `mod.rs` draws the body and the eyes.
 
-// W9: stub API; PR B draws with it and removes this allow.
-#![allow(dead_code)]
-
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
@@ -50,8 +47,7 @@ pub struct CritterTuning {
 impl CritterTuning {
     /// A role's look; roles without a row take the fallback.
     pub fn role(&self, name: &str) -> RoleLook {
-        let _ = name;
-        self.fallback
+        self.roles.get(name).copied().unwrap_or(self.fallback)
     }
 }
 
@@ -71,16 +67,47 @@ pub struct CritterLook {
 /// The look of a critter doing `behaviour` in `condition`, whose role passes
 /// out for `pass_out` seconds.
 pub fn critter_look(
-    _behaviour: Behaviour,
-    _condition: Condition,
-    _pass_out: f32,
-    _tuning: &CritterTuning,
+    behaviour: Behaviour,
+    condition: Condition,
+    pass_out: f32,
+    tuning: &CritterTuning,
 ) -> CritterLook {
-    CritterLook {
-        open: 0.0,
-        crossed: false,
-        smoulder: f32::NAN,
-        scorch: f32::NAN,
+    // Only walking for now; a new behaviour adds a row here.
+    match behaviour {
+        Behaviour::Walking => {}
+    }
+    match condition {
+        Condition::Awake => CritterLook {
+            open: 1.0,
+            crossed: false,
+            smoulder: 0.0,
+            scorch: 0.0,
+        },
+        Condition::Dead => CritterLook {
+            open: 1.0,
+            crossed: true,
+            smoulder: 0.0,
+            scorch: 1.0,
+        },
+        Condition::Out { left } => {
+            let share = if pass_out > 0.0 {
+                (left / pass_out).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let waking = tuning.wake_time > 0.0 && left < tuning.wake_time;
+            let open = if waking {
+                1.0 - (left / tuning.wake_time).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            CritterLook {
+                open,
+                crossed: !waking,
+                smoulder: share,
+                scorch: share,
+            }
+        }
     }
 }
 
@@ -94,7 +121,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.3"]
     fn an_awake_walker_has_open_clean_eyes() {
         let look = critter_look(Behaviour::Walking, Condition::Awake, 5.0, &tuning());
         assert_eq!(
@@ -109,7 +135,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.3"]
     fn a_critter_that_just_passed_out_has_x_eyes_and_smoulders_most() {
         let t = tuning();
         let look = critter_look(Behaviour::Walking, Condition::Out { left: 5.0 }, 5.0, &t);
@@ -119,7 +144,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.3"]
     fn smoulder_fades_as_it_gets_up_and_never_rises() {
         let t = tuning();
         let mut last = f32::MAX;
@@ -133,7 +157,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.3"]
     fn eyes_open_again_in_the_wake_time_before_it_gets_up() {
         let t = tuning();
         let asleep = critter_look(
@@ -159,7 +182,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.3"]
     fn the_dead_are_charred_with_x_eyes_and_no_smoke() {
         let look = critter_look(Behaviour::Walking, Condition::Dead, 5.0, &tuning());
         assert!(look.crossed);
@@ -168,7 +190,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.3"]
     fn the_dummy_role_has_its_own_look() {
         let t = tuning();
         assert!(t.roles.contains_key("dummy"));

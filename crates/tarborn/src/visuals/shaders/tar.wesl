@@ -28,6 +28,14 @@ struct Tar {
     gap_width: vec4<f32>,
     // rgb = halo color, a = halo width in pixels just outside the ink.
     halo: vec4<f32>,
+    // x = glow, y = crack brightness, z = time (s), w = crack cell (px).
+    flame: vec4<f32>,
+    // rgb = ember color, a = crack width (px).
+    ember: vec4<f32>,
+    // rgb = hot color.
+    hot: vec4<f32>,
+    // xy = body centre (px).
+    center: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> tar: Tar;
@@ -65,6 +73,36 @@ fn sd(p: vec2<f32>) -> f32 {
     return s * sqrt(d) - tar.round;
 }
 
+fn hash2(p: vec2<f32>) -> vec2<f32> {
+    let q = vec2<f32>(dot(p, vec2<f32>(127.1, 311.7)), dot(p, vec2<f32>(269.5, 183.3)));
+    return fract(sin(q) * 43758.5453);
+}
+
+// Distance to the nearest cell border of a jittered grid: thin where two
+// cells meet, so the lines read as cracks.
+fn crack_distance(p: vec2<f32>) -> f32 {
+    let cell = max(tar.flame.w, 1.0);
+    let g = p / cell;
+    let id = floor(g);
+    let f = fract(g);
+    var d1 = 8.0;
+    var d2 = 8.0;
+    for (var j = -1; j <= 1; j++) {
+        for (var i = -1; i <= 1; i++) {
+            let o = vec2<f32>(f32(i), f32(j));
+            let r = o + hash2(id + o) - f;
+            let d = dot(r, r);
+            if d < d1 {
+                d2 = d1;
+                d1 = d;
+            } else if d < d2 {
+                d2 = d;
+            }
+        }
+    }
+    return (sqrt(d2) - sqrt(d1)) * cell;
+}
+
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let p = in.world_position.xy;
@@ -93,6 +131,15 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let rim = pow(1.0 - h, tar.strength.z) * tar.strength.y * tar.tint.a;
     var color = mix(tar.body.rgb, tar.tint.rgb, tar.tint.a * tar.strength.w);
     color = color + tar.highlight.rgb * spec + tar.tint.rgb * rim;
+    // Glowing cracks in the black body: they brighten with the flame and
+    // never change its size. Fade out toward the edge so the ink stays clean.
+    let inside = clamp(-d / max(tar.bevel, 1e-3), 0.0, 1.0);
+    let crack_p = p - tar.center.xy;
+    let line = 1.0 - smoothstep(0.0, tar.ember.a, crack_distance(crack_p));
+    let flicker = 0.85 + 0.15 * sin(tar.flame.z * 6.0 + dot(floor(crack_p / max(tar.flame.w, 1.0)), vec2<f32>(1.7, 2.3)));
+    let heat = line * inside * tar.flame.y * flicker;
+    color = mix(color, tar.ember.rgb, clamp(heat, 0.0, 1.0));
+    color = color + tar.hot.rgb * heat * heat * tar.flame.x;
     if ink > 0.0 {
         // A pale line just inside the body, then the ink beyond its edge.
         let gw = tar.gap_width.x;

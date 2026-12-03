@@ -92,7 +92,7 @@
     // assets/dressing/*.ron (B cycles sets); these numbers say how the level
     // shape is read.
     dressing: (
-        default_set: "industrial",
+        default_set: "desk",
         seed: 7,
         shape: (
             // Raster cell size.

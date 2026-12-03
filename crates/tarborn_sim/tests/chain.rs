@@ -25,7 +25,10 @@ fn mv(kind: MoveKind) -> Event {
 }
 
 fn knockout() -> Event {
-    Event::Critter(CritterEvent::KnockedOut)
+    Event::Critter(CritterEvent::KnockedOut {
+        id: 0,
+        at: Vec2::ZERO,
+    })
 }
 
 fn params() -> FuelParams {

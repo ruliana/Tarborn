@@ -169,7 +169,7 @@ fn a_dummy_that_is_out_still_dies_on_spikes() {
     let log = run(&mut sim, 5);
     assert!(
         log.iter()
-            .any(|(_, e)| *e == Event::Critter(CritterEvent::Died))
+            .any(|(_, e)| matches!(e, Event::Critter(CritterEvent::Died { .. })))
     );
     let later = run(&mut sim, 1500);
     assert_eq!(count(&later, "Critter.GotUp"), 0, "dead for good");
@@ -185,4 +185,30 @@ fn a_water_zone_kills_too() {
     });
     let log = run(&mut sim, 5);
     assert_eq!(count(&log, "Critter.Died"), 1, "{log:?}");
+}
+
+#[test]
+fn critter_events_say_which_critter_and_where() {
+    let mut sim = platform();
+    sim.critters
+        .spawn("dummy", Vec2::new(1.5, 0.0))
+        .expect("a second dummy");
+    sim.critters.enemies[0].condition = Condition::Out { left: 0.05 };
+    sim.critters.enemies[1].condition = Condition::Out { left: 5.0 };
+    sim.hazards.push(spikes(1.0, 2.0));
+    let log = run(&mut sim, 20);
+    let died = log.iter().find_map(|(_, e)| match e {
+        Event::Critter(CritterEvent::Died { id, at }) => Some((*id, *at)),
+        _ => None,
+    });
+    let (id, at) = died.expect("the second dummy dies on the spikes");
+    assert_eq!(id, sim.critters.enemies[1].id);
+    assert!((at - sim.critters.enemies[1].pos).length() < 0.2, "{at}");
+    let got_up = log.iter().find_map(|(_, e)| match e {
+        Event::Critter(CritterEvent::GotUp { id, at }) => Some((*id, *at)),
+        _ => None,
+    });
+    let (id, at) = got_up.expect("the first dummy gets up");
+    assert_eq!(id, sim.critters.enemies[0].id);
+    assert!(at.x.abs() < 1.0, "{at}");
 }

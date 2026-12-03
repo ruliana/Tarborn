@@ -679,4 +679,106 @@ mod tests {
         let out: Vec<f32> = decoder.collect();
         assert_eq!(out, [0.0, 0.5, -0.5]);
     }
+
+    // ---- W7: the chain is audible, nothing is left unused -------------------
+
+    use crate::moment::samples::a_move;
+    use tarborn_sim::EventName;
+    use tarborn_sim::critters::CritterEvent;
+    use tarborn_sim::ladder::Rung;
+    use tarborn_sim::moves::MoveKind;
+
+    /// The cues made by one chain link when the chain holds `len` links.
+    fn link_cues(len: usize) -> Vec<Cue> {
+        let p = params();
+        let mut sim = Sim::new(floor(), Vec2::new(0.0, 0.6));
+        let mut tracker = CueTracker::default();
+        let events = sim.step(&Intent::default());
+        tracker.observe(&sim, &events, &p);
+        tracker.cues.clear();
+        let events = sim.step(&Intent::default());
+        let tick = sim.tick;
+        sim.chain.trail = (0..len)
+            .map(|_| (tick, EventName::from("Move.TimedBounce")))
+            .collect();
+        let link = a_move(MoveKind::TimedBounce, Rung { index: 1, of: 2 });
+        let mut events = events;
+        events.push(link);
+        tracker.observe(&sim, &events, &p);
+        std::mem::take(&mut tracker.cues)
+    }
+
+    #[test]
+    #[ignore = "W7.5"]
+    fn each_chain_link_sounds_higher_as_the_chain_grows() {
+        let chain_link = |len| {
+            link_cues(len)
+                .into_iter()
+                .find(|c| c.sound == "chain_link")
+                .unwrap_or_else(|| panic!("a link on a chain of {len} makes no chain_link cue"))
+                .intensity
+        };
+        let (short, middle, long) = (chain_link(1), chain_link(4), chain_link(8));
+        assert!(short < middle && middle < long, "{short} {middle} {long}");
+    }
+
+    #[test]
+    fn a_move_that_is_not_a_link_makes_no_chain_sound() {
+        let p = params();
+        let mut sim = Sim::new(floor(), Vec2::new(0.0, 0.6));
+        let mut tracker = CueTracker::default();
+        let mut events = sim.step(&Intent::default());
+        events.push(a_move(MoveKind::Jump, Rung { index: 0, of: 0 }));
+        tracker.observe(&sim, &events, &p);
+        assert!(!tracker.cues.iter().any(|c| c.sound == "chain_link"));
+        assert!(!tracker.cues.is_empty(), "the jump itself is heard");
+    }
+
+    #[test]
+    #[ignore = "W7.6"]
+    fn a_knockout_is_heard_where_it_happens() {
+        let p = params();
+        let mut sim = Sim::new(floor(), Vec2::new(0.0, 0.6));
+        let mut tracker = CueTracker::default();
+        let mut events = sim.step(&Intent::default());
+        let knocked = |x: f32| {
+            Event::Critter(CritterEvent::KnockedOut {
+                id: 0,
+                at: Vec2::new(x, 0.0),
+            })
+        };
+        events.push(knocked(1.0));
+        events.push(knocked(40.0));
+        tracker.observe(&sim, &events, &p);
+        let gains: Vec<f32> = tracker
+            .cues
+            .iter()
+            .filter(|c| c.sound == p.moments["Critter.KnockedOut"].sound)
+            .map(|c| c.gain)
+            .collect();
+        assert_eq!(gains.len(), 2, "{:?}", tracker.cues);
+        assert!(gains[0] > gains[1], "far is quieter: {gains:?}");
+    }
+
+    #[test]
+    #[ignore = "W7.7"]
+    fn every_sound_in_the_file_is_played_by_something() {
+        let p = params();
+        let library = Library::from_ron(BUILT_IN).unwrap();
+        // Fired by the tracker itself, not through a moment row.
+        let by_tracker = ["land", "stick", "chain_link"];
+        let used: HashSet<&str> = p
+            .moments
+            .values()
+            .map(|m| m.sound.as_str())
+            .chain(by_tracker)
+            .collect();
+        let mut unused: Vec<&String> = library
+            .sounds
+            .keys()
+            .filter(|name| !used.contains(name.as_str()))
+            .collect();
+        unused.sort();
+        assert!(unused.is_empty(), "sounds nothing plays: {unused:?}");
+    }
 }

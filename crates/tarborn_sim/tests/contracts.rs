@@ -87,7 +87,10 @@ fn events_are_named_category_dot_name() {
     let cases = [
         (Event::Move(jump_event()), "Move.Jump"),
         (
-            Event::Critter(CritterEvent::KnockedOut),
+            Event::Critter(CritterEvent::KnockedOut {
+                id: 0,
+                at: Vec2::ZERO,
+            }),
             "Critter.KnockedOut",
         ),
         (
@@ -108,7 +111,10 @@ fn events_are_named_category_dot_name() {
 fn events_round_trip_through_ron() {
     let events = vec![
         Event::Move(jump_event()),
-        Event::Critter(CritterEvent::GotUp),
+        Event::Critter(CritterEvent::GotUp {
+            id: 0,
+            at: Vec2::new(1.0, 2.0),
+        }),
         Event::World(WorldEvent::Ignited {
             prop: 1,
             material: "web".into(),

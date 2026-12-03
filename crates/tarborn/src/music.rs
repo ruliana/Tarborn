@@ -1440,4 +1440,122 @@ mod tests {
         assert_eq!(sim.clock.bpm(), 200.0);
         assert_eq!(sim.clock.beats_per_bar(), 3);
     }
+
+    // ---- W7: the drummer plays every move, the band follows the fuel --------
+
+    use crate::moment::samples::{KINDS, a_move, every_event};
+    use tarborn_sim::ladder::Rung;
+    use tarborn_sim::moves::MoveKind;
+    use tarborn_sim::{Intent, Level};
+
+    fn styles() -> Vec<(&'static str, Style)> {
+        [
+            (
+                "industrial",
+                include_str!("../assets/music/styles/industrial.ron"),
+            ),
+            ("forest", include_str!("../assets/music/styles/forest.ron")),
+        ]
+        .into_iter()
+        .map(|(name, text)| (name, from_ron::<Style>(text).expect("a style parses")))
+        .collect()
+    }
+
+    #[test]
+    #[ignore = "W7.8"]
+    fn every_move_but_the_roll_is_a_drum_hit_in_every_kit() {
+        let file: MusicFile = from_ron(BUILT_IN).unwrap();
+        let sim = Sim::new(Level::default(), Vec2::ZERO);
+        for kind in KINDS {
+            let moment = play::moment(&a_move(kind, Rung { index: 0, of: 0 }), &sim);
+            let hit = move_of(&moment, &file.player_moves);
+            if kind == MoveKind::Roll {
+                assert!(hit.is_none(), "rolling is not a drum hit");
+                continue;
+            }
+            let (name, _) = hit.unwrap_or_else(|| panic!("{kind:?} is not a drum hit"));
+            for (style, s) in styles() {
+                assert!(s.kit.hits.contains_key(&name), "{style} kit has no {name}");
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "W7.8"]
+    fn the_events_beyond_moves_that_drum_are_in_the_kits_too() {
+        let file: MusicFile = from_ron(BUILT_IN).unwrap();
+        let sim = Sim::new(Level::default(), Vec2::ZERO);
+        let drummed: Vec<String> = every_event()
+            .iter()
+            .map(|e| play::moment(e, &sim))
+            .filter_map(|m| move_of(&m, &file.player_moves))
+            .map(|(name, _)| name)
+            .collect();
+        for needed in ["Critter.KnockedOut", "World.Ignited", "Hit.Landed"] {
+            assert!(
+                file.player_moves.contains_key(needed),
+                "{needed} should be a drum hit"
+            );
+        }
+        for (style, s) in styles() {
+            for name in &drummed {
+                assert!(s.kit.hits.contains_key(name), "{style} kit has no {name}");
+            }
+        }
+    }
+
+    /// The intensity the director is asked for at a fuel level.
+    fn intensity_at(fuel: f32) -> f32 {
+        let file: MusicFile = from_ron(BUILT_IN).unwrap();
+        let mut sim = Sim::new(Level::default(), Vec2::ZERO);
+        sim.step(&Intent::default());
+        sim.fuel.level = fuel;
+        Mood::judge(&scene(&sim), &file.mood).0
+    }
+
+    #[test]
+    #[ignore = "W7.9"]
+    fn the_band_follows_the_fuel() {
+        let file: MusicFile = from_ron(BUILT_IN).unwrap();
+        let empty = intensity_at(0.0);
+        let half = intensity_at(0.5);
+        let full = intensity_at(1.0);
+        assert!(empty < half && half < full, "{empty} {half} {full}");
+        let [second, third] = <[f32; 2]>::try_from(file.director.layer_at.clone())
+            .expect("two layers above the calmest");
+        assert!(empty < second, "an empty meter is the calm band: {empty}");
+        assert!(
+            half >= second,
+            "half a meter brings the second layer: {half}"
+        );
+        assert!(full >= third, "a full meter brings the whole band: {full}");
+    }
+
+    #[test]
+    #[ignore = "W7.10"]
+    fn drum_hits_for_the_new_events_round_trip_through_the_run_log() {
+        let file: MusicFile = from_ron(BUILT_IN).unwrap();
+        let sim = Sim::new(Level::default(), Vec2::ZERO);
+        let mut log = RunLog::default();
+        for (i, event) in every_event().iter().enumerate() {
+            if let Some((name, _)) = move_of(&play::moment(event, &sim), &file.player_moves) {
+                log.hits.push(HitLog {
+                    t: i as f32,
+                    name,
+                    from_beat: 0.0,
+                    band_near: 0,
+                });
+            }
+        }
+        assert!(
+            log.hits.len() >= KINDS.len(),
+            "{} hits logged",
+            log.hits.len()
+        );
+        let text = ron::to_string(&log).unwrap();
+        let back: RunLog = ron::from_str(&text).unwrap();
+        assert_eq!(back, log);
+        let summary = tarborn_music::telemetry::summarize(&[back], &file.telemetry);
+        assert_eq!(summary.hits, log.hits.len());
+    }
 }

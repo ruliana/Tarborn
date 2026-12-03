@@ -510,6 +510,7 @@ mod tests {
                 tarborn_sim::Solid::rect(Vec2::new(-10.0, -2.0), Vec2::new(10.0, 0.0)),
                 tarborn_sim::Solid::rect(Vec2::new(4.0, 0.0), Vec2::new(6.0, 6.0)),
             ],
+            ..Default::default()
         };
         for level in [room] {
             let solids = room_px(&level);

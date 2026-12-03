@@ -504,6 +504,7 @@ mod tests {
     fn floor() -> Level {
         Level {
             solids: vec![Solid::rect(Vec2::new(-100.0, -2.0), Vec2::new(100.0, 0.0))],
+            ..Default::default()
         }
     }
 

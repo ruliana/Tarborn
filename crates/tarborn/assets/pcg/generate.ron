@@ -1,28 +1,27 @@
-// The offline chunk generator: what it takes for a realised chunk to enter
-// the library. Bands are the grammar's difficulty bands.
+// The offline chunk generator.
 (
-    // A branch's exits must land in at least this many different bands
-    // (after tuning and relabelling), or it is rejected: a branch whose
-    // ways out are all alike isn't a choice.
-    branch_bands: 2,
-    // Tuning: up to this many rounds of moving an off-band exit's features
-    // one band toward its target and measuring again.
-    tune_steps: 2,
-    // The exploit check: an exit this many bands easier than its target
-    // is relabelled to what the bots measured. If its easiest way uses a
-    // sticky beat, it is kept as an intended shortcut.
-    exploit_bands: 1,
-    // Fight or avoid. The pacifist bot plays every route without using an
-    // enemy; going through enemies "wins" a route when the pacifist can't
-    // get through, or is at least this many ticks (120 = 1 s) slower.
-    combat_min_saves: 120.0,
-    // A branch must offer one exit where fighting wins and one where it
-    // doesn't, or it is rejected. Off until fighting can win: with enemies
-    // taking several hits, the bots measure avoiding as quicker everywhere.
-    branch_combat: false,
-    // A chunkgen run: derivations proposed, the proposer's seed, and
-    // worker threads (0 = one per core).
-    candidates: 240,
+    // Derivations proposed, the proposer's seed, and worker threads (0 =
+    // one per core).
+    candidates: 80,
     seed: 1,
     threads: 0,
+    // A chunk has two lines when the fast line beats the safe one by at
+    // least this many ticks (120 ticks = 1 s).
+    min_gap_ticks: 120,
+    // At least this share of the library's chunks must have two lines.
+    min_two_line_share: 0.3,
+    // Chunks in the library, how many of them a situation must appear in
+    // at least, and the share that are breathers.
+    library_size: 10,
+    per_situation_min: 1,
+    breather_share: 0.3,
+    // The sweep's target: chunks per situation in the finished library
+    // (the pilot only needs `per_situation_min`).
+    sweep_per_situation: 12,
+    // Which dressing library folder the chunks go to, and the id prefix.
+    set: "library",
+    id_prefix: "desk",
+    // Novelty compares the situation order of a chunk with others in the
+    // archive by n-grams of this length.
+    gram: 2,
 )

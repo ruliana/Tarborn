@@ -1,0 +1,16 @@
+// A stage is a line of generated chunks: runs of chaining chunks that
+// alternate with breathers.
+(
+    // Chunks in a stage.
+    length: 6,
+    // A chunk is a Run when its intensity is at least this; else a Breather.
+    run_min_intensity: 0.5,
+    // How many Runs, then how many Breathers, in each turn (min, max).
+    run_len: (2, 3),
+    breather_len: (1, 1),
+    // Weight of a chunk whose first situation repeats the previous chunk's.
+    repeat_weight: 0.25,
+    // Where stage files go, under assets/ (not under chunks/: they are lists,
+    // not chunks).
+    folder: "stages",
+)

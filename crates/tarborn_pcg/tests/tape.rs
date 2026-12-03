@@ -22,7 +22,6 @@ fn rest() -> Sim {
 }
 
 #[test]
-#[ignore = "W5.1"]
 fn a_button_is_pressed_on_the_tick_it_goes_down_and_released_on_the_tick_it_comes_up() {
     let tape = Tape::new()
         .at(5, Buttons::NONE.with_shrink())
@@ -39,7 +38,6 @@ fn a_button_is_pressed_on_the_tick_it_goes_down_and_released_on_the_tick_it_come
 }
 
 #[test]
-#[ignore = "W5.1"]
 fn the_two_buttons_are_independent() {
     let tape = Tape::new().at(2, Buttons::NONE.with_expand());
     let i = tape.intent(2);
@@ -48,14 +46,12 @@ fn the_two_buttons_are_independent() {
 }
 
 #[test]
-#[ignore = "W5.1"]
 fn the_stick_is_clamped_to_length_one() {
     let tape = Tape::new().at(0, Buttons::stick(Vec2::new(3.0, 0.0)));
     assert_eq!(tape.intent(0).stick, Vec2::new(1.0, 0.0));
 }
 
 #[test]
-#[ignore = "W5.1"]
 fn a_tape_that_carries_on_does_not_press_what_was_already_down() {
     let held = Buttons::NONE.with_expand();
     let tape = Tape::new().at(0, held);
@@ -70,7 +66,6 @@ fn a_tape_that_carries_on_does_not_press_what_was_already_down() {
 }
 
 #[test]
-#[ignore = "W5.1"]
 fn a_tape_round_trips_through_ron() {
     let tape = Tape::new()
         .at(0, Buttons::stick(Vec2::X))
@@ -82,7 +77,6 @@ fn a_tape_round_trips_through_ron() {
 }
 
 #[test]
-#[ignore = "W5.1"]
 fn a_tape_with_changes_out_of_order_is_refused() {
     let tape = Tape::new()
         .at(10, Buttons::NONE.with_expand())
@@ -95,7 +89,6 @@ fn a_tape_with_changes_out_of_order_is_refused() {
 }
 
 #[test]
-#[ignore = "W5.1"]
 fn playing_records_a_sample_per_tick_and_the_moves_by_name() {
     let mut sim = rest();
     let tape = Tape::new()
@@ -120,7 +113,6 @@ fn playing_records_a_sample_per_tick_and_the_moves_by_name() {
 }
 
 #[test]
-#[ignore = "W5.1"]
 fn playing_stops_early_when_done_says_so() {
     let mut sim = rest();
     let tape = Tape::new().at(0, Buttons::stick(Vec2::X));
@@ -131,7 +123,6 @@ fn playing_stops_early_when_done_says_so() {
 }
 
 #[test]
-#[ignore = "W5.1"]
 fn the_same_tape_plays_the_same_way_twice() {
     let tape = Tape::new()
         .at(0, Buttons::stick(Vec2::X))
@@ -144,7 +135,6 @@ fn the_same_tape_plays_the_same_way_twice() {
 }
 
 #[test]
-#[ignore = "W5.1"]
 fn a_delayed_tape_idles_first_then_plays_the_same() {
     let tape = Tape::new()
         .at(0, Buttons::stick(Vec2::X))

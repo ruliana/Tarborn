@@ -1,0 +1,19 @@
+// Bounce run: a row of low bumps to bounce over without stopping. The safe
+// line jumps each one; chaining timed bounces keeps the speed.
+// Every number is (value at difficulty 0, value at difficulty 1).
+(
+    name: "bounce run",
+    template: BounceRun,
+    intensity: 0.35,
+    numbers: {
+        // Bumps in the row, and the distance from one to the next.
+        "bumps": (3.0, 6.0),
+        "pitch": (6.0, 5.0),
+        // Bump height and width.
+        "bump_h": (0.5, 1.0),
+        "bump_w": (2.0, 1.2),
+        // Height above a bump where the flammable prop hangs.
+        "prop_lift": (1.0, 1.6),
+    },
+    materials: ["paper", "leaf"],
+)

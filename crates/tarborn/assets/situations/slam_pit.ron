@@ -1,0 +1,17 @@
+// Slam pit: a dry pit with a cushion at the bottom and a ramp out. The safe
+// line rolls down and up the ramp; a slam on the cushion with a timed
+// bounce throws Tar out across the far side.
+(
+    name: "slam pit",
+    template: SlamPit,
+    intensity: 0.7,
+    numbers: {
+        "pit_w": (6.0, 8.0),
+        "depth": (1.5, 3.0),
+        // Width of the ramp that climbs out.
+        "ramp_w": (4.0, 3.5),
+        // Width of the cushion at the bottom.
+        "cushion_w": (2.0, 2.0),
+    },
+    materials: ["rope"],
+)

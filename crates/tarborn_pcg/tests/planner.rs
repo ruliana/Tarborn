@@ -80,7 +80,6 @@ const SHARED: [(MoveKind, MoveKind); 4] = [
 ];
 
 #[test]
-#[ignore = "W5.2"]
 fn every_move_has_a_macro() {
     let p = lib();
     for kind in ALL {
@@ -94,7 +93,6 @@ fn every_move_has_a_macro() {
 }
 
 #[test]
-#[ignore = "W5.2"]
 fn moves_with_the_same_buttons_share_one_macro_instead_of_being_searched_twice() {
     let p = lib();
     for (shared, owner) in SHARED {
@@ -113,7 +111,6 @@ fn moves_with_the_same_buttons_share_one_macro_instead_of_being_searched_twice()
 }
 
 #[test]
-#[ignore = "W5.2"]
 fn a_timed_move_is_a_family_of_macros_that_differ_in_the_press_offset() {
     let p = lib();
     assert!(p.press_offsets.len() > 1);
@@ -135,7 +132,6 @@ fn a_timed_move_is_a_family_of_macros_that_differ_in_the_press_offset() {
 }
 
 #[test]
-#[ignore = "W5.2"]
 fn a_macro_says_what_is_held_at_each_tick() {
     let p = lib();
     let hold = p.shrink_holds[0];
@@ -163,7 +159,6 @@ fn a_macro_says_what_is_held_at_each_tick() {
 }
 
 #[test]
-#[ignore = "W5.2"]
 fn the_no_chain_bot_only_rolls_jumps_and_hops_with_plain_presses() {
     let bot = Bot::no_chain();
     assert!(bot.planner.avoid_enemies);
@@ -185,7 +180,6 @@ fn the_no_chain_bot_only_rolls_jumps_and_hops_with_plain_presses() {
 }
 
 #[test]
-#[ignore = "W5.2"]
 fn the_chain_bot_plays_every_move_with_timed_presses() {
     let bot = Bot::chain();
     assert!(!bot.planner.avoid_enemies);
@@ -208,18 +202,22 @@ fn the_chain_bot_plays_every_move_with_timed_presses() {
 }
 
 #[test]
-#[ignore = "W5.2"]
 fn meeting_an_enemy_is_a_hit_a_knockout_or_a_lunge() {
     assert!(met_enemy(&[Event::Hit(HitEvent::Bumped)]));
     assert!(met_enemy(&[Event::Hit(HitEvent::Landed)]));
-    assert!(met_enemy(&[Event::Critter(CritterEvent::KnockedOut)]));
-    assert!(!met_enemy(&[Event::Critter(CritterEvent::GotUp)]));
+    assert!(met_enemy(&[Event::Critter(CritterEvent::KnockedOut {
+        id: 0,
+        at: Vec2::ZERO
+    })]));
+    assert!(!met_enemy(&[Event::Critter(CritterEvent::GotUp {
+        id: 0,
+        at: Vec2::ZERO
+    })]));
     assert!(!met_enemy(&[Event::Fuel(FuelEvent::Full)]));
     assert!(!met_enemy(&[]));
 }
 
 #[test]
-#[ignore = "W5.2"]
 fn a_hazard_reset_is_noticed() {
     assert!(was_reset(&[Event::World(WorldEvent::Reset {
         hazard: Hazard::Spikes
@@ -259,7 +257,6 @@ fn reaches(goal: Vec2) {
 macro_rules! reaches {
     ($($name:ident: $x:expr, $y:expr;)*) => {$(
         #[test]
-        #[ignore = "W5.2"]
         fn $name() {
             reaches(Vec2::new($x, $y));
         }
@@ -273,7 +270,6 @@ reaches! {
 }
 
 #[test]
-#[ignore = "W5.2"]
 fn planning_is_deterministic() {
     let planner = planner(&ALL);
     let start = planner.settle(&room("training").sim());
@@ -284,7 +280,6 @@ fn planning_is_deterministic() {
 }
 
 #[test]
-#[ignore = "W5.2"]
 fn gives_up_on_a_goal_inside_a_wall() {
     let params = PlannerParams {
         iterations: 5,
@@ -298,7 +293,6 @@ fn gives_up_on_a_goal_inside_a_wall() {
 }
 
 #[test]
-#[ignore = "W5.2"]
 fn keeps_distinct_solutions_quickest_first() {
     let bot = Bot::chain();
     let start = bot.start(&room("training").sim());
@@ -319,7 +313,6 @@ fn keeps_distinct_solutions_quickest_first() {
 }
 
 #[test]
-#[ignore = "W5.2"]
 fn a_plan_never_goes_through_a_hazard() {
     let chunk = common::pit(8.0);
     let planner = planner(&ALL);
@@ -334,7 +327,6 @@ fn a_plan_never_goes_through_a_hazard() {
 }
 
 #[test]
-#[ignore = "W5.2"]
 fn the_cautious_bot_never_meets_the_dummy() {
     let chunk = room("training");
     let bot = Bot::no_chain();
@@ -349,7 +341,6 @@ fn the_cautious_bot_never_meets_the_dummy() {
 }
 
 #[test]
-#[ignore = "W5.2"]
 fn enemy_variations_move_critters_a_little() {
     let base = room("training").sim();
     let mut same = base.clone();

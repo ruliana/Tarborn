@@ -5,9 +5,13 @@
 //! [`Motion`], speed and fuel); none of it re-infers a move from physics.
 //! Grades are flow first, speed second, with the thresholds in `grades.ron`.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+use tarborn_sim::motion::Motion;
+use tarborn_sim::props::WorldEvent;
+use tarborn_sim::{Event, TICKS_PER_SECOND};
 
 use crate::ChunkError;
 use crate::tape::Run;
@@ -57,24 +61,75 @@ impl FlowReport {
     /// one run and are left for the caller to set (see
     /// [`crate::metrics::Metrics`]); here they are 1, 1 and 0.
     pub fn of(run: &Run, params: &FlowParams) -> Self {
-        let _ = (run, params);
-        Self::default() // W5
+        let n = run.samples.len().max(1) as f32;
+        let seconds = run.ticks as f32 / TICKS_PER_SECOND;
+        let mean_speed = run.samples.iter().map(|s| s.speed).sum::<f32>() / n;
+        let speed_kept = run
+            .samples
+            .iter()
+            .map(|s| s.speed.min(params.speed_ref))
+            .sum::<f32>()
+            / n
+            / params.speed_ref;
+        Self {
+            speed_kept,
+            stops_per_min: stops(run, params) as f32 / (seconds / 60.0).max(f32::EPSILON),
+            chain_potential: run.samples.iter().map(|s| s.fuel).fold(0.0, f32::max),
+            lines: 1,
+            leniency: 1.0,
+            variety: variety(run, params),
+            seconds,
+            mean_speed,
+            line_gap: 0,
+        }
     }
 }
 
 /// How many times Tar stopped: stood still for `stop_min_ticks` or more
 /// after having moved (the rest at the start is not a stop, and neither is
-/// the rest at the end), plus every time a hazard sent Tar back. W5.
+/// the rest at the end), plus every time a hazard sent Tar back.
 pub fn stops(run: &Run, params: &FlowParams) -> usize {
-    let _ = (run, params);
-    0
+    let mut count = run
+        .events
+        .iter()
+        .filter(|(_, e)| matches!(e, Event::World(WorldEvent::Reset { .. })))
+        .count();
+    let mut moved = false;
+    let mut still = 0u64;
+    for s in &run.samples {
+        if s.motion == Motion::Stopped {
+            still += 1;
+            continue;
+        }
+        if moved && still >= params.stop_min_ticks {
+            count += 1;
+        }
+        still = 0;
+        moved = true;
+    }
+    count
 }
 
 /// Shannon entropy of the moves performed, over the entropy of using every
-/// kind of move equally often. W5.
+/// kind of move equally often.
 pub fn variety(run: &Run, params: &FlowParams) -> f32 {
-    let _ = (run, params);
-    0.0
+    let mut counts: BTreeMap<_, usize> = BTreeMap::new();
+    for name in run.moves() {
+        *counts.entry(name).or_default() += 1;
+    }
+    let total: usize = counts.values().sum();
+    if total == 0 || params.variety_kinds < 2 {
+        return 0.0;
+    }
+    let entropy = counts
+        .values()
+        .map(|&c| {
+            let p = c as f32 / total as f32;
+            -p * p.ln()
+        })
+        .sum::<f32>()
+        .abs();
+    (entropy / (params.variety_kinds as f32).ln()).clamp(0.0, 1.0)
 }
 
 /// A letter grade, best first.
@@ -126,27 +181,38 @@ impl GradeTable {
         ron::from_str(&text).map_err(|e| ChunkError::Parse(e.to_string()))
     }
 
-    /// The flow score, from 0 to 1. W5.
+    /// The flow score, from 0 to 1.
     pub fn flow_score(&self, r: &FlowReport) -> f32 {
-        let _ = r;
-        0.0
+        let w = &self.flow;
+        let total = w.speed_kept + w.stops + w.chain_potential + w.variety;
+        if total <= 0.0 {
+            return 0.0;
+        }
+        let calm = (1.0 - r.stops_per_min / w.stops_limit).clamp(0.0, 1.0);
+        (w.speed_kept * r.speed_kept.clamp(0.0, 1.0)
+            + w.stops * calm
+            + w.chain_potential * r.chain_potential.clamp(0.0, 1.0)
+            + w.variety * r.variety.clamp(0.0, 1.0))
+            / total
     }
 
-    /// The speed score, from 0 to 1. W5.
+    /// The speed score, from 0 to 1.
     pub fn speed_score(&self, r: &FlowReport) -> f32 {
-        let _ = r;
-        0.0
+        (r.mean_speed / self.par_speed).clamp(0.0, 1.0)
     }
 
-    /// The final score: flow first, speed second. W5.
+    /// The final score: flow first, speed second.
     pub fn score(&self, r: &FlowReport) -> f32 {
-        let _ = r;
-        0.0
+        self.flow_share * self.flow_score(r) + (1.0 - self.flow_share) * self.speed_score(r)
     }
 
-    /// The grade for a report. W5.
+    /// The grade for a report.
     pub fn grade(&self, r: &FlowReport) -> Grade {
-        let _ = r;
-        Grade::D
+        let score = self.score(r);
+        self.thresholds
+            .iter()
+            .find(|(_, min)| score >= *min)
+            .or(self.thresholds.last())
+            .map_or(Grade::D, |(g, _)| *g)
     }
 }

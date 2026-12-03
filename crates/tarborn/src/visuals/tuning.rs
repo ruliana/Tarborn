@@ -3,8 +3,13 @@
 use bevy::prelude::*;
 use serde::Deserialize;
 
+use super::burn::BurnTuning;
+use super::cling::ClingTuning;
+use super::critters::CritterTuning;
 use super::dressing::shape::ShapeParams;
 use super::face::FaceLook;
+use super::feedback::ChainTuning;
+use super::flame::FlameTuning;
 use crate::tunable::{POLL, Watched};
 
 /// The tuning file's copy compiled in, so the game still has a look when the
@@ -30,7 +35,24 @@ pub struct VisualTuning {
     pub dressing: DressingLook,
     pub tar: TarLook,
     pub face: FaceLook,
+    pub flame: FlameTuning,
+    pub burn: BurnTuning,
+    pub critters: CritterTuning,
+    pub cling: ClingTuning,
+    pub chain: ChainTuning,
+    pub water: WaterLook,
     pub post: PostLook,
+}
+
+/// Water, a hazard (`water` in `visuals.ron`).
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct WaterLook {
+    pub fill: Rgb,
+    pub alpha: f32,
+    pub surface: Rgb,
+    pub surface_width: f32,
+    pub ripple: f32,
+    pub ripple_hz: f32,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]

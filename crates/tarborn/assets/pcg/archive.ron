@@ -1,19 +1,24 @@
 // The MAP-Elites archive the offline generator fills. A chunk's cell is
-// picked by behaviour; the archive keeps the best chunks in each cell, so
-// the library is broad rather than a pile of near-copies of one "best".
+// picked by what the bots measured, so the library is broad rather than a
+// pile of near-copies of one "best". Edges are the upper bounds of each bin;
+// the last bin is open.
 (
-    // Behaviour axes. Complexity is the mean beats on the chunk's routes
-    // from its entry, binned by these upper edges (the last bin is open).
-    complexity_edges: [4.0, 7.0, 11.0],
-    // Difficulty uses the grammar's bands (of the entry's hardest exit).
-    // Socket count (one path, Branch2, Branch3) and footprint size in
-    // screens are axes too, because assembly needs every kind to place.
+    // Chunk width in metres.
+    size_edges: [36.0, 48.0, 60.0],
+    // The most fuel the fast line reached (0 to 1).
+    chain_edges: [0.3, 0.6],
+    // Stops per minute on the fast line.
+    stops_edges: [1.0, 3.0],
+    // How much quicker the fast line is than the safe one, in ticks (120
+    // ticks = 1 s).
+    gap_edges: [60.0, 240.0, 600.0],
     // Chunks kept per cell.
-    per_cell: 2,
-    // Quality = diversity_weight * mean route diversity
-    //         + novelty_weight * mean route novelty against the archive
-    //         + route_weight * share of socket pairs that are routes.
-    diversity_weight: 1.0,
+    per_cell: 6,
+    // Quality = variety + leniency + a bonus for the gap (up to gap_ref
+    // ticks) + novelty of the situation order against the archive.
+    variety_weight: 1.0,
+    leniency_weight: 0.5,
+    gap_weight: 1.0,
+    gap_ref: 600.0,
     novelty_weight: 1.0,
-    route_weight: 0.5,
 )

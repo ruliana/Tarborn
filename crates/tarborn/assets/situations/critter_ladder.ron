@@ -1,0 +1,16 @@
+// Critter ladder: platforms stepping up, a dummy on every other one. The
+// safe line avoids them; a lunge or a bounce off each is the fast line.
+(
+    name: "critter ladder",
+    template: CritterLadder,
+    intensity: 0.5,
+    numbers: {
+        // Platforms, the rise of each over the last, and their width.
+        "rungs": (2.0, 4.0),
+        "rung_h": (1.2, 1.6),
+        "plat_w": (5.0, 4.0),
+        // Floor between platforms.
+        "gap": (2.0, 3.0),
+    },
+    materials: ["leaf", "paper"],
+)

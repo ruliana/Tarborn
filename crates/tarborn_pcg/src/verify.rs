@@ -11,12 +11,13 @@
 
 use std::path::Path;
 
+use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tarborn_sim::Sim;
 
 use crate::ChunkError;
 use crate::bots::Bot;
-use crate::chunk::Chunk;
+use crate::chunk::{Chunk, Gate};
 use crate::metrics::{Measured, Metrics};
 use crate::planner::Goal;
 use crate::tape::Tape;
@@ -48,8 +49,9 @@ impl VerifyParams {
 /// The goal for leaving `chunk` through its exit: Tar's centre inside the
 /// opening, `depth` metres deep. `None` if the chunk has no exit.
 pub fn exit_goal(chunk: &Chunk, depth: f32) -> Option<Goal> {
-    let _ = (chunk, depth);
-    None // W5
+    let exit = chunk.sockets.iter().find(|s| s.gate == Gate::Exit)?;
+    let (at, half) = exit.region(chunk.bounds, depth);
+    Some(Goal::region(at, half))
 }
 
 /// What one bot made of a chunk.
@@ -116,33 +118,52 @@ impl Verifier {
         }
     }
 
-    /// Both bots on `chunk`, from its start to its exit. W5.
+    /// Both bots on `chunk`, from its start to its exit.
     pub fn verify(&self, chunk: &Chunk) -> Verdict {
-        let none = || Finish {
-            measured: None,
-            tape: None,
-            closest: f32::INFINITY,
-        };
+        let start = chunk.sim();
+        let goal = exit_goal(chunk, self.params.exit_depth);
         Verdict {
             id: chunk.id.clone(),
-            safe: none(),
-            fast: none(),
+            safe: self.finish(&self.no_chain, &start, goal),
+            fast: self.finish(&self.chain, &start, goal),
         }
     }
 
-    /// One bot from `start` to `goal`. W5.
+    /// One bot from `start` to `goal`.
     pub fn finish(&self, bot: &Bot, start: &Sim, goal: Option<Goal>) -> Finish {
-        let _ = (bot, start, goal);
+        let Some(goal) = goal else {
+            return Finish {
+                measured: None,
+                tape: None,
+                closest: f32::INFINITY,
+            };
+        };
+        let settled = bot.start(start);
+        let plan = bot.plan(&settled, goal);
+        let measured = self.metrics.measure(&settled, goal, &plan);
+        let delay = bot.planner.params.settle_ticks;
         Finish {
-            measured: None,
-            tape: None,
-            closest: f32::INFINITY,
+            tape: measured.as_ref().map(|m| delayed(&m.best.tape, delay)),
+            closest: if measured.is_some() {
+                0.0
+            } else {
+                plan.closest
+            },
+            measured,
         }
+    }
+
+    /// Where Tar comes in, for a chunk's replay.
+    pub fn start_point(chunk: &Chunk) -> Vec2 {
+        chunk.start_point()
     }
 }
 
-/// `tape` with `ticks` of nothing held in front of it. W5.
+/// `tape` with `ticks` of nothing held in front of it.
 pub fn delayed(tape: &Tape, ticks: u64) -> Tape {
-    let _ = ticks;
-    tape.clone()
+    let mut out = Tape::new();
+    for c in &tape.changes {
+        out.set(c.tick + ticks, c.buttons);
+    }
+    out
 }

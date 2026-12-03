@@ -1,107 +1,34 @@
-// The realiser: turns a grammar derivation into chunk geometry. Units are
-// metres. Every chunk is a whole number of cells (one screen each), so
-// chunks line up when assembled. Per-band lists are indexed by difficulty
-// band (easy, medium, hard).
+// The realiser: turns a derivation into chunk geometry. Units are metres.
+// Every chunk is a line: flat lead-in, the situations in order, flat
+// lead-out; entry on the left and exit on the right, both at floor level.
 (
-    // One cell: a screen, snapped to the 0.5 m chunk grid.
-    module: (22.0, 12.0),
-    // Raster cell for carving and merging. Must divide the module.
-    grid: 0.5,
-    // Outer walls, floor and the raised ledges, measured up from a cell's
-    // bottom edge.
+    // Flat floor before the first situation and after the last.
+    lead: 5.0,
+    // Height of the room (the ceiling's top), and how deep the floor is.
+    room_height: 14.0,
+    ceiling: 1.0,
+    floor_depth: 6.0,
+    // Flat floor kept at both ends of every situation, and after a tall
+    // block before the next situation begins.
+    margin: 2.0,
+    runout: 3.0,
+    // Walls at both ends, above the opening.
     wall: 1.0,
-    floor_low: 2.0,
-    floor_high: 7.0,
-    // Side openings are this tall; floor and ceiling holes this wide.
-    slot_height: 3.0,
-    hole_width: 3.0,
-    // Raised ledges reach this far in from the cell's edge.
-    ledge_length: 4.5,
-    ledge_thickness: 0.5,
-    // Flat floor kept clear next to every opening.
-    landing: 3.0,
-    // Gaps: pit width as a share of the running jump's reach, per band.
-    gap_share: [0.45, 0.65, 0.85],
-    min_gap: 2.0,
-    // Floor before a gap for the run-up.
-    run_up: 4.0,
-    pit_depth: 1.5,
-    spike_height: 0.3,
-    // Cushions and oil lie this thick (the same as chunk.ron's coat_height).
-    coat_height: 0.12,
-    // Pogo pits: pit width as a share of the furthest any move reaches, per
-    // band (over 1, so nothing crosses it alone; if that doesn't fit the
-    // cell, the section falls back to a traverse). The pillar in the middle is as wide
-    // as its enemy plus this margin each side, with spikes down its sides
-    // up to this far below its top.
-    pogo_gap_share: [1.3, 1.5, 1.7],
-    // Spring pits: width as a share of a running jump's reach. Wider than a
-    // jump, so the cushion on the floor is the way over.
-    spring_gap_share: [1.2, 1.4, 1.6],
-    // Oil along an Ice section's floor: this long on each side of the pit
-    // (the run up to the pit stays plain).
-    ice_length: 8.0,
-    pillar_margin: 0.2,
-    pillar_bare: 0.3,
-    // Tunnels: a low ceiling over a stretch of floor that enemies hold.
-    // Length per band; the gap left over the tallest enemy in it per band
-    // (under the blob's size, so getting past without a fight means
-    // shrinking and crawling the ceiling); enemies stand at least this far
-    // in from its ends.
-    tunnel_length: [8.0, 10.0, 12.0],
-    tunnel_gap: [1.0, 0.9, 0.8],
-    tunnel_inset: 1.5,
-    // Ceiling crawls: pit width as a share of the room between landings,
-    // and the ceiling's height over the floor, per band.
-    ceiling_share: [0.45, 0.55, 0.7],
-    ceiling_clearance: [2.6, 2.4, 2.2],
-    ceiling_thickness: 1.0,
-    ceiling_overhang: 1.0,
-    // Steps: each rise as a share of the move's peak height (a jump, or a
-    // charged burst for Burst access), per band; platform widths per band;
-    // horizontal space between platforms per band.
-    step_share: [0.55, 0.7, 0.85],
-    step_width: [4.0, 3.0, 2.0],
-    step_gap: [0.5, 1.0, 1.5],
-    // A column hanging from the ceiling next to a ceiling hole, to stick to
-    // and climb up into the hole (Wall access to the top). Its foot is this
-    // far above the floor, per band.
-    column_width: 2.0,
-    column_clearance: [2.5, 2.9, 3.3],
-    // Hills: the slope's angle in degrees and the height, per band (steeper
-    // and taller is harder), with a flat top and the least height worth
-    // building (a hill that would be lower falls back to a traverse).
-    hill_angle: [15.0, 25.0, 35.0],
-    hill_height: [1.5, 2.5, 3.5],
-    hill_top: 1.5,
-    hill_min_height: 1.0,
-    // Bowls: width of the circular arc cut in the floor and how deep it
-    // goes (never deeper than the pit depth), per band.
-    bowl_width: [8.0, 10.0, 12.0],
-    bowl_depth: [1.0, 1.25, 1.5],
-    // Ramps up to a ledge instead of steps: the angle in degrees, per band.
-    ramp_angle: [25.0, 35.0, 45.0],
-    // Rounded corners where a floor meets a closed wall: the arc's radius
-    // and how many flat pieces build it. Which cells get them is the
-    // grammar's round_chance.
-    fillet_radius: 2.0,
-    // Arcs are bands round a circle; this much more thickness than the
-    // corner needs, so they overlap the ground they sit in.
-    arc_margin: 0.05,
-    // Bumps on a traverse: up to this many, this tall and wide at most.
-    bumps: 2,
-    bump_height: 1.0,
-    bump_width: (1.5, 4.0),
-    // Enemies stand at least this far apart and from openings.
-    enemy_spacing: 3.0,
-    // Reward slots float this high over the floor, this far in from an exit.
-    reward_height: 1.2,
-    reward_inset: 2.0,
-    // Placements tried per feature before falling back to a simpler one.
-    tries: 12,
-    // Free space kept above each platform and pit for the blob.
-    headroom: 1.5,
-    // Merged solids overlap their solid neighbours this much, so the blob
-    // rolls over seams between them without catching.
-    overlap: 0.25,
+    // The entry and exit: centre height above the floor and width.
+    socket_at: 1.5,
+    socket_width: 3.0,
+    // Where Tar starts: this far from the left edge and above the floor.
+    spawn_x: 2.5,
+    spawn_y: 1.0,
+    // Each number of a situation is drawn at its difficulty, moved by up to
+    // this much (0 to 1) either way.
+    spread: 0.15,
+    // Which dressing set the chunks suit, and who wrote them.
+    set: "desk",
+    generator: "situations-v1",
+    // Prop size: how wide a prop is on the floor and how tall.
+    prop_w: 0.6,
+    prop_h: 1.3,
+    // A dummy stands this high above the platform it is placed on.
+    dummy_lift: 0.6,
 )

@@ -12,15 +12,17 @@
 //! (a timed bounce, a kick) is a family of macros that differ in the press
 //! offset, in ticks.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tarborn_sim::moves::MoveKind;
+use tarborn_sim::props::WorldEvent;
 use tarborn_sim::{Event, EventName, Sim};
 
-use crate::ChunkError;
-use crate::tape::{Buttons, Tape};
+use crate::tape::{Buttons, Tape, intent, play_until};
+use crate::{ChunkError, Rng};
 
 const BUILT_IN_PARAMS: &str = include_str!("../../tarborn/assets/pcg/planner.ron");
 
@@ -53,13 +55,21 @@ pub struct Macro {
 impl Macro {
     /// What is held `k` ticks into the macro.
     pub fn buttons(&self, k: u64) -> Buttons {
-        let _ = k;
-        Buttons::NONE // W5
+        Buttons {
+            shrink: self.shrink.iter().any(|s| s.contains(k)),
+            expand: self.expand.iter().any(|s| s.contains(k)),
+            stick: self.stick,
+        }
     }
 
     /// Ticks until the last button comes up: the shortest the macro runs.
     pub fn len(&self) -> u64 {
-        0 // W5
+        self.shrink
+            .iter()
+            .chain(&self.expand)
+            .map(|s| s.to)
+            .max()
+            .unwrap_or(0)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -69,6 +79,15 @@ impl Macro {
     /// Whether the macro presses any button: moves other than rolling.
     pub fn uses_buttons(&self) -> bool {
         !self.shrink.is_empty() || !self.expand.is_empty()
+    }
+
+    /// The macro's behaviour without its name, to find duplicates.
+    fn script(&self) -> (Vec<i32>, &[Span], &[Span]) {
+        let stick = vec![
+            (self.stick.x * 100.0).round() as i32,
+            (self.stick.y * 100.0).round() as i32,
+        ];
+        (stick, &self.shrink, &self.expand)
     }
 }
 
@@ -96,8 +115,123 @@ pub struct LibraryParams {
 /// Moves that only ever happen on their own (a cling, a landing) are the
 /// plain stick macro, a push toward the surface.
 pub fn library(kinds: &[MoveKind], p: &LibraryParams) -> Vec<Macro> {
-    let _ = (kinds, p);
-    Vec::new() // W5
+    let tap = p.tap_ticks;
+    let mut out: Vec<Macro> = Vec::new();
+    let mut add = |name: String, kind, stick: Vec2, shrink: Vec<Span>, expand: Vec<Span>| {
+        out.push(Macro {
+            name,
+            kind,
+            stick,
+            shrink,
+            expand,
+        });
+    };
+    let held = |from: u64, to: u64| vec![Span { from, to }];
+    let side = |dir: f32| Vec2::new(dir, 0.0);
+    for &kind in kinds {
+        match kind {
+            // Pushing along a surface: a roll, or pressing into a wall.
+            MoveKind::Roll | MoveKind::Cling => {
+                for &d in &p.directions {
+                    add(format!("{kind:?}{d:+}"), kind, side(d), vec![], vec![]);
+                }
+            }
+            MoveKind::Hop => {
+                for &d in &p.directions {
+                    for &h in &p.shrink_holds {
+                        add(format!("Hop{d:+}/{h}"), kind, side(d), held(0, h), vec![]);
+                    }
+                }
+            }
+            MoveKind::Jump => {
+                for &d in &p.directions {
+                    add(format!("Jump{d:+}"), kind, side(d), vec![], held(0, tap));
+                }
+            }
+            MoveKind::HighJump => {
+                for &d in &p.directions {
+                    for &h in &p.shrink_holds {
+                        add(
+                            format!("HighJump{d:+}/{h}"),
+                            kind,
+                            side(d),
+                            held(0, h + tap),
+                            held(h, h + tap),
+                        );
+                    }
+                }
+            }
+            // Expand held in the air.
+            MoveKind::PinballBounce => {
+                for &d in &p.directions {
+                    for &h in &p.shrink_holds {
+                        add(
+                            format!("Pinball{d:+}/{h}"),
+                            kind,
+                            side(d),
+                            vec![],
+                            held(0, h),
+                        );
+                    }
+                }
+            }
+            MoveKind::TimedBounce | MoveKind::WallKick | MoveKind::CeilingKick => {
+                let up = if kind == MoveKind::CeilingKick {
+                    1.0
+                } else {
+                    0.0
+                };
+                for &d in &p.directions {
+                    for &o in &p.press_offsets {
+                        add(
+                            format!("{kind:?}{d:+}@{o}"),
+                            kind,
+                            Vec2::new(d, up),
+                            vec![],
+                            held(o, o + tap),
+                        );
+                    }
+                }
+            }
+            MoveKind::ShrinkBounce | MoveKind::ShrinkKick => {
+                for &d in &p.directions {
+                    for &o in &p.press_offsets {
+                        add(
+                            format!("{kind:?}{d:+}@{o}"),
+                            kind,
+                            side(d),
+                            held(0, o + tap),
+                            held(o, o + tap),
+                        );
+                    }
+                }
+            }
+            MoveKind::Lunge => {
+                for &d in &p.directions {
+                    add(format!("Lunge{d:+}"), kind, side(d), vec![], held(0, tap));
+                }
+            }
+            MoveKind::Slam => {
+                add(
+                    "Slam".to_string(),
+                    kind,
+                    Vec2::new(0.0, -p.stick_down),
+                    vec![],
+                    held(0, tap),
+                );
+            }
+        }
+    }
+    // Two moves can come down to the same buttons (a cling is a roll toward
+    // a wall): keep the first.
+    let mut seen = Vec::new();
+    out.retain(|m| {
+        let script = (m.script().0, m.shrink.clone(), m.expand.clone());
+        let fresh = !seen.contains(&script);
+        seen.push(script);
+        fresh
+    });
+    out
 }
 
 /// Tunables for the planner, from `assets/pcg/planner.ron`.
@@ -164,14 +298,15 @@ impl Goal {
     }
 
     pub fn reached(&self, sim: &Sim) -> bool {
-        let _ = sim;
-        false // W5
+        self.distance(sim) == 0.0
+            && (!self.contact || sim.blob.touching_count() > 0)
+            && sim.blob.velocity().length() <= self.max_speed
     }
 
     /// How far Tar's centre is from the goal region, 0 inside it.
     pub fn distance(&self, sim: &Sim) -> f32 {
-        let _ = sim;
-        f32::INFINITY // W5
+        let d = (sim.blob.center() - self.at).abs() - self.half;
+        d.max(Vec2::ZERO).length()
     }
 
     /// The same rules around another point.
@@ -220,24 +355,68 @@ impl Plan {
     }
 }
 
+#[derive(Clone)]
+struct Node {
+    sim: Sim,
+    tape: Tape,
+    tick: u64,
+    /// What was held on the last tick, so a new press can let go first.
+    last: Buttons,
+    visits: u32,
+    /// The moves done so far, so a solution's moves are known the moment it
+    /// reaches the goal.
+    moves: Vec<EventName>,
+}
+
+type Cell = (i32, i32, bool);
+
+fn cell_of(sim: &Sim, size: f32) -> Cell {
+    let c = sim.blob.center();
+    (
+        (c.x / size).floor() as i32,
+        (c.y / size).floor() as i32,
+        sim.blob.touching_count() > 0,
+    )
+}
+
 /// Moves each critter sideways by up to `jitter` metres and picks its
-/// facing at random. Seed 0 leaves the critters as they are. W5.
+/// facing at random. Seed 0 leaves the critters as they are.
 pub fn vary_enemies(sim: &mut Sim, seed: u64, jitter: f32) {
-    let _ = (sim, seed, jitter);
+    if seed == 0 {
+        return;
+    }
+    let mut rng = Rng::new(seed);
+    for enemy in &mut sim.critters.enemies {
+        enemy.pos.x += (rng.unit() * 2.0 - 1.0) * jitter;
+        enemy.facing = if rng.unit() < 0.5 { -1.0 } else { 1.0 };
+    }
 }
 
 /// Whether Tar met a critter this tick: hit one, was bumped by one, or
 /// lunged at one. A bot that never uses an enemy treats this as a dead end.
-/// W5.
 pub fn met_enemy(events: &[Event]) -> bool {
-    let _ = events;
-    false
+    events.iter().any(|e| {
+        let name = e.name().0;
+        matches!(e, Event::Hit(_)) || name == "Critter.KnockedOut" || name == "Move.Lunge"
+    })
 }
 
-/// Whether a hazard sent Tar back to the start this tick. W5.
+/// Whether a hazard sent Tar back to the start this tick.
 pub fn was_reset(events: &[Event]) -> bool {
-    let _ = events;
-    false
+    events
+        .iter()
+        .any(|e| matches!(e, Event::World(WorldEvent::Reset { .. })))
+}
+
+/// What became of one macro-action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Extended {
+    /// Still on the way.
+    Going,
+    /// Within reach of the goal; the tape ends at that tick.
+    Reached,
+    /// A dead end: a hazard reset Tar, or a bot that avoids enemies met one.
+    Lost,
 }
 
 /// Plans routes from a starting simulation to goals.
@@ -270,7 +449,11 @@ impl Planner {
     /// `sim` after `settle_ticks` with nothing held, so plans start from
     /// Tar at rest rather than one still dropping in at the spawn.
     pub fn settle(&self, sim: &Sim) -> Sim {
-        sim.clone() // W5
+        let mut sim = sim.clone();
+        for _ in 0..self.params.settle_ticks {
+            sim.step(&intent(Buttons::NONE, Buttons::NONE));
+        }
+        sim
     }
 
     /// A goal at `at`, with the arrival rules from the parameters.
@@ -284,25 +467,171 @@ impl Planner {
     }
 
     /// Searches for up to `solutions` distinct tapes that take Tar in
-    /// `start` to `goal`, then checks each against enemy variations. W5.
+    /// `start` to `goal`, then checks each against enemy variations.
     pub fn plan(&self, start: &Sim, goal: Goal) -> Plan {
-        self.search(start, goal, Buttons::NONE)
+        let mut plan = self.search(start, goal, Buttons::NONE);
+        plan.solutions = std::mem::take(&mut plan.solutions)
+            .into_iter()
+            .map(|s| self.verify(start, goal, s))
+            .collect();
+        plan
     }
 
     /// The search alone, without checking enemy variations: up to
     /// `solutions` distinct tapes from `start`, where `last` was held on the
-    /// tick before. Pass rates are left at 0. W5.
+    /// tick before. Pass rates are left at 0.
     pub fn search(&self, start: &Sim, goal: Goal, last: Buttons) -> Plan {
-        let _ = (start, goal, last);
-        Plan {
-            closest: f32::INFINITY,
+        let p = &self.params;
+        let mut rng = Rng::new(0x7a7b_0123);
+        let mut archive: BTreeMap<Cell, Node> = BTreeMap::new();
+        archive.insert(
+            cell_of(start, p.cell),
+            Node {
+                sim: start.clone(),
+                tape: Tape::new(),
+                tick: 0,
+                last,
+                visits: 0,
+                moves: Vec::new(),
+            },
+        );
+        let mut plan = Plan {
+            closest: goal.distance(start),
             ..Plan::default()
+        };
+        let mut found: Vec<Solution> = Vec::new();
+        let score = |n: &Node| {
+            goal.distance(&n.sim) + p.time_weight * n.tick as f32 + p.visit_weight * n.visits as f32
+        };
+
+        for iteration in 0..p.iterations {
+            plan.iterations = iteration + 1;
+            // Pick the cells to expand.
+            let mut ranked: Vec<(f32, Cell)> =
+                archive.iter().map(|(c, n)| (score(n), *c)).collect();
+            ranked.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            let mut picks: Vec<Cell> = ranked.iter().take(p.beam).map(|(_, c)| *c).collect();
+            let rest: Vec<Cell> = ranked.iter().skip(p.beam).map(|(_, c)| *c).collect();
+            for _ in 0..p.explore.min(rest.len()) {
+                let c = rest[rng.below(rest.len())];
+                if !picks.contains(&c) {
+                    picks.push(c);
+                }
+            }
+
+            for cell in picks {
+                let Some(parent) = archive.get_mut(&cell) else {
+                    continue;
+                };
+                parent.visits += 1;
+                let parent = parent.clone();
+                if parent.tick >= p.tick_budget {
+                    continue;
+                }
+                for m in &self.macros {
+                    for &duration in &p.durations {
+                        let mut node = parent.clone();
+                        node.visits = 0;
+                        let outcome = self.extend(&mut node, m, duration, goal);
+                        if outcome == Extended::Lost {
+                            continue;
+                        }
+                        plan.closest = plan.closest.min(goal.distance(&node.sim));
+                        if outcome == Extended::Reached {
+                            add_distinct(
+                                &mut found,
+                                Solution {
+                                    tape: node.tape,
+                                    ticks: node.tick,
+                                    moves: node.moves,
+                                    pass_rate: 0.0,
+                                },
+                            );
+                            continue;
+                        }
+                        let key = cell_of(&node.sim, p.cell);
+                        let better = archive.get(&key).is_none_or(|old| node.tick < old.tick);
+                        if better {
+                            archive.insert(key, node);
+                        }
+                    }
+                }
+            }
+            plan.cells = archive.len();
+            if found.len() >= p.solutions {
+                break;
+            }
         }
+
+        found.sort_by_key(|s| s.ticks);
+        found.truncate(p.solutions);
+        plan.solutions = found;
+        plan
     }
 
-    /// Replays a solution on every enemy variation, for its pass rate. W5.
-    pub fn verify(&self, start: &Sim, goal: Goal, solution: Solution) -> Solution {
-        let _ = (start, goal);
+    /// Runs one macro-action on `node`, a tick at a time.
+    fn extend(&self, node: &mut Node, m: &Macro, duration: u64, goal: Goal) -> Extended {
+        let p = &self.params;
+        let run_for = duration.max(m.len());
+        // A press straight after one held on needs a tick let go to count.
+        let release = u64::from(
+            (m.buttons(0).expand && node.last.expand) || (m.buttons(0).shrink && node.last.shrink),
+        );
+        for k in 0..run_for + release {
+            if node.tick >= p.tick_budget {
+                break;
+            }
+            let buttons = if k < release {
+                Buttons::stick(m.stick)
+            } else {
+                m.buttons(k - release)
+            };
+            if buttons != node.last || node.tape.changes.is_empty() {
+                node.tape.set(node.tick, buttons);
+            }
+            let events = node.sim.step(&intent(buttons, node.last));
+            node.moves.extend(
+                events
+                    .iter()
+                    .filter(|e| matches!(e, Event::Move(_)))
+                    .map(Event::name),
+            );
+            node.last = buttons;
+            node.tick += 1;
+            if was_reset(&events) || (self.avoid_enemies && met_enemy(&events)) {
+                return Extended::Lost;
+            }
+            if goal.reached(&node.sim) {
+                return Extended::Reached;
+            }
+        }
+        Extended::Going
+    }
+
+    /// Replays a solution on every enemy variation, for its pass rate.
+    pub fn verify(&self, start: &Sim, goal: Goal, mut solution: Solution) -> Solution {
+        let p = &self.params;
+        let seeds = p.enemy_seeds.max(1);
+        let mut passed = 0;
+        for seed in 0..seeds {
+            let mut sim = start.clone();
+            vary_enemies(&mut sim, seed, p.enemy_jitter);
+            let ticks = solution.ticks + p.replay_slack;
+            play_until(&mut sim, &solution.tape, ticks, |s| goal.reached(s));
+            if goal.reached(&sim) {
+                passed += 1;
+            }
+        }
+        solution.pass_rate = passed as f32 / seeds as f32;
         solution
+    }
+}
+
+/// Keeps the quickest solution for each distinct sequence of moves.
+fn add_distinct(found: &mut Vec<Solution>, solution: Solution) {
+    match found.iter_mut().find(|s| s.moves == solution.moves) {
+        Some(old) if solution.ticks < old.ticks => *old = solution,
+        Some(_) => {}
+        None => found.push(solution),
     }
 }

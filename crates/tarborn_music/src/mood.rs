@@ -5,7 +5,8 @@
 //! by name, windups, the combo). [`Mood`] turns it into:
 //! - **intensity** (0..1): the strongest engaged enemy's state weight, plus
 //!   a little per extra engaged enemy, at least `combo_floor` while a combo
-//!   runs, plus some of the danger. It rises fast and falls slowly.
+//!   runs, at least `fuel_weight` times the fuel meter, plus some of the danger.
+//!   It rises fast and falls slowly.
 //! - **danger** (0..1): enemies winding up an attack.
 
 use serde::{Deserialize, Serialize};
@@ -24,6 +25,8 @@ pub struct MoodParams {
     pub crowd_max: f32,
     /// Intensity kept while the player's combo runs.
     pub combo_floor: f32,
+    /// Intensity per unit of fuel (0..1): the meter's floor under the rest.
+    pub fuel_weight: f32,
     /// Danger per enemy winding up an attack, up to 1 in all.
     pub windup_weight: f32,
     /// Share of the danger added to the intensity.
@@ -54,6 +57,7 @@ impl Default for MoodParams {
             crowd: 0.1,
             crowd_max: 0.3,
             combo_floor: 0.75,
+            fuel_weight: 1.0,
             windup_weight: 0.3,
             danger_mix: 0.3,
             rise: 0.3,
@@ -71,6 +75,8 @@ pub struct Scene {
     pub windups: u32,
     /// Hits in the running combo.
     pub combo: u32,
+    /// How full the fuel meter is, 0..1.
+    pub fuel: f32,
 }
 
 /// The smoothed mood.
@@ -99,6 +105,7 @@ impl Mood {
         if scene.combo > 0 {
             intensity = intensity.max(p.combo_floor);
         }
+        intensity = intensity.max(p.fuel_weight * scene.fuel.clamp(0.0, 1.0));
         intensity += p.danger_mix * danger;
         (intensity.clamp(0.0, 1.0), danger)
     }
@@ -115,5 +122,39 @@ impl Mood {
         self.intensity += (target - self.intensity) * k;
         self.danger = danger;
         self.target = target;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_fuel_meter_sets_a_floor_under_everything_else() {
+        let p = MoodParams::default();
+        let at = |fuel: f32, combo: u32| {
+            Mood::judge(
+                &Scene {
+                    fuel,
+                    combo,
+                    ..Scene::default()
+                },
+                &p,
+            )
+            .0
+        };
+        assert_eq!(
+            at(0.0, 0),
+            0.0,
+            "an empty meter and nothing going on is calm"
+        );
+        assert!(at(0.5, 0) < at(1.0, 0));
+        assert_eq!(
+            at(0.2, 3),
+            p.combo_floor,
+            "a combo's floor holds above a low meter"
+        );
+        assert_eq!(at(1.0, 3), 1.0, "a full meter beats the combo floor");
+        assert_eq!(at(7.0, 0), at(1.0, 0), "the meter is clamped to 0..1");
     }
 }

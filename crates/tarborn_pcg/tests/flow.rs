@@ -62,7 +62,6 @@ fn mv(kind: MoveKind) -> Event {
 }
 
 #[test]
-#[ignore = "W5.3"]
 fn speed_kept_is_the_mean_speed_as_a_share_of_full_speed() {
     let half = FlowReport::of(&run(&[(Motion::Rolling, 100)], 5.0), &params());
     assert!((half.speed_kept - 0.5).abs() < 1e-4, "{}", half.speed_kept);
@@ -79,7 +78,6 @@ fn speed_kept_is_the_mean_speed_as_a_share_of_full_speed() {
 }
 
 #[test]
-#[ignore = "W5.3"]
 fn the_run_reports_its_length_in_seconds() {
     let r = FlowReport::of(&run(&[(Motion::Rolling, 240)], 5.0), &params());
     assert!(
@@ -90,7 +88,6 @@ fn the_run_reports_its_length_in_seconds() {
 }
 
 #[test]
-#[ignore = "W5.3"]
 fn a_stop_is_standing_still_after_moving_for_long_enough() {
     use Motion::*;
     // The rest at the start and at the end are not stops; the short pause
@@ -111,7 +108,6 @@ fn a_stop_is_standing_still_after_moving_for_long_enough() {
 }
 
 #[test]
-#[ignore = "W5.3"]
 fn stops_are_counted_per_minute_of_play() {
     use Motion::*;
     let r = run(
@@ -128,7 +124,6 @@ fn stops_are_counted_per_minute_of_play() {
 }
 
 #[test]
-#[ignore = "W5.3"]
 fn being_sent_back_by_a_hazard_is_a_stop() {
     let mut r = run(&[(Motion::Rolling, 100)], 5.0);
     r.events.push((
@@ -141,7 +136,6 @@ fn being_sent_back_by_a_hazard_is_a_stop() {
 }
 
 #[test]
-#[ignore = "W5.3"]
 fn chain_potential_is_the_most_fuel_the_run_reached() {
     let mut r = run(&[(Motion::Rolling, 4)], 5.0);
     for (s, fuel) in r.samples.iter_mut().zip([0.1, 0.6, 0.3, 0.2]) {
@@ -151,7 +145,6 @@ fn chain_potential_is_the_most_fuel_the_run_reached() {
 }
 
 #[test]
-#[ignore = "W5.3"]
 fn variety_is_the_entropy_of_the_moves_over_the_most_it_could_be() {
     let mut r = run(&[(Motion::Rolling, 10)], 5.0);
     assert_eq!(variety(&r, &params()), 0.0, "no moves, no variety");
@@ -178,7 +171,6 @@ fn variety_is_the_entropy_of_the_moves_over_the_most_it_could_be() {
 }
 
 #[test]
-#[ignore = "W5.3"]
 fn a_bounce_run_has_no_stops_and_a_pit_adds_them() {
     // The same tape on two halls: roll right, jump every 40 ticks.
     let mut tape = Tape::new().at(0, Buttons::stick(Vec2::X));
@@ -239,7 +231,6 @@ fn report(
 }
 
 #[test]
-#[ignore = "W5.3"]
 fn a_perfect_run_is_top_grade_and_an_empty_one_the_bottom() {
     let g = GradeTable::default();
     let best = report(1.0, 0.0, 1.0, 1.0, g.par_speed);
@@ -250,7 +241,6 @@ fn a_perfect_run_is_top_grade_and_an_empty_one_the_bottom() {
 }
 
 #[test]
-#[ignore = "W5.3"]
 fn grades_are_flow_first_and_speed_second() {
     let g = GradeTable::default();
     // Smooth but unhurried against hurried but jerky.
@@ -270,7 +260,6 @@ fn grades_are_flow_first_and_speed_second() {
 }
 
 #[test]
-#[ignore = "W5.3"]
 fn more_stops_never_help_the_flow_score() {
     let g = GradeTable::default();
     let mut last = g.flow_score(&report(0.8, 0.0, 0.5, 0.5, 8.0));

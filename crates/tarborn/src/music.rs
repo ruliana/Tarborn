@@ -38,7 +38,7 @@ use tarborn_music::style::Style;
 use tarborn_music::telemetry::{BarLog, HitLog, MuteLog, Rating, RunLog};
 use tarborn_music::{MoveStrength, MusicFile, PatchBank, PlayerMove, from_ron};
 use tarborn_sfx::soft_limit;
-use tarborn_sim::{BeatClock, BeatSnap, DT, Event, Sim, TICKS_PER_SECOND};
+use tarborn_sim::{BeatClock, DT, Event, Sim, TICKS_PER_SECOND};
 // The wall and monotonic clocks: std's panic in the browser, these don't.
 use web_time::{Instant, SystemTime as WallClock};
 
@@ -133,8 +133,6 @@ pub struct MusicCues {
     restarted: bool,
     /// Tempo and meter the music wants the clock at.
     tempo: Option<(f32, u32)>,
-    /// How enemy windups line up with the beat.
-    beat_snap: BeatSnap,
     /// How tense the moment is, followed tick by tick from the sim.
     pub mood: Mood,
     mood_params: MoodParams,
@@ -170,13 +168,14 @@ pub fn move_of(
     Some((m.hit.clone(), strength))
 }
 
-/// What the music sees of the sim: critters on screen (none until W3) and
-/// the chain.
+/// What the music sees of the sim: critters on screen (none until W3), the
+/// chain and the fuel meter.
 pub fn scene(sim: &Sim) -> Scene {
     Scene {
         windups: 0,
         enemies: Vec::new(),
         combo: u32::try_from(sim.chain.len()).unwrap_or(u32::MAX),
+        fuel: sim.fuel.level,
     }
 }
 
@@ -580,11 +579,6 @@ impl Music {
         }
         cues.mood_params = file.mood.clone();
         cues.player_moves = file.player_moves.clone();
-        cues.beat_snap = BeatSnap {
-            enabled: file.beat_snap.enabled,
-            max_shift: file.beat_snap.max_shift,
-            grid: file.beat_snap.grid,
-        };
         self.file = file;
         self.set_tempo(cues);
     }
@@ -734,6 +728,7 @@ fn reload_music(time: Res<Time>, mut music: ResMut<Music>, mut cues: ResMut<Musi
 
 /// The music style a dressing set plays: its name in lower case ("Forest"
 /// plays `styles/forest.ron`).
+#[cfg(test)]
 pub fn style_for_set(set: &str) -> String {
     set.trim().to_lowercase()
 }
@@ -747,7 +742,7 @@ fn follow_stage(
     let Some(dressing) = dressing else {
         return;
     };
-    let name = &style_for_set(&dressing.set().name);
+    let name = &dressing.set().music_style();
     if music.stage_style.as_ref() == Some(name) {
         return;
     }
@@ -1105,7 +1100,6 @@ mod tests {
         assert!(file.click.bpm > 0.0);
         assert!(file.stream.lookahead > 0.0);
         assert!(!file.click.downbeat.layers.is_empty());
-        assert!(file.beat_snap.enabled && file.beat_snap.max_shift > 0.0);
     }
 
     #[test]
@@ -1185,7 +1179,12 @@ mod tests {
                 .find_map(|l| l.trim().strip_prefix("name:"))
                 .and_then(|v| v.split('"').nth(1))
                 .unwrap_or_else(|| panic!("{} has no name", path.display()));
-            let style = style_for_set(name);
+            // A set may borrow another band: `music: Some("forest")`.
+            let borrowed = text
+                .lines()
+                .find_map(|l| l.trim().strip_prefix("music: Some("))
+                .and_then(|v| v.split('"').nth(1));
+            let style = borrowed.map_or_else(|| style_for_set(name), str::to_owned);
             let band = Band::new(&file, &style).unwrap_or_else(|e| panic!("set {name}: {e}"));
             assert_eq!(band.director.style().name, style);
             sets += 1;
@@ -1462,7 +1461,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W7.8"]
     fn every_move_but_the_roll_is_a_drum_hit_in_every_kit() {
         let file: MusicFile = from_ron(BUILT_IN).unwrap();
         let sim = Sim::new(Level::default(), Vec2::ZERO);
@@ -1481,7 +1479,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W7.8"]
     fn the_events_beyond_moves_that_drum_are_in_the_kits_too() {
         let file: MusicFile = from_ron(BUILT_IN).unwrap();
         let sim = Sim::new(Level::default(), Vec2::ZERO);
@@ -1514,7 +1511,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W7.9"]
     fn the_band_follows_the_fuel() {
         let file: MusicFile = from_ron(BUILT_IN).unwrap();
         let empty = intensity_at(0.0);
@@ -1532,7 +1528,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W7.10"]
     fn drum_hits_for_the_new_events_round_trip_through_the_run_log() {
         let file: MusicFile = from_ron(BUILT_IN).unwrap();
         let sim = Sim::new(Level::default(), Vec2::ZERO);

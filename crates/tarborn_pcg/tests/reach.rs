@@ -37,7 +37,6 @@ fn lands(model: &ReachModel, name: &str, gap: f32, dy: f32) -> bool {
 }
 
 #[test]
-#[ignore = "W5.6"]
 fn the_model_measures_every_move_in_the_file() {
     let model = ReachModel::standard();
     assert_eq!(model.moves.len(), model.params.moves.len());
@@ -62,7 +61,6 @@ fn the_model_measures_every_move_in_the_file() {
 }
 
 #[test]
-#[ignore = "W5.6"]
 fn reach_agrees_with_the_simulation() {
     let model = ReachModel::standard();
     let tolerance = 0.85;
@@ -98,7 +96,6 @@ fn reach_agrees_with_the_simulation() {
 }
 
 #[test]
-#[ignore = "W5.6"]
 fn a_hop_is_lower_than_a_jump_which_is_lower_than_a_high_jump() {
     let model = ReachModel::standard();
     let (hop, jump, high) = (
@@ -113,7 +110,6 @@ fn a_hop_is_lower_than_a_jump_which_is_lower_than_a_high_jump() {
 }
 
 #[test]
-#[ignore = "W5.6"]
 fn a_run_up_carries_a_jump_further() {
     let model = ReachModel::standard();
     assert!(model.reach("run_jump", 0.0) > model.reach("jump", 0.0));
@@ -121,7 +117,6 @@ fn a_run_up_carries_a_jump_further() {
 }
 
 #[test]
-#[ignore = "W5.6"]
 fn the_envelope_never_grows_with_height() {
     let model = ReachModel::standard();
     assert!(model.peak("jump") > 0.5, "the model measured something");

@@ -1,83 +1,44 @@
+// The training room: a floor with a step and a ledge, a pit of water to jump
+// (touching it sends you back to the start), flammable props to burn on the
+// way (paper, web, leaf, cloth, rope) and a dummy that goes out in one hit.
+// Entry on the left, exit on the right.
 (
+    format: 2,
     id: "training",
-    meta: (
-        seed: 0,
-        derivation: "",
-        generator: "hand-built",
-        set: None,
-    ),
+    meta: (generator: "hand-built"),
     bounds: ((-21.0, -2.0), (21.0, 13.0)),
-    solids: [
-        Rect((-20.0, -2.0), (20.0, 0.0)),
-        Rect((-21.0, -2.0), (-20.0, 12.0)),
-        Rect((20.0, -2.0), (21.0, 12.0)),
+    features: [
+        // Floor in two parts with a pit between them.
+        Rect((-21.0, -2.0), (8.0, 0.0)),
+        Rect((12.0, -2.0), (21.0, 0.0)),
+        Rect((8.0, -2.0), (12.0, -1.5)),
+        Water([(8.0, -1.5), (12.0, -1.5), (12.0, 0.0), (8.0, 0.0)]),
+        // Walls and ceiling, open at floor level for the entry and the exit.
+        Rect((-21.0, 3.0), (-20.0, 12.0)),
+        Rect((20.0, 3.0), (21.0, 12.0)),
         Rect((-21.0, 12.0), (21.0, 13.0)),
-        Poly([
-            (4.0, 0.0),
-            (12.0, 0.0),
-            (12.0, 4.0),
-        ]),
-        Rect((12.0, 0.0), (20.0, 4.0)),
-        Rect((-12.0, 5.0), (-6.0, 5.5)),
-        Rect((-4.0, 0.0), (-3.0, 8.0)),
+        // A step, a high ledge and a wall to kick off.
+        Ramp(from: (-8.0, 0.0), to: (-5.0, 1.5), base: 0.0),
+        Rect((-5.0, 0.0), (-3.0, 1.5)),
+        Rect((-14.0, 5.0), (-8.0, 5.5)),
+        Rect((14.0, 0.0), (15.0, 8.0)),
     ],
-    hazards: [
-        Rect((-19.0, 0.0), (-15.0, 0.3)),
+    props: [
+        (shape: Rect((-18.0, 0.0), (-17.5, 1.6)), material: "paper"),
+        (shape: Rect((-16.0, 0.0), (-15.0, 1.4)), material: "web"),
+        (shape: Rect((-12.5, 5.5), (-11.5, 6.6)), material: "leaf"),
+        (shape: Rect((-1.0, 0.0), (0.0, 2.4)), material: "cloth"),
+        (shape: Rect((16.5, 0.0), (17.0, 3.0)), material: "rope"),
     ],
-    enemies: [
-        (
-            kind: Guard,
-            at: (-8.0, 0.6),
-            facing: 1.0,
-            state: Unaware,
-        ),
-        (
-            kind: Grub,
-            at: (-9.0, 5.85),
-            facing: 1.0,
-            state: Unaware,
-        ),
-        (
-            kind: Dummy,
-            at: (6.0, 0.6),
-            facing: 1.0,
-            state: Unaware,
-        ),
-        (
-            kind: Guard,
-            at: (16.0, 4.6),
-            facing: 1.0,
-            state: Unaware,
-        ),
-        (
-            kind: Grub,
-            at: (2.5, 0.35),
-            facing: 1.0,
-            state: Unaware,
-        ),
-        (
-            kind: Spitter,
-            at: (-10.5, 5.95),
-            facing: 1.0,
-            state: Unaware,
-        ),
-        (
-            kind: Skitter,
-            at: (-13.0, 0.3),
-            facing: 1.0,
-            state: Unaware,
-        ),
-        (
-            kind: Brute,
-            at: (18.5, 4.9),
-            facing: 1.0,
-            state: Unaware,
-        ),
+    situations: ["slam pit", "bounce run"],
+    enemies: [(kind: Dummy, at: (4.0, 0.6), facing: 1.0, state: Unaware)],
+    sockets: [
+        (side: Left, at: 1.5, width: 3.0, kind: Walk, gate: Entry),
+        (side: Right, at: 1.5, width: 3.0, kind: Walk, gate: Exit),
     ],
-    sockets: [],
-    reward_slots: [],
-    routes: [],
-    spawn: Some((0.0, 2.0)),
-    view: None,
-    waves: [],
+    spawn: Some((-18.5, 1.0)),
+    notices: [
+        (at: (-19.0, 0.0), title: "Burn", text: "Run through paper and webs.\nThey catch fire and feed you.", points: (1.0, 0.0), reach: 3.0),
+        (at: (6.5, 0.0), title: "Water", text: "Water sends you back to the start.\nJump the pit.", points: (1.0, 0.0), reach: 3.0),
+    ],
 )

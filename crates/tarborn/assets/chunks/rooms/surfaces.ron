@@ -1,20 +1,16 @@
-// The surfaces room: every kind of surface property to try. Oil along the
-// floor on the left (nothing grips it, nothing pushes off it, nothing slows
-// you), a slick wall, cushions on the floor and on a block on the right.
-// Written with features, so the chunk editor opens it as it stands.
+// The surfaces room: every kind of surface to try. Oil along the floor on
+// the left (nothing holds it, nothing pushes off it), a slick wall,
+// cushions on the floor and on a block on the right, spikes and a pool of
+// water. Written with features, so the chunk editor opens it as it stands.
 (
+    format: 2,
     id: "surfaces",
-    meta: (
-        seed: 0,
-        derivation: "",
-        generator: "hand-built",
-        set: None,
-    ),
+    meta: (generator: "hand-built"),
     bounds: ((-21.0, -2.0), (21.0, 15.0)),
     features: [
-        Rect((-20.0, -2.0), (20.0, 0.0)),
-        Rect((-21.0, -2.0), (-20.0, 15.0)),
-        Rect((20.0, -2.0), (21.0, 15.0)),
+        Rect((-21.0, -2.0), (21.0, 0.0)),
+        Rect((-21.0, 3.0), (-20.0, 14.0)),
+        Rect((20.0, 3.0), (21.0, 14.0)),
         Rect((-21.0, 14.0), (21.0, 15.0)),
         Rect((-20.0, 0.0), (-17.0, 12.0)),
         Rect((12.0, 0.0), (18.0, 4.0)),
@@ -25,8 +21,11 @@
         Surface(property: Bouncy, path: [(10.0, 0.0), (4.0, 0.0)]),
         Surface(property: Bouncy, path: [(18.0, 4.0), (12.0, 4.0)]),
         Surface(property: Spikes, path: [(20.0, 0.0), (18.0, 0.0)]),
+        Water([(-2.0, 0.0), (2.0, 0.0), (2.0, 0.8), (-2.0, 0.8)]),
     ],
-    enemies: [],
-    sockets: [],
-    spawn: Some((-2.0, 1.0)),
+    sockets: [
+        (side: Left, at: 1.5, width: 3.0, kind: Walk, gate: Entry),
+        (side: Right, at: 1.5, width: 3.0, kind: Walk, gate: Exit),
+    ],
+    spawn: Some((-14.0, 1.0)),
 )

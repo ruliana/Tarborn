@@ -12,7 +12,9 @@ use std::path::Path;
 use crate::feature::{self, Feature};
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
+use tarborn_sim::hazard::{Hazard, HazardRegion};
 use tarborn_sim::level::Edge;
+use tarborn_sim::props::{MaterialSet, Prop};
 use tarborn_sim::{Level, Sim, Solid, SurfaceKind};
 
 /// The built-in chunk parameters, used when the file on disk can't be read.
@@ -396,8 +398,7 @@ pub struct PropSlot {
 /// A self-contained piece of level.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Chunk {
-    /// The format version: [`CHUNK_FORMAT`].
-    #[serde(default)]
+    /// The format version: [`CHUNK_FORMAT`]. A file without it is refused.
     pub format: u32,
     pub id: String,
     #[serde(default)]
@@ -513,6 +514,7 @@ impl Chunk {
         let built = feature::compile(&self.features, params);
         self.solids = built.solids.into_iter().map(|(_, s)| s).collect();
         self.hazards = built.hazards.into_iter().map(|(_, s)| s).collect();
+        self.water = built.water.into_iter().map(|(_, s)| s).collect();
         self.coats = built
             .coats
             .into_iter()
@@ -532,11 +534,12 @@ impl Chunk {
             Shape::Curved(v, b) => Feature::Curved(v.clone(), b.clone()),
         });
         let hazards = self.hazards.iter().map(|s| Feature::Hazard(s.vertices()));
+        let water = self.water.iter().map(|s| Feature::Water(s.vertices()));
         let coats = self
             .coats
             .iter()
             .map(|c| Feature::Patch(c.kind, c.shape.vertices()));
-        self.features = ground.chain(hazards).chain(coats).collect();
+        self.features = ground.chain(hazards).chain(water).chain(coats).collect();
     }
 
     /// Reads, parses and validates a chunk file.
@@ -559,6 +562,7 @@ impl Chunk {
         if !written.features.is_empty() {
             written.solids.clear();
             written.hazards.clear();
+            written.water.clear();
             written.coats.clear();
         }
         let mut text = ron::ser::to_string_pretty(&written, config).expect("chunks serialise");
@@ -570,6 +574,12 @@ impl Chunk {
     /// problem found.
     pub fn validate(&self, params: &ChunkParams) -> Result<(), ChunkError> {
         let mut problems = Vec::new();
+        if self.format != CHUNK_FORMAT {
+            problems.push(format!(
+                "format {} is not {CHUNK_FORMAT}; old chunk files are not migrated",
+                self.format
+            ));
+        }
         let (min, max) = self.bounds;
         if !(min.x < max.x && min.y < max.y) {
             problems.push(format!("bounds {min} to {max} are empty"));
@@ -578,6 +588,7 @@ impl Chunk {
         for (what, shapes) in [
             ("solid", &self.solids),
             ("hazard", &self.hazards),
+            ("water", &self.water),
             ("coat", &coats),
         ] {
             for (i, shape) in shapes.iter().enumerate() {
@@ -662,6 +673,37 @@ impl Chunk {
                 problems.push(format!("socket {i} is blocked by a solid"));
             }
         }
+        for (gate, name) in [(Gate::Entry, "entry"), (Gate::Exit, "exit")] {
+            let n = self.sockets.iter().filter(|s| s.gate == gate).count();
+            if n != 1 {
+                problems.push(format!("needs exactly one {name} socket, has {n}"));
+            }
+        }
+        let materials = MaterialSet::built_in();
+        for (i, prop) in self.props.iter().enumerate() {
+            if materials.get(&prop.material).is_none() {
+                problems.push(format!(
+                    "prop {i} is made of {}, which is not in materials.ron",
+                    prop.material
+                ));
+            }
+            match check_shape(&prop.shape, params) {
+                Err(e) => problems.push(format!("prop {i}: {e}")),
+                Ok(()) => {
+                    let (lo, hi) = prop.shape.solid().bounds();
+                    if !in_bounds(lo) || !in_bounds(hi) {
+                        problems.push(format!("prop {i} is outside the bounds"));
+                    }
+                }
+            }
+        }
+        for (i, name) in self.situations.iter().enumerate() {
+            if name.trim().is_empty() {
+                problems.push(format!("situation {i} has no name"));
+            } else if self.situations[..i].contains(name) {
+                problems.push(format!("situation {name} is listed twice"));
+            }
+        }
         for (i, via) in self.via.iter().enumerate() {
             if via.from >= self.sockets.len() || via.to >= self.sockets.len() {
                 problems.push(format!("checkpoint {i} names a socket that doesn't exist"));
@@ -685,8 +727,18 @@ impl Chunk {
         }
     }
 
-    /// The static geometry.
+    /// The static geometry, props and hazards. Tar starts again at the
+    /// chunk's start point after a hazard.
     pub fn level(&self) -> Level {
+        let zones = |shapes: &[Shape], hazard| {
+            shapes
+                .iter()
+                .map(move |s| HazardRegion {
+                    hazard,
+                    shape: s.solid(),
+                })
+                .collect::<Vec<_>>()
+        };
         Level {
             solids: self
                 .solids
@@ -698,8 +750,38 @@ impl Chunk {
                         .map(|c| c.shape.solid().with_surface(c.kind)),
                 )
                 .collect(),
-            ..Level::default()
+            props: self
+                .props
+                .iter()
+                .enumerate()
+                .map(|(i, p)| Prop::new(i as u32, p.shape.solid(), &p.material))
+                .collect(),
+            hazards: [
+                zones(&self.hazards, Hazard::Spikes),
+                zones(&self.water, Hazard::Water),
+            ]
+            .concat(),
+            start: self.start_point(),
         }
+    }
+
+    /// Where Tar starts: the spawn point, or just inside the entry, or the
+    /// middle of the chunk.
+    pub fn start_point(&self) -> Vec2 {
+        self.spawn.unwrap_or_else(|| {
+            let entry = self
+                .sockets
+                .iter()
+                .find(|s| s.gate == Gate::Entry)
+                .or(self.sockets.first());
+            match entry {
+                Some(socket) => {
+                    let (a, b) = socket.ends(self.bounds);
+                    (a + b) * 0.5 + socket.inward()
+                }
+                None => (self.bounds.0 + self.bounds.1) * 0.5,
+            }
+        })
     }
 
     /// This chunk with every socket closed by a [`Socket::plug`], played as a
@@ -717,29 +799,23 @@ impl Chunk {
     /// A simulation of this chunk played on its own, starting at its spawn
     /// point (or the middle of its first socket, or its centre).
     pub fn sim(&self) -> Sim {
-        let spawn = self.spawn.unwrap_or_else(|| match self.sockets.first() {
-            Some(socket) => {
-                let (a, b) = socket.ends(self.bounds);
-                (a + b) * 0.5 + socket.inward()
-            }
-            None => (self.bounds.0 + self.bounds.1) * 0.5,
-        });
-        self.sim_at(spawn)
+        self.sim_at(self.start_point())
     }
 
     /// This chunk played on its own: entry and exit walled off so Tar can't
     /// leave.
-    // W4.1 stub.
-    pub fn standalone(&self, _params: &ChunkParams) -> Chunk {
-        self.clone()
+    pub fn standalone(&self, params: &ChunkParams) -> Chunk {
+        self.sealed(params.plug)
     }
 
     /// A simulation of this chunk with the blob starting at `spawn`.
     pub fn sim_at(&self, spawn: Vec2) -> Sim {
-        // Hazards, waves and the view are not instantiated yet (hazards come
-        // back with W4). Of the enemy slots only the dummy exists so far;
-        // its slot position is where its feet stand.
-        let mut sim = Sim::new(self.level(), spawn);
+        // Waves and the view are not instantiated yet. Of the enemy slots
+        // only the dummy exists so far; its slot position is where its feet
+        // stand.
+        let mut level = self.level();
+        level.start = spawn;
+        let mut sim = Sim::new(level, spawn);
         for slot in self.enemies.iter().filter(|s| s.kind == EnemyKind::Dummy) {
             if let Some(id) = sim.critters.spawn("dummy", slot.at) {
                 sim.critters.enemies[id].facing = slot.facing.signum();

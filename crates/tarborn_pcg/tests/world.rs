@@ -46,14 +46,12 @@ fn a_format_2_chunk_with_an_entry_and_an_exit_is_valid() {
 }
 
 #[test]
-#[ignore = "W4.2"]
 fn a_file_without_a_format_is_refused_not_migrated() {
     let old = r#"(id: "old", bounds: ((0.0, 0.0), (20.0, 10.0)), solids: [Rect((0.0, 0.0), (20.0, 1.0))])"#;
     assert!(Chunk::from_ron(old).is_err());
 }
 
 #[test]
-#[ignore = "W4.2"]
 fn a_file_of_another_format_is_refused() {
     let text = text_with(BOTH, "").replace("format: 2", "format: 1");
     let c = Chunk::from_ron(&text);
@@ -65,7 +63,6 @@ fn a_file_of_another_format_is_refused() {
 }
 
 #[test]
-#[ignore = "W4.2"]
 fn a_chunk_needs_an_entry() {
     let c = Chunk::from_ron(&text_with(
         "(side: Right, at: 3.0, width: 3.0, kind: Walk, gate: Exit)",
@@ -76,7 +73,6 @@ fn a_chunk_needs_an_entry() {
 }
 
 #[test]
-#[ignore = "W4.2"]
 fn a_chunk_needs_an_exit() {
     let c = Chunk::from_ron(&text_with(
         "(side: Left, at: 3.0, width: 3.0, kind: Walk, gate: Entry)",
@@ -87,7 +83,6 @@ fn a_chunk_needs_an_exit() {
 }
 
 #[test]
-#[ignore = "W4.2"]
 fn a_chunk_has_one_way_in_and_one_way_out() {
     let c = Chunk::from_ron(&text_with(
         "(side: Left, at: 3.0, width: 3.0, kind: Walk, gate: Entry),
@@ -100,7 +95,6 @@ fn a_chunk_has_one_way_in_and_one_way_out() {
 }
 
 #[test]
-#[ignore = "W4.2"]
 fn props_load_into_the_level_unlit() {
     let c = chunk(
         r#"props: [(shape: Rect((4.0, 1.0), (5.0, 2.0)), material: "paper"),
@@ -116,14 +110,12 @@ fn props_load_into_the_level_unlit() {
 }
 
 #[test]
-#[ignore = "W4.2"]
 fn a_prop_of_an_unknown_material_is_invalid() {
     let c = chunk(r#"props: [(shape: Rect((4.0, 1.0), (5.0, 2.0)), material: "unobtainium")]"#);
     assert!(problems(&c).contains("unobtainium"), "{}", problems(&c));
 }
 
 #[test]
-#[ignore = "W4.2"]
 fn a_prop_outside_the_chunk_is_invalid() {
     let c = chunk(r#"props: [(shape: Rect((30.0, 1.0), (31.0, 2.0)), material: "paper")]"#);
     assert!(problems(&c).contains("prop 0"), "{}", problems(&c));
@@ -138,7 +130,6 @@ fn props_survive_a_round_trip_through_ron() {
 }
 
 #[test]
-#[ignore = "W4.2"]
 fn situation_tags_must_be_named_and_unique() {
     assert_eq!(
         problems(&chunk(r#"situations: ["bounce run", "slam pit"]"#)),
@@ -161,7 +152,6 @@ fn situation_tags_survive_a_round_trip() {
 }
 
 #[test]
-#[ignore = "W4.2"]
 fn a_water_feature_becomes_a_water_hazard_in_the_level() {
     let mut c = chunk("");
     c.features.push(tarborn_pcg::Feature::Water(vec![
@@ -178,7 +168,6 @@ fn a_water_feature_becomes_a_water_hazard_in_the_level() {
 }
 
 #[test]
-#[ignore = "W4.2"]
 fn spikes_are_hazards_in_the_level_too() {
     let mut c = chunk("");
     c.features.push(tarborn_pcg::Feature::Surface {
@@ -193,14 +182,12 @@ fn spikes_are_hazards_in_the_level_too() {
 }
 
 #[test]
-#[ignore = "W4.2"]
 fn a_chunk_played_on_its_own_resets_to_its_spawn() {
     let sim = chunk("").sim();
     assert_eq!(sim.level.start, Vec2::new(3.0, 2.0));
 }
 
 #[test]
-#[ignore = "W4.2"]
 fn standalone_closes_the_entry_and_the_exit() {
     let c = chunk("");
     let params = ChunkParams::default();

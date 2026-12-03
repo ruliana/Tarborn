@@ -41,13 +41,33 @@ Source of truth for the design is the vision doc; the plan this implements is th
 | Event name | `Event::name() -> EventName` | `Category.Name`: `Move.TimedBounce`, `Critter.KnockedOut`, `World.Ignited`, `Fuel.Full`. A move is named by its kind. The one key for `fuel.ron`, `sfx.ron`, `camera.ron`, `music.ron`. |
 | Hit | `HitEvent` (W3 grows it to `Hit`, `HitRule`) | One rule decides every hit. |
 | Critter | `CritterEvent { KnockedOut, GotUp, Died }` | W3. One walking dummy first. |
-| World | `WorldEvent::Ignited`, `Hazard { Spikes, Water }` | W4. |
+| World | `WorldEvent { Ignited, BurnedOut, Reset }`, `Hazard { Spikes, Water }`, `HazardZone` | W4. `World.Reset` is a hazard sending Tar to the chunk start. |
+| Material | `Material { flammable, burn_time, fuel_gain, cling_gain }`, `MaterialSet` | W4. From `materials.ron`: unknown keys are refused. Surface kinds name a material too (`MaterialSet::surface(kind)`), so `cling_gain` is one number for props and ground. Oil is 0, a plain wall 1. |
+| Prop | `Prop { id, shape, material, burn }`, `Burn { Unlit, Burning { left }, Ash }` | W4. Passable; Tar's contact moves it Unlit, Burning, Ash, once. Ash is inert. Only Tar ignites. |
 
-Planned by later workstreams, named here so nothing collides: `Material`, `Prop`, `Burn`, `Role`, `Enemy { role, behaviour, condition }`, `Condition { Awake, Out, Dead }`, `Chunk`, `Stage`, `FlowReport`, `Bot`.
+Planned by later workstreams, named here so nothing collides: `Role`, `Enemy { role, behaviour, condition }`, `Condition { Awake, Out, Dead }`, `Chunk`, `Stage`, `FlowReport`, `Bot`.
 
 ## Parameter files (`crates/tarborn/assets/`)
 
-`moves.ron`, `skill_ladders.ron`, `cling.ron`, `fuel.ron` (W0 skeletons; owners grow them), `sim.ron` (blob and world). Each is read through a `built_in()` loader and hot-reloaded by the game.
+`moves.ron`, `skill_ladders.ron`, `cling.ron`, `fuel.ron` (W0 skeletons; owners grow them), `materials.ron` (W4), `sim.ron` (blob and world). Each is read through a `built_in()` loader and hot-reloaded by the game.
+
+## Chunk format v2
+
+Frozen by W4. A chunk is one RON file under `assets/chunks/<set>/`. Format 1 files are deleted, not migrated: a file without `format: 2` fails to parse.
+
+| Field | Meaning |
+|---|---|
+| `format` | Required, `2` (`CHUNK_FORMAT`). |
+| `id`, `meta`, `bounds` | As before. Bounds sit on the 0.5 m grid. |
+| `features` | The authored geometry. `Water([points])` is a convex pool; spikes are `Surface(property: Spikes)`. Solids, spike slabs, `water` and coats are compiled from it and not saved. |
+| `solids`, `hazards`, `water`, `coats` | Compiled output (or the source, for chunks without features). `hazards` are spikes; `water` is water. Both become `HazardZone`s in the level. |
+| `props` | `[(shape, material)]`: flammable, passable objects. `material` must be a name in `materials.ron`; the shape must be valid and inside the bounds. Prop ids are list indices. |
+| `situations` | Tags naming what the chunk practises (bounce run, wall-kick shaft, slam pit, ...), by name in `situations/*.ron` (W10 owns the list). Non-empty and unique here. |
+| `sockets` | Openings on the border. Exactly one has `gate: Entry` and exactly one `gate: Exit`; others are `Open` (the default). A stage is linear: in at the entry, out at the exit. |
+| `spawn` | Where Tar starts, and where a hazard puts Tar back. Without it: just inside the entry. |
+| `enemies`, `notices`, `view`, `waves` | Unchanged placeholders; W3 turns enemy kinds into roles. `reward_slots`, `routes` and `via` are the mission-graph leftovers W5, W6 and W10 retire. |
+
+`Chunk::level()` builds the `Level` (solids, props, hazard zones, `start`). `Chunk::standalone(params)` walls off the entry and exit (`plug` in `pcg/chunk.ron`) for a chunk played on its own.
 
 ## Testkit
 

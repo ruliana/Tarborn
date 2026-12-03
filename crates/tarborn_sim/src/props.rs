@@ -11,6 +11,7 @@ use std::sync::OnceLock;
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
+use crate::DT;
 use crate::hazard::Hazard;
 use crate::level::{Level, Solid, SurfaceKind};
 
@@ -146,7 +147,50 @@ pub struct WorldStep {
 
 /// The world stage: Tar at `center` with `radius` touches props and
 /// hazards; fires burn down.
-// W4.1 stub: behaviour arrives in the second PR.
-pub fn step(_level: &mut Level, _center: Vec2, _radius: f32) -> WorldStep {
-    WorldStep::default()
+///
+/// A hazard sends Tar back to `level.start` and puts every fire out, so an
+/// attempt starts clean. Otherwise an unlit flammable prop Tar touches
+/// catches fire (once) and burning props count down to ash.
+pub fn step(level: &mut Level, center: Vec2, radius: f32) -> WorldStep {
+    let mut out = WorldStep::default();
+    let touched = level
+        .hazards
+        .iter()
+        .find(|z| z.shape.penetration(center, radius).is_some())
+        .map(|z| z.hazard);
+    if let Some(hazard) = touched {
+        for prop in &mut level.props {
+            prop.burn = Burn::Unlit;
+        }
+        out.events.push(WorldEvent::Reset { hazard });
+        out.reset = Some(level.start);
+        return out;
+    }
+    let materials = MaterialSet::built_in();
+    for (index, prop) in level.props.iter_mut().enumerate() {
+        match prop.burn {
+            Burn::Unlit => {
+                let flammable = materials.get(&prop.material).is_some_and(|m| m.flammable);
+                if flammable && prop.shape.penetration(center, radius).is_some() {
+                    let burn_time = materials.materials[&prop.material].burn_time;
+                    prop.burn = Burn::Burning { left: burn_time };
+                    out.events.push(WorldEvent::Ignited {
+                        prop: index,
+                        material: prop.material.clone(),
+                    });
+                }
+            }
+            Burn::Burning { left } => {
+                let left = left - DT;
+                if left <= 0.0 {
+                    prop.burn = Burn::Ash;
+                    out.events.push(WorldEvent::BurnedOut { prop: index });
+                } else {
+                    prop.burn = Burn::Burning { left };
+                }
+            }
+            Burn::Ash => {}
+        }
+    }
+    out
 }

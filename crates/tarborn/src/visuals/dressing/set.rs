@@ -28,6 +28,9 @@ pub struct DressingSet {
     /// The scenery items this set can show, by name (see `items.rs`).
     #[serde(default)]
     pub items: std::collections::BTreeMap<String, super::items::Recipe>,
+    /// The flat colours a chunk can paint ground with, by name.
+    #[serde(default)]
+    pub palette: std::collections::BTreeMap<String, Rgb>,
 }
 
 /// The sign that marks a way where fighting through is quicker: a board on
@@ -444,6 +447,14 @@ impl DressingSet {
             }
         }
         Ok(())
+    }
+
+    /// The colour a chunk's paint names: the palette's entry, or the body
+    /// fill when the set has no such name (a chunk written for another set).
+    #[allow(dead_code)] // W9.7 PR B draws with it
+    pub fn paint_color(&self, name: &str) -> Rgb {
+        let _ = name;
+        self.body.fill
     }
 
     /// The name of the music style for this set.

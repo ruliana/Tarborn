@@ -13,6 +13,7 @@
 
 mod build;
 mod items;
+mod paint;
 pub mod set;
 pub mod shape;
 
@@ -211,6 +212,7 @@ fn spawn(
 type BuiltFrom = (
     Vec<Vec<Vec2>>,
     Vec<(usize, Notice)>,
+    Vec<tarborn_sim::Paint>,
     DressingSet,
     VisualTuning,
     Lines,
@@ -282,8 +284,9 @@ fn rebuild(
         .map(|e| e.notices.clone())
         .unwrap_or_default();
     let lines = Lines::dressing(&tuning, &ink_choice);
-    let unchanged = built.key.as_ref().is_some_and(|(s, n, d, t, l)| {
-        *s == solids && *n == notices && d == set && *t == *tuning && *l == lines
+    let paints = game.sim.level.paints.clone();
+    let unchanged = built.key.as_ref().is_some_and(|(s, n, p, d, t, l)| {
+        *s == solids && *n == notices && *p == paints && d == set && *t == *tuning && *l == lines
     });
     if unchanged {
         return;
@@ -358,6 +361,11 @@ fn rebuild(
     build::interior(&shape, set, tuning.ink.dressing.detail, &mut rng, &mut fill);
     build::strips(&shape, set, &lines, &mut rng, &mut fill);
     build::corners(&shape, &solids, set, &lines, &mut rng, &mut fill);
+    paint::draw(
+        &paint::patches(&paints, set, tuning.level.arc_tolerance),
+        &lines,
+        &mut fill,
+    );
     build::terrain_ink(&shape, &lines, &mut fill);
     for (number, notice) in &notices {
         build::notice(
@@ -394,7 +402,7 @@ fn rebuild(
     let mut rng = Rng::new(seed ^ 0x4a4e);
     built.hangers = build::plan_hanging(&shape, set, &mut rng);
     built.shape = Some(shape);
-    built.key = Some((solids, notices, set.clone(), tuning.clone(), lines));
+    built.key = Some((solids, notices, paints, set.clone(), tuning.clone(), lines));
 }
 
 /// Sways the hanging parts and slides the skyline layers with the camera.

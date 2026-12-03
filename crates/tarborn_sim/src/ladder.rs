@@ -48,16 +48,27 @@ pub struct SkillLadderSet {
 }
 
 impl SkillLadder {
-    /// The rung a press `offset` seconds from contact reaches.
+    /// The rung a press `offset` seconds from contact reaches. Early and
+    /// late count the same; the tightest window that holds it is the best
+    /// rung, and outside every window is a miss (rung 0).
     pub fn rung_for(&self, offset: f32) -> Rung {
-        let _ = offset;
-        Rung { index: 0, of: 0 }
+        let of = self.rungs.len();
+        let distance = offset.abs();
+        let index = self
+            .rungs
+            .iter()
+            .position(|spec| distance <= spec.max_offset)
+            .map_or(0, |i| of - i);
+        Rung { index, of }
     }
 
-    /// The launch gain at `rung`; a miss gains nothing.
+    /// The launch gain at `rung`. A miss gains nothing and loses nothing:
+    /// it is never worse than no input.
     pub fn gain(&self, rung: Rung) -> f32 {
-        let _ = rung;
-        0.0
+        match rung.index {
+            0 => 1.0,
+            k => self.rungs[self.rungs.len() - k].gain,
+        }
     }
 }
 

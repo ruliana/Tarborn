@@ -53,7 +53,6 @@ fn every_fuel_link_names_a_real_event_category() {
 }
 
 #[test]
-#[ignore = "W0.7"]
 fn a_tick_runs_the_stages_in_the_declared_order() {
     let mut sim = Sim::new(Level::default(), Vec2::ZERO);
     sim.tracing = true;
@@ -76,7 +75,6 @@ fn a_tick_runs_the_stages_in_the_declared_order() {
 }
 
 #[test]
-#[ignore = "W0.8"]
 fn a_step_advances_the_tick_by_one() {
     let mut sim = Sim::new(Level::default(), Vec2::ZERO);
     sim.step(&Intent::default());
@@ -123,7 +121,6 @@ fn events_round_trip_through_ron() {
 }
 
 #[test]
-#[ignore = "W0.9"]
 fn the_ladder_maps_timing_to_rungs() {
     let ladder = &SkillLadderSet::built_in().landing;
     let best = ladder.rungs.len();
@@ -153,7 +150,6 @@ fn the_ladder_maps_timing_to_rungs() {
 }
 
 #[test]
-#[ignore = "W0.10"]
 fn a_launch_takes_the_ladder_gain_then_the_fuel_bonus() {
     let ladder = &SkillLadderSet::built_in().landing;
     let best = Rung {
@@ -181,7 +177,6 @@ fn a_launch_takes_the_ladder_gain_then_the_fuel_bonus() {
 }
 
 #[test]
-#[ignore = "W0.11"]
 fn an_empty_meter_gives_no_bonus_and_a_full_one_gives_more() {
     let params = FuelParams::built_in();
     assert_eq!(params.bonus(0.0), FuelBonus::NONE);

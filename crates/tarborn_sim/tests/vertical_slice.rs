@@ -12,7 +12,6 @@ fn on_the_floor() -> Scenario {
 }
 
 #[test]
-#[ignore = "W0.12"]
 fn expanding_on_the_floor_is_exactly_one_jump() {
     let mut s = on_the_floor();
     s.press(Verb::Expand).run(240);
@@ -23,7 +22,6 @@ fn expanding_on_the_floor_is_exactly_one_jump() {
 }
 
 #[test]
-#[ignore = "W0.13"]
 fn the_jump_goes_up_at_the_parameter_speed() {
     let mut s = on_the_floor();
     let jump_speed = s.sim.params.moves.jump_speed;
@@ -37,7 +35,6 @@ fn the_jump_goes_up_at_the_parameter_speed() {
 }
 
 #[test]
-#[ignore = "W0.14"]
 fn nothing_pressed_is_nothing_that_happens() {
     let mut s = on_the_floor();
     s.run(240);
@@ -47,7 +44,6 @@ fn nothing_pressed_is_nothing_that_happens() {
 }
 
 #[test]
-#[ignore = "W0.15"]
 fn the_jump_is_not_repeated_while_airborne() {
     let mut s = on_the_floor();
     s.press(Verb::Expand).run(20);

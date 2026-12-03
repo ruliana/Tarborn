@@ -81,7 +81,12 @@ fn simulation_code_has_no_tuning_numbers() {
     let mut problems = Vec::new();
     let mut files = Vec::new();
     rust_files(&src, &mut files);
-    files.retain(|p| p.file_name().is_some_and(|n| n != "fixtures.rs"));
+    // Fixtures and the testkit's rooms are layout, and the testkit's
+    // tolerances are test tooling: neither is game tuning.
+    files.retain(|p| {
+        p.file_name().is_some_and(|n| n != "fixtures.rs")
+            && !p.components().any(|c| c.as_os_str() == "testkit")
+    });
     files.sort();
     for path in files {
         let text = std::fs::read_to_string(&path).unwrap();

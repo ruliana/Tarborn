@@ -7,10 +7,12 @@
 //! on this crate, and none of it depends on Bevy.
 
 pub mod archive;
+pub mod bots;
 pub mod check;
 pub mod chunk;
 pub mod editor;
 pub mod feature;
+pub mod flow;
 pub mod generate;
 pub mod grammar;
 pub mod library;

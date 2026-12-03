@@ -4,7 +4,8 @@ name: Auto-merge
 # latest commit, then deletes the merged branch. Runs from main's copy of
 # this file (workflow_run always does).
 #
-# Skipped when the PR is a draft, targets another branch, comes from a fork,
+# Skipped when the PR is a draft, targets a branch other than main or
+# rebuild, comes from a fork,
 # carries the "no-automerge" label, or got new commits since CI started.
 
 on:
@@ -37,12 +38,13 @@ jobs:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
-          pr=$(gh pr list --head "$HEAD_BRANCH" --base main --state open \
-                 --json number,isDraft,headRefOid,labels \
-                 --jq '.[0] // empty')
+          pr=$(gh pr list --head "$HEAD_BRANCH" --state open \
+                 --json number,isDraft,headRefOid,labels,baseRefName \
+                 --jq '[.[] | select(.baseRefName == "main" or .baseRefName == "rebuild")] | .[0] // empty')
           if [ -z "$pr" ]; then
-            echo "No open PR from $HEAD_BRANCH into main."; exit 0
+            echo "No open PR from $HEAD_BRANCH into main or rebuild."; exit 0
           fi
+          base=$(jq -r .baseRefName <<<"$pr")
           number=$(jq -r .number <<<"$pr")
           if [ "$(jq -r .isDraft <<<"$pr")" = "true" ]; then
             echo "PR #$number is a draft; skipping."; exit 0
@@ -57,8 +59,8 @@ jobs:
           echo "Merged PR #$number."
           # A merge made with GITHUB_TOKEN doesn't fire push workflows, so
           # start the web build (and its GitHub Pages deploy) by hand.
-          gh workflow run web.yml --ref main \
-            && echo "Started the web build for main." \
+          gh workflow run web.yml --ref "$base" \
+            && echo "Started the web build for $base." \
             || echo "Could not start the web build."
           gh api -X DELETE "repos/$GH_REPO/git/refs/heads/$HEAD_BRANCH" \
             && echo "Deleted branch $HEAD_BRANCH." \

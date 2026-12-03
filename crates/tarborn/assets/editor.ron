@@ -16,9 +16,16 @@
     // A new chunk's size in screens.
     new_screens: (1, 1),
     // The enemy kinds the Enemy tool cycles through with [ and ].
-    enemies: [Grub, Guard, Spitter, Skitter, Brute, Dummy],
+    enemies: [Dummy],
     // The properties the Surface tool lays along a surface ([ and ] pick).
     surfaces: [Spikes, Slippery, Bouncy],
+    // Situation tags the Tag tool offers ([ ] picks, a click toggles it on the
+    // chunk). The real list lives in situations/*.ron (W10); these are names to
+    // start from, and any tag already in a chunk is kept.
+    situations: ["bounce run", "wall-kick shaft", "slam pit", "roll line", "ledge hop", "burn trail"],
+    // The roles the Opening tool gives ([ ] picks): open makes new openings,
+    // entry and exit mark one that is there. A chunk has exactly one of each.
+    gates: [Open, Entry, Exit],
     // Arc tool: strip thicknesses in grid squares (T cycles; 0 is solid
     // all the way to the centre).
     arc_thicknesses: [1, 2, 3, 0],
@@ -28,9 +35,12 @@
         (tool: Slope, icon: "slope", label: "Slope", help: "Click the foot, then the top of a ramp (grid points).   C flips it to a ceiling slope."),
         (tool: Arc, icon: "arc", label: "Arc", help: "Click the centre, where the arc begins, then where it ends (angles snap).   T sets the thickness in squares, C takes the long way round, right-click cancels."),
         (tool: Surface, icon: "spikes", label: "Surface", help: "Click a surface to lay the chosen property along it up to the next angle (arcs count as one surface), or Shift-click one end and click the other for just that stretch. [ ] picks: spikes kill for good; oil gives no grip and no push, so Tar slides on; a cushion throws Tar back, hard, every time. They lie on the ground and go with it."),
+        (tool: Water, icon: "water", label: "Water", help: "Click two corners (grid points) for a pool. Water is a hazard: touching it sends Tar back to the start of the chunk. Right-click removes the pool."),
+        (tool: Prop, icon: "prop", label: "Prop", help: "Click two corners (grid points) for a flammable thing Tar can set alight (paper, web, leaf, cloth, rope). [ ] picks the material. Props are passable and sit where you put them; right-click removes one."),
         (tool: Enemy, icon: "enemy", label: "Enemy", help: "Click to place.   [ ] picks the kind, Shift-click faces it left."),
-        (tool: Socket, icon: "opening", label: "Opening", help: "Click two points along the border to open a socket.   K picks walk, drop or climb."),
+        (tool: Socket, icon: "opening", label: "Opening", help: "Click two points along the border to open a socket.   K picks walk, drop or climb.   [ ] picks open, entry or exit: with entry or exit, click an opening that is there to make it the way in or out (a chunk has exactly one of each; the old one becomes an open one)."),
         (tool: Sign, icon: "sign", label: "Sign", help: "Click to stand a sign and type its words: the first line is the title. Click a sign to rewrite it, right-click removes it. Ctrl+Enter finishes."),
+        (tool: Tag, icon: "tag", label: "Tag", help: "Names what the chunk practises. [ ] picks a situation, a click toggles it on the chunk."),
         (tool: Spawn, icon: "start", label: "Start", help: "Click to place where Tar starts."),
     ],
     // The actions beside the tools: the same things the keys do.
@@ -70,6 +80,10 @@
         socket_climb: (0.9, 0.5, 0.9, 1.0),
         spawn: (1.0, 0.82, 0.4, 1.0),
         via: (0.8, 0.8, 0.8, 0.9),
+        prop: (0.95, 0.6, 0.25, 1.0),
+        water: (0.35, 0.65, 1.0, 1.0),
+        entry: (0.5, 0.9, 0.5, 1.0),
+        exit: (1.0, 0.82, 0.4, 1.0),
         bar: (0.03, 0.03, 0.04, 0.92),
         tool: (0.6, 0.58, 0.55, 1.0),
         tool_chosen: (1.0, 0.82, 0.4, 1.0),
@@ -105,6 +119,7 @@
         problems: "problems",
         new_sign_title: "Title",
         new_sign_text: "Write here.",
+        no_opening: "Click an opening that is already there",
         typing: "Enter: new line.  Ctrl+Enter or a click elsewhere: done",
     ),
 )

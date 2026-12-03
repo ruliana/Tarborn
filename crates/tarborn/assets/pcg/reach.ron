@@ -1,24 +1,25 @@
-// The reach model: how far and how high the blob gets with each move,
-// measured by playing the move in the simulation on flat ground (never
-// written by hand, so it always agrees with the controls in feel.ron).
-// The realiser sizes gaps, ledges and shafts from it. Times are ticks at
-// 120 Hz, distances metres.
+// The reach model: how far and how high Tar gets with each move, measured
+// by playing the move in the simulation on flat ground (never written by
+// hand, so it always agrees with moves.ron). The realiser sizes gaps,
+// ledges and shafts from it. Times are ticks at 120 Hz, distances metres.
 (
-    // Ticks with nothing held before a move, so the blob has landed.
+    // Ticks with nothing held before a move, so Tar has landed.
     settle_ticks: 120,
     // Ticks a move is followed for after it starts.
     follow_ticks: 360,
     // Heights are read in bins this tall, from -drop_depth up.
     bin: 0.25,
     drop_depth: 6.0,
-    // The moves. run_up: ticks rolling toward dir.x before the move.
-    // charge: ticks shrunk (Grip held) before Jump. jump: ticks Jump is
-    // held. dir: the stick during the move (and the roll direction).
+    // The moves. run_up: ticks rolling toward dir.x first. shrink: ticks
+    // Shrink is held before the move. expand: ticks Expand is held (with
+    // Shrink still held when keep_shrink is true: a high jump; let go
+    // first: a hop is just shrink then release). dir: the stick.
     moves: [
-        (name: "jump", beat: Jump, run_up: 0, charge: 0, jump: 60, dir: (1.0, 0.0)),
-        (name: "run_jump", beat: Jump, run_up: 90, charge: 0, jump: 60, dir: (1.0, 0.0)),
-        (name: "burst_up", beat: Burst, run_up: 0, charge: 80, jump: 6, dir: (0.0, 1.0)),
-        (name: "burst_diag", beat: Burst, run_up: 0, charge: 80, jump: 6, dir: (0.7, 0.7)),
-        (name: "burst_flat", beat: Burst, run_up: 0, charge: 80, jump: 6, dir: (1.0, 0.0)),
+        (name: "jump", kind: Jump, run_up: 0, shrink: 0, expand: 6, keep_shrink: false, dir: (1.0, 0.0)),
+        (name: "run_jump", kind: Jump, run_up: 90, shrink: 0, expand: 6, keep_shrink: false, dir: (1.0, 0.0)),
+        (name: "high_jump", kind: HighJump, run_up: 0, shrink: 60, expand: 6, keep_shrink: true, dir: (1.0, 0.0)),
+        (name: "run_high_jump", kind: HighJump, run_up: 90, shrink: 60, expand: 6, keep_shrink: true, dir: (1.0, 0.0)),
+        (name: "hop", kind: Hop, run_up: 0, shrink: 12, expand: 0, keep_shrink: false, dir: (1.0, 0.0)),
+        (name: "run_hop", kind: Hop, run_up: 90, shrink: 12, expand: 0, keep_shrink: false, dir: (1.0, 0.0)),
     ],
 )

@@ -400,3 +400,192 @@ fn one_click_on_the_top_of_a_box_covers_it_with_spikes() {
         "{lo} {hi}"
     );
 }
+
+// ----- W6: props, water, gates, situation tags -----
+
+use tarborn_pcg::Gate;
+use tarborn_sim::event::Event;
+use tarborn_sim::hazard::Hazard;
+use tarborn_sim::props::{Burn, WorldEvent};
+
+#[test]
+fn only_flammable_materials_are_offered_for_props() {
+    let names = Editor::prop_materials();
+    assert!(names.iter().any(|n| n == "paper"), "{names:?}");
+    assert!(
+        names.iter().all(|n| n != "stone" && n != "oil"),
+        "{names:?}"
+    );
+}
+
+#[test]
+fn a_prop_is_a_snapped_box_of_a_flammable_material_that_undo_takes_back() {
+    let mut e = blank();
+    assert!(e.add_prop("paper", V(5.1, 1.9), V(6.4, 3.2)));
+    assert_eq!(e.chunk.props.len(), 1);
+    assert_eq!(
+        e.chunk.props[0].shape,
+        Shape::Rect(V(5.0, 2.0), V(6.5, 3.0))
+    );
+    assert_eq!(e.chunk.props[0].material, "paper");
+    assert!(e.dirty);
+    assert!(e.problems().is_empty(), "{:?}", e.problems());
+    assert!(e.undo());
+    assert!(e.chunk.props.is_empty());
+    assert!(e.redo());
+    assert_eq!(e.chunk.props.len(), 1);
+}
+
+#[test]
+fn a_bad_prop_changes_nothing_and_records_nothing() {
+    let mut e = blank();
+    assert!(e.add_prop("paper", V(2.0, 2.0), V(3.0, 3.0)));
+    let depth = e.undo_depth();
+    for (material, a, b) in [
+        ("stone", V(5.0, 2.0), V(6.0, 3.0)),
+        ("unobtainium", V(5.0, 2.0), V(6.0, 3.0)),
+        ("paper", V(5.0, 2.0), V(5.0, 3.0)),
+        ("paper", V(30.0, 2.0), V(31.0, 3.0)),
+    ] {
+        assert!(!e.add_prop(material, a, b), "{material} {a} {b}");
+    }
+    assert_eq!(e.chunk.props.len(), 1);
+    assert_eq!(e.undo_depth(), depth);
+}
+
+#[test]
+fn a_prop_is_picked_before_the_ground_and_deleted_whole() {
+    let mut e = blank();
+    e.add_prop("web", V(5.0, 1.0), V(7.0, 3.0));
+    assert_eq!(e.pick(V(6.0, 2.0)), Some(Picked::Prop(0)));
+    assert!(e.delete_at(V(6.0, 2.0)));
+    assert!(e.chunk.props.is_empty());
+    assert_eq!(e.pick(V(6.0, 2.0)), None);
+}
+
+#[test]
+fn water_is_one_feature_that_compiles_to_a_pool_and_a_hazard() {
+    let mut e = blank();
+    assert!(e.add_water(V(5.2, 1.1), V(9.4, 1.9)));
+    let pool = e
+        .chunk
+        .features
+        .iter()
+        .find_map(|f| match f {
+            Feature::Water(points) => Some(points.clone()),
+            _ => None,
+        })
+        .expect("a water feature");
+    assert_eq!(pool.len(), 4);
+    assert!(
+        pool.contains(&V(5.0, 1.0)) && pool.contains(&V(9.5, 2.0)),
+        "{pool:?}"
+    );
+    assert_eq!(e.chunk.water.len(), 1);
+    assert_eq!(e.chunk.level().hazards.len(), 1);
+    assert_eq!(e.chunk.level().hazards[0].hazard, Hazard::Water);
+    assert!(e.problems().is_empty(), "{:?}", e.problems());
+    assert!(e.undo());
+    assert!(e.chunk.water.is_empty());
+}
+
+#[test]
+fn water_is_picked_and_deleted_like_any_feature_and_no_area_adds_none() {
+    let mut e = blank();
+    assert!(!e.add_water(V(5.0, 1.0), V(5.0, 2.0)));
+    assert!(!e.add_water(V(30.0, 1.0), V(32.0, 2.0)));
+    e.add_water(V(5.0, 1.0), V(9.0, 2.0));
+    let at = V(7.0, 1.5);
+    assert!(matches!(e.pick(at), Some(Picked::Feature(_))));
+    assert!(e.delete_at(at));
+    assert!(e.chunk.water.is_empty());
+}
+
+#[test]
+fn making_a_socket_the_entry_or_exit_hands_the_role_over() {
+    let mut e = blank();
+    // A hole in the roof, and a socket over it.
+    assert!(e.erase_box(V(9.0, 11.0), V(12.0, 12.0)));
+    assert!(e.add_socket(V(10.5, 12.0), V(10.5, 12.0), SocketKind::Drop));
+    let gates = |e: &Editor| e.chunk.sockets.iter().map(|s| s.gate).collect::<Vec<_>>();
+    assert_eq!(gates(&e), [Gate::Entry, Gate::Exit, Gate::Open]);
+    assert!(e.set_gate(2, Gate::Entry));
+    assert_eq!(gates(&e), [Gate::Open, Gate::Exit, Gate::Entry]);
+    assert!(e.problems().is_empty(), "{:?}", e.problems());
+    // Changing nothing records nothing.
+    let depth = e.undo_depth();
+    assert!(!e.set_gate(2, Gate::Entry));
+    assert!(!e.set_gate(9, Gate::Exit));
+    assert_eq!(e.undo_depth(), depth);
+    // An entry made an exit leaves the chunk with no entry: reported.
+    assert!(e.set_gate(2, Gate::Exit));
+    assert_eq!(gates(&e), [Gate::Open, Gate::Open, Gate::Exit]);
+    assert!(e.problems().iter().any(|p| p.contains("entry")));
+    assert!(e.undo());
+    assert_eq!(gates(&e), [Gate::Open, Gate::Exit, Gate::Entry]);
+}
+
+#[test]
+fn situation_tags_toggle_stay_unique_and_undo() {
+    let mut e = blank();
+    assert!(e.toggle_situation("bounce run"));
+    assert!(e.toggle_situation("  slam pit "));
+    assert_eq!(e.chunk.situations, ["bounce run", "slam pit"]);
+    assert!(e.problems().is_empty(), "{:?}", e.problems());
+    assert!(e.toggle_situation("bounce run"));
+    assert_eq!(e.chunk.situations, ["slam pit"]);
+    let depth = e.undo_depth();
+    assert!(!e.toggle_situation("   "));
+    assert_eq!(e.undo_depth(), depth);
+    assert!(e.undo());
+    assert_eq!(e.chunk.situations, ["bounce run", "slam pit"]);
+}
+
+/// A chunk made only by editing: ground, a pit of water, a paper prop, two
+/// tags, the entry on the left and the exit on the right.
+#[cfg(test)]
+fn built_by_hand() -> Editor {
+    let mut e = blank();
+    e.erase_box(V(8.0, 0.0), V(12.0, 1.0));
+    e.add_water(V(8.0, 0.0), V(12.0, 0.5));
+    e.add_prop("paper", V(4.0, 1.0), V(5.0, 2.0));
+    e.toggle_situation("bounce run");
+    e.toggle_situation("slam pit");
+    e
+}
+
+#[test]
+fn a_hand_made_chunk_round_trips_and_validates() {
+    let e = built_by_hand();
+    assert!(e.problems().is_empty(), "{:?}", e.problems());
+    let back = tarborn_pcg::Chunk::from_ron(&e.chunk.to_ron()).unwrap();
+    assert_eq!(back, e.chunk);
+    assert_eq!(back.props.len(), 1);
+    assert_eq!(back.water.len(), 1);
+    assert_eq!(back.situations, ["bounce run", "slam pit"]);
+    // The editor opens what it saved.
+    let again = Editor::new(back, EditorParams::default(), ChunkParams::default());
+    assert_eq!(again.chunk, e.chunk);
+    assert!(again.problems().is_empty());
+}
+
+#[test]
+fn a_hand_made_chunk_plays_props_unlit_and_water_resets_tar() {
+    let e = built_by_hand();
+    let played = e.chunk.standalone(&ChunkParams::default());
+    let mut sim = played.sim_at(V(10.0, 4.0));
+    assert!(sim.level.props.iter().all(|p| p.burn == Burn::Unlit));
+    assert_eq!(sim.level.props.len(), 1);
+    let mut reset = false;
+    for _ in 0..600 {
+        reset |= sim.step(&Default::default()).iter().any(|ev| {
+            matches!(
+                ev,
+                Event::World(WorldEvent::Reset {
+                    hazard: Hazard::Water
+                })
+            )
+        });
+    }
+    assert!(reset, "Tar dropped into the pool and was not reset");
+}

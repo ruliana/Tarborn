@@ -1,35 +1,9 @@
-// How the bots verify a realised chunk. Units are metres; times are ticks
-// at 120 Hz unless they say seconds.
+// How the bots verify a chunk: from its start to its exit, both bots.
+// Units are metres; times are ticks at 120 Hz unless they say seconds.
 (
-    // Each socket gets a stub outside the chunk while the bots play it, the
-    // way the neighbouring chunk continues it: a corridor this long past a
-    // side opening, and a room this big past a floor or ceiling hole (after
-    // a shaft as deep as the neighbour's wall or floor).
-    stub_length: 4.0,
-    stub_room: (9.0, 3.5),
-    stub_wall: 1.0,
-    // The neighbour's floor under a ceiling hole, and its ceiling over a
-    // floor hole.
-    stub_floor: 2.0,
-    stub_ceiling: 1.0,
-    // A route is planned waypoint to waypoint (each opening between cells,
-    // and the landing past each pit). Each leg searches this many
-    // iterations within this many ticks.
-    leg_iterations: 160,
-    leg_budget: 1500,
-    // Solutions searched per leg; the easiest (by input timing) is kept.
-    leg_solutions: 3,
-    // A waypoint counts once the blob's centre passes within this box.
-    waypoint_half: (1.5, 1.5),
-    // Verify every ordered pair of sockets (true), or only entry to exits.
-    all_pairs: true,
-    // Share of realised single-path chunks the bots must pass (the
-    // realiser's own test holds it to this).
-    pass_target: 0.95,
-    // A leg's search grows with its length: this many extra iterations and
-    // ticks per metre from the blob to the leg's goal. Zero here, since a
-    // generated leg is about a screen; the chunk editor's check sets them
-    // (assets/pcg/check.ron) because a hand-made leg can be any length.
-    leg_iterations_per_metre: 0.0,
-    leg_ticks_per_metre: 0.0,
+    // The exit counts as reached once Tar's centre is this deep inside the
+    // opening.
+    exit_depth: 1.5,
+    // Share of enemy variations the no-chain bot's route must hold on.
+    pass_target: 0.75,
 )

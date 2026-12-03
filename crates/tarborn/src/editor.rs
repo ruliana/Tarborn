@@ -9,7 +9,7 @@ use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
 use serde::Deserialize;
 use tarborn_pcg::editor::{Editor, EditorParams, Hang};
-use tarborn_pcg::{Chunk, EnemyKind, Feature, Shape, SocketKind, SurfaceProperty};
+use tarborn_pcg::{Chunk, EnemyKind, Feature, Gate, Shape, SocketKind, SurfaceProperty};
 
 use crate::flow::{Screen, Signal};
 use crate::screens::{RunFlow, Signals};
@@ -20,6 +20,22 @@ const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/editor.ron");
 const PARAMS_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/pcg/editor.ron");
 const BUILT_IN: &str = include_str!("../assets/editor.ron");
 
+/// The keys that pick the tools, in palette order.
+const TOOL_KEYS: [KeyCode; 12] = [
+    KeyCode::Digit1,
+    KeyCode::Digit2,
+    KeyCode::Digit3,
+    KeyCode::Digit4,
+    KeyCode::Digit5,
+    KeyCode::Digit6,
+    KeyCode::Digit7,
+    KeyCode::Digit8,
+    KeyCode::Digit9,
+    KeyCode::Digit0,
+    KeyCode::Minus,
+    KeyCode::Equal,
+];
+
 /// The tools on the palette.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 pub enum Tool {
@@ -27,10 +43,13 @@ pub enum Tool {
     Slope,
     Arc,
     Surface,
+    Water,
+    Prop,
     Enemy,
     Socket,
     Spawn,
     Sign,
+    Tag,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -91,6 +110,10 @@ struct Colors {
     socket_climb: Rgba,
     spawn: Rgba,
     via: Rgba,
+    prop: Rgba,
+    water: Rgba,
+    entry: Rgba,
+    exit: Rgba,
     bar: Rgba,
     tool: Rgba,
     tool_chosen: Rgba,
@@ -117,6 +140,7 @@ struct Texts {
     new_sign_title: String,
     new_sign_text: String,
     typing: String,
+    no_opening: String,
 }
 
 /// Everything in `assets/editor.ron`.
@@ -132,6 +156,8 @@ struct EditorUi {
     new_screens: (u32, u32),
     enemies: Vec<EnemyKind>,
     surfaces: Vec<SurfaceProperty>,
+    situations: Vec<String>,
+    gates: Vec<Gate>,
     arc_thicknesses: Vec<u32>,
     tools: Vec<ToolInfo>,
     actions: Vec<ActionInfo>,
@@ -193,6 +219,14 @@ pub struct EditSession {
     /// The pointer in metres, when it is over the map.
     cursor: Option<Vec2>,
     enemy: usize,
+    /// The flammable materials the Prop tool offers, and the one chosen.
+    materials: Vec<String>,
+    material: usize,
+    /// The situation tag the Tag tool toggles, an index into `ui.situations`.
+    tag: usize,
+    /// The role the Opening tool gives: an index into `ui.gates` (open
+    /// makes sockets, entry and exit mark one that is there).
+    gate: usize,
     /// Which property the Surface tool lays, an index into `ui.surfaces`.
     surface: usize,
     /// The arc being placed: the centre, then the start, as clicked.
@@ -239,6 +273,10 @@ impl EditSession {
             center: Vec2::ZERO,
             cursor: None,
             enemy: 0,
+            materials: Editor::prop_materials(),
+            material: 0,
+            tag: 0,
+            gate: 0,
             surface: 0,
             arc_pts: Vec::new(),
             arc_flip: false,
@@ -388,6 +426,18 @@ impl EditSession {
             .get(self.surface)
             .copied()
             .unwrap_or(SurfaceProperty::Spikes)
+    }
+
+    /// The role the Opening tool gives.
+    fn role(&self) -> Gate {
+        self.ui.gates.get(self.gate).copied().unwrap_or(Gate::Open)
+    }
+
+    /// The material the Prop tool places.
+    fn prop_material(&self) -> &str {
+        self.materials
+            .get(self.material)
+            .map_or("paper", String::as_str)
     }
 
     fn no_surface(&self) -> String {
@@ -578,18 +628,7 @@ fn editor_input(
             acts.push(Action::Open);
         }
     } else {
-        let digits = [
-            KeyCode::Digit1,
-            KeyCode::Digit2,
-            KeyCode::Digit3,
-            KeyCode::Digit4,
-            KeyCode::Digit5,
-            KeyCode::Digit6,
-            KeyCode::Digit7,
-            KeyCode::Digit8,
-            KeyCode::Digit9,
-        ];
-        for (i, key) in digits.into_iter().enumerate() {
+        for (i, key) in TOOL_KEYS.into_iter().enumerate() {
             if keys.just_pressed(key)
                 && let Some(info) = s.ui.tools.get(i)
             {
@@ -628,6 +667,15 @@ fn editor_input(
             }
             if keys.just_pressed(key) && s.tool == Tool::Surface {
                 s.surface = cycle(s.surface, s.ui.surfaces.len(), back);
+            }
+            if keys.just_pressed(key) && s.tool == Tool::Prop {
+                s.material = cycle(s.material, s.materials.len(), back);
+            }
+            if keys.just_pressed(key) && s.tool == Tool::Tag {
+                s.tag = cycle(s.tag, s.ui.situations.len(), back);
+            }
+            if keys.just_pressed(key) && s.tool == Tool::Socket {
+                s.gate = cycle(s.gate, s.ui.gates.len(), back);
             }
         }
         if keys.just_pressed(KeyCode::KeyF) || keys.just_pressed(KeyCode::Home) {
@@ -706,6 +754,20 @@ fn editor_input(
             (Tool::Spawn, _) => {
                 s.editor.set_spawn(world);
             }
+            (Tool::Tag, _) => {
+                if let Some(name) = s.ui.situations.get(s.tag).cloned() {
+                    s.editor.toggle_situation(&name);
+                    s.status = format!("Tags: {}", s.editor.chunk.situations.join(", "));
+                }
+            }
+            // Entry or exit: a click on an opening that is there.
+            (Tool::Socket, _) if s.role() != Gate::Open => match s.editor.pick(world) {
+                Some(tarborn_pcg::editor::Picked::Socket(i)) => {
+                    let role = s.role();
+                    s.editor.set_gate(i, role);
+                }
+                _ => s.status = s.ui.texts.no_opening.clone(),
+            },
             (Tool::Sign, _) => {
                 let found = match s.editor.pick(world) {
                     Some(tarborn_pcg::editor::Picked::Notice(i)) => Some(i),
@@ -747,6 +809,13 @@ fn editor_input(
             (_, None) => s.drag = Some(Drag { world }),
             (Tool::Ground, Some(a)) => {
                 s.editor.paint_box(a.world, world);
+            }
+            (Tool::Water, Some(a)) => {
+                s.editor.add_water(a.world, world);
+            }
+            (Tool::Prop, Some(a)) => {
+                let material = s.prop_material().to_string();
+                s.editor.add_prop(&material, a.world, world);
             }
             (Tool::Slope, Some(a)) => {
                 let hang = if s.ceiling {
@@ -1049,6 +1118,40 @@ fn editor_draw(
         let side = inward.perp() * 0.35;
         gizmos.linestrip_2d([mid - side, tip, mid + side].map(px), col);
     }
+    // Entry and exit: the bar is tinted and tagged with a chevron or a bar.
+    for socket in &chunk.sockets {
+        let col = match socket.gate {
+            Gate::Entry => color(c.entry),
+            Gate::Exit => color(c.exit),
+            Gate::Open => continue,
+        };
+        let (a, b) = socket.ends(chunk.bounds);
+        let inward = socket.inward();
+        for k in 3..6 {
+            let o = inward * (k as f32 * 0.06);
+            gizmos.line_2d(px(a + o), px(b + o), col);
+        }
+    }
+    // Pools and props: the game draws neither yet, so the editor outlines
+    // them. A pool gets a wave line near its top.
+    let tolerance = s.editor.chunk_params.arc_tolerance;
+    for (_, pool) in &s.editor.built.water {
+        let col = color(c.water);
+        let corners = shape_vertices(pool, tolerance);
+        for (i, a) in corners.iter().enumerate() {
+            gizmos.line_2d(px(*a), px(corners[(i + 1) % corners.len()]), col);
+        }
+        let (lo, hi) = pool.solid().bounds();
+        let y = hi.y - 0.2 * (hi.y - lo.y).min(1.0);
+        gizmos.line_2d(px(Vec2::new(lo.x, y)), px(Vec2::new(hi.x, y)), col);
+    }
+    for prop in &chunk.props {
+        outline(
+            &mut gizmos,
+            &shape_vertices(&prop.shape, tolerance),
+            &Pen::new((c.prop, c.cursor_halo), s.scale, 1),
+        );
+    }
     // Where Tar starts.
     if let Some(p) = chunk.spawn {
         let col = color(c.spawn);
@@ -1079,6 +1182,7 @@ fn editor_draw(
                     .solids
                     .iter()
                     .chain(&s.editor.built.hazards)
+                    .chain(&s.editor.built.water)
                     .filter(|(f, _)| *f == i)
                 {
                     outline(
@@ -1094,6 +1198,13 @@ fn editor_draw(
                         &faint,
                     );
                 }
+            }
+            Some(tarborn_pcg::editor::Picked::Prop(i)) => {
+                outline(
+                    &mut gizmos,
+                    &shape_vertices(&chunk.props[i].shape, s.editor.chunk_params.arc_tolerance),
+                    &faint,
+                );
             }
             Some(tarborn_pcg::editor::Picked::Enemy(i)) => {
                 faint.ring(&mut gizmos, px(chunk.enemies[i].at), 0.6 * PIXELS_PER_METER);
@@ -1156,7 +1267,7 @@ fn editor_draw(
     }
     if let Some(drag) = s.drag {
         match s.tool {
-            Tool::Ground => {
+            Tool::Ground | Tool::Water | Tool::Prop => {
                 boxed(&mut gizmos, s.editor.snap(drag.world), at, &preview);
             }
             Tool::Surface => {
@@ -1509,6 +1620,11 @@ fn tool_state(s: &EditSession) -> String {
                 .unwrap_or_default()
         }
         Tool::Surface => format!("{:?}", s.property()).to_lowercase(),
+        Tool::Prop => s.prop_material().to_string(),
+        Tool::Tag => s.ui.situations.get(s.tag).map_or(String::new(), |name| {
+            let on = s.editor.chunk.situations.contains(name);
+            format!("{name}: {}", if on { "on" } else { "off" })
+        }),
         Tool::Arc => format!(
             "{}{}",
             match s.ui.arc_thicknesses.get(s.thickness) {
@@ -1520,6 +1636,7 @@ fn tool_state(s: &EditSession) -> String {
         Tool::Sign if s.typing.is_some() => "writing".to_string(),
         Tool::Slope if s.ceiling => "ceiling".to_string(),
         Tool::Slope => "floor".to_string(),
+        Tool::Socket if s.role() != Gate::Open => format!("make {:?}", s.role()).to_lowercase(),
         Tool::Socket => format!("{:?}", s.socket_kind).to_lowercase(),
         _ => String::new(),
     }
@@ -1580,7 +1697,8 @@ mod tests {
     #[test]
     fn the_built_in_screen_parses_and_its_tools_have_keys() {
         let ui: EditorUi = ron::from_str(BUILT_IN).expect("editor.ron parses");
-        assert!(ui.tools.len() <= 9, "digit keys 1-9 pick tools");
+        assert!(ui.tools.len() <= TOOL_KEYS.len(), "every tool has a key");
         assert!(!ui.enemies.is_empty() && !ui.arc_thicknesses.is_empty());
+        assert!(!ui.situations.is_empty() && ui.gates.contains(&Gate::Open));
     }
 }

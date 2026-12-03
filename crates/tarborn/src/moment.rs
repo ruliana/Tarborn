@@ -86,6 +86,95 @@ impl Amount {
 #[cfg(test)]
 pub const NAMES: &[&str] = &["Move.Jump", "death"];
 
+/// One event of every kind, for tests that must cover the whole vocabulary.
+#[cfg(test)]
+pub mod samples {
+    use bevy::prelude::Vec2;
+    use tarborn_sim::Event;
+    use tarborn_sim::critters::CritterEvent;
+    use tarborn_sim::fuel::FuelEvent;
+    use tarborn_sim::hazard::Hazard;
+    use tarborn_sim::hit::HitEvent;
+    use tarborn_sim::ladder::Rung;
+    use tarborn_sim::moves::{Launch, MoveEvent, MoveKind};
+    use tarborn_sim::props::WorldEvent;
+
+    /// Every move there is. `position` is exhaustive, so a new move makes
+    /// this list fail to compile until it is added.
+    pub const KINDS: [MoveKind; 13] = [
+        MoveKind::Roll,
+        MoveKind::Hop,
+        MoveKind::Jump,
+        MoveKind::HighJump,
+        MoveKind::PinballBounce,
+        MoveKind::TimedBounce,
+        MoveKind::ShrinkBounce,
+        MoveKind::Cling,
+        MoveKind::WallKick,
+        MoveKind::CeilingKick,
+        MoveKind::ShrinkKick,
+        MoveKind::Lunge,
+        MoveKind::Slam,
+    ];
+
+    pub fn position(kind: MoveKind) -> usize {
+        match kind {
+            MoveKind::Roll => 0,
+            MoveKind::Hop => 1,
+            MoveKind::Jump => 2,
+            MoveKind::HighJump => 3,
+            MoveKind::PinballBounce => 4,
+            MoveKind::TimedBounce => 5,
+            MoveKind::ShrinkBounce => 6,
+            MoveKind::Cling => 7,
+            MoveKind::WallKick => 8,
+            MoveKind::CeilingKick => 9,
+            MoveKind::ShrinkKick => 10,
+            MoveKind::Lunge => 11,
+            MoveKind::Slam => 12,
+        }
+    }
+
+    pub fn a_move(kind: MoveKind, rung: Rung) -> Event {
+        Event::Move(MoveEvent {
+            kind,
+            rung,
+            launch: Launch {
+                velocity: Vec2::new(0.0, 8.0),
+                kind,
+                rung,
+            },
+        })
+    }
+
+    /// Every event the simulation can announce, one of each.
+    pub fn every_event() -> Vec<Event> {
+        let (id, at) = (0, Vec2::new(3.0, 1.0));
+        let mut events: Vec<Event> = KINDS
+            .iter()
+            .map(|&kind| a_move(kind, Rung { index: 0, of: 2 }))
+            .collect();
+        events.extend([
+            Event::Hit(HitEvent::Landed),
+            Event::Hit(HitEvent::Shrugged),
+            Event::Hit(HitEvent::Bumped),
+            Event::Critter(CritterEvent::KnockedOut { id, at }),
+            Event::Critter(CritterEvent::GotUp { id, at }),
+            Event::Critter(CritterEvent::Died { id, at }),
+            Event::World(WorldEvent::Ignited {
+                prop: 0,
+                material: "paper".into(),
+            }),
+            Event::World(WorldEvent::BurnedOut { prop: 0 }),
+            Event::World(WorldEvent::Reset {
+                hazard: Hazard::Spikes,
+            }),
+            Event::Fuel(FuelEvent::Full),
+        ]);
+        events
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::NAMES;
@@ -126,5 +215,100 @@ mod tests {
         let text = std::fs::read_to_string(path).unwrap();
         let file: crate::camera::CameraParams = ron::from_str(&text).unwrap();
         assert_eq!(file.trauma, crate::camera::CameraParams::default().trauma);
+    }
+
+    // ---- W7: every event is a moment with a sound, or an explicit silence ----
+
+    use super::samples::{KINDS, a_move, every_event, position};
+    use super::{Moment, moment};
+    use tarborn_sfx::Library;
+    use tarborn_sim::ladder::Rung;
+    use tarborn_sim::moves::MoveKind;
+    use tarborn_sim::{Level, Sim};
+
+    fn the_sim() -> Sim {
+        Sim::new(Level::default(), bevy::prelude::Vec2::ZERO)
+    }
+
+    #[test]
+    fn the_move_list_in_the_tests_is_every_move() {
+        let mut seen: Vec<usize> = KINDS.iter().map(|&k| position(k)).collect();
+        seen.sort_unstable();
+        assert_eq!(seen, (0..KINDS.len()).collect::<Vec<_>>());
+    }
+
+    #[test]
+    #[ignore = "W7.1"]
+    fn every_event_has_a_sound_or_an_explicit_silence() {
+        let sfx = crate::audio::CueParams::from_ron(crate::audio::BUILT_IN).unwrap();
+        let library = Library::from_ron(crate::audio::BUILT_IN).unwrap();
+        let sim = the_sim();
+        let mut names: Vec<String> = every_event().iter().map(|e| moment(e, &sim).name).collect();
+        names.push("death".into());
+        for name in names {
+            let row = sfx
+                .moments
+                .get(&name)
+                .unwrap_or_else(|| panic!("sfx.ron has no row for {name}: say a sound or \"\""));
+            assert!(
+                row.sound.is_empty() || library.sounds.contains_key(&row.sound),
+                "{name} names a sound that does not exist: {}",
+                row.sound
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "W7.2"]
+    fn a_better_rung_is_a_stronger_moment() {
+        let sim = the_sim();
+        for kind in [
+            MoveKind::TimedBounce,
+            MoveKind::WallKick,
+            MoveKind::ShrinkKick,
+        ] {
+            let of = 3;
+            let power: Vec<f32> = (0..=of)
+                .map(|index| moment(&a_move(kind, Rung { index, of }), &sim).power)
+                .collect();
+            assert!(
+                power.windows(2).all(|w| w[1] > w[0]),
+                "{kind:?}: power must rise with the rung, got {power:?}"
+            );
+            assert!(power.iter().all(|p| (0.0..=1.0).contains(p)), "{power:?}");
+        }
+    }
+
+    #[test]
+    #[ignore = "W7.3"]
+    fn ignite_knockout_cling_and_kick_make_a_sound() {
+        let sfx = crate::audio::CueParams::from_ron(crate::audio::BUILT_IN).unwrap();
+        for name in [
+            "World.Ignited",
+            "Critter.KnockedOut",
+            "Move.Cling",
+            "Move.WallKick",
+            "Move.CeilingKick",
+            "Move.ShrinkKick",
+        ] {
+            let row = sfx.moments.get(name);
+            assert!(
+                row.is_some_and(|r| !r.sound.is_empty()),
+                "{name} should make a sound: {row:?}"
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "W7.4"]
+    fn a_critter_moment_knows_where_it_happened() {
+        let sim = the_sim();
+        let events = every_event();
+        let knocked = events
+            .iter()
+            .find(|e| e.name().0 == "Critter.KnockedOut")
+            .unwrap();
+        let m: Moment = moment(knocked, &sim);
+        assert_eq!(m.at, Some(bevy::prelude::Vec2::new(3.0, 1.0)));
     }
 }

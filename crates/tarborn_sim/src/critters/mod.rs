@@ -22,14 +22,17 @@ use crate::level::Level;
 use crate::moves::MoveKind;
 
 /// What happened to a critter.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// Every event says which critter (`id`, as in [`Enemy::id`]) and where it
+/// was (`at`, metres), so listeners can place it: a sound, a flash.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum CritterEvent {
     /// Hit out of action for the pass-out time.
-    KnockedOut,
+    KnockedOut { id: usize, at: Vec2 },
     /// Got back up.
-    GotUp,
+    GotUp { id: usize, at: Vec2 },
     /// Killed for good by a hazard.
-    Died,
+    Died { id: usize, at: Vec2 },
 }
 
 /// Tar as the critters see it this tick.
@@ -125,7 +128,10 @@ impl Critters {
                                     left: role.pass_out,
                                 };
                                 out.events.push(Event::Hit(HitEvent::Landed));
-                                out.events.push(Event::Critter(CritterEvent::KnockedOut));
+                                out.events.push(Event::Critter(CritterEvent::KnockedOut {
+                                    id: enemy.id,
+                                    at: enemy.pos,
+                                }));
                             }
                             HitOutcome::Killed | HitOutcome::Shrugged => {
                                 out.events.push(Event::Hit(HitEvent::Shrugged));
@@ -181,7 +187,10 @@ impl Critters {
                     let left = left - DT;
                     if left <= 0.0 {
                         enemy.condition = Condition::Awake;
-                        events.push(Event::Critter(CritterEvent::GotUp));
+                        events.push(Event::Critter(CritterEvent::GotUp {
+                            id: enemy.id,
+                            at: enemy.pos,
+                        }));
                     } else {
                         enemy.condition = Condition::Out { left };
                     }
@@ -199,7 +208,10 @@ impl Critters {
                 };
                 if enemy.role.hit_rule.resolve(&hit) == HitOutcome::Killed {
                     enemy.condition = Condition::Dead;
-                    events.push(Event::Critter(CritterEvent::Died));
+                    events.push(Event::Critter(CritterEvent::Died {
+                        id: enemy.id,
+                        at: enemy.pos,
+                    }));
                 }
             }
         }

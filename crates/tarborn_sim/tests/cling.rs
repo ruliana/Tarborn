@@ -260,6 +260,23 @@ fn a_surface_that_does_not_cling_gives_no_cling() {
     assert_ne!(s.sim.motion, Motion::Clinging);
 }
 
+/// The cushion material holds a little (`cling_gain` 0.3 in
+/// `materials.ron`), so a cushion wall clings where oil does not.
+#[test]
+#[ignore = "W1C.2"]
+fn a_cushion_wall_clings_because_its_material_does() {
+    let mut room = Room::floor().with_wall(3.0, 20.0);
+    for solid in &mut room.level.solids {
+        if solid.vertices.iter().any(|p| (p.x - 3.0).abs() < 1e-3) {
+            solid.surface = SurfaceKind::Bouncy;
+        }
+    }
+    let mut s = Scenario::new(room).tar_at(v(0.0, 6.0));
+    s.push(1.0, 0.0, 100_000);
+    run_to_cling(&mut s);
+    assert_eq!(s.sim.motion, Motion::Clinging);
+}
+
 #[test]
 fn no_kick_is_available_once_tar_has_left_the_surface() {
     let hold = param("cling.ron", "hold_time");

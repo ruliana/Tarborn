@@ -9,6 +9,7 @@ use std::collections::VecDeque;
 use serde::{Deserialize, Serialize};
 
 use crate::event::{Event, EventName};
+use crate::fuel::FuelParams;
 
 /// A tick count since the start of the run.
 pub type Tick = u64;
@@ -21,10 +22,12 @@ pub struct Chain {
 }
 
 impl Chain {
-    /// Notes this tick's events. Which names count, the window and the
-    /// maximum length come from the fuel parameters.
-    pub fn push(&mut self, tick: Tick, events: &[Event], links: &[EventName]) {
-        let _ = (tick, events, links);
+    /// Notes this tick's events: the ones `params` lists become links,
+    /// links older than the window drop off, and the trail is cut to the
+    /// maximum length. Returns the fuel the new links are worth.
+    pub fn push(&mut self, tick: Tick, events: &[Event], params: &FuelParams) -> f32 {
+        let _ = (tick, events, params);
+        0.0
     }
 
     /// How many links are on the trail.

@@ -66,42 +66,8 @@
         // it sounds where it happens, quieter far from the blob. landing: it
         // is the blob touching down, so no landing sound plays too.
         moments: {
-            "jump": (sound: "jump", intensity: (base: 1.0), heard_at: false, landing: false),
-            "launch": (sound: "launch", intensity: (per_power: 1.0), heard_at: false, landing: false),
-            "lunge": (sound: "lunge", intensity: (base: 1.0), heard_at: false, landing: false),
-            "slam_start": (sound: "slam_start", intensity: (base: 1.0), heard_at: false, landing: false),
-            "shrink": (sound: "shrink", intensity: (base: 1.0), heard_at: false, landing: false),
-            // Full at 25 m/s.
-            "slam": (sound: "slam", intensity: (per_speed: 0.04), heard_at: false, landing: true),
-            // Full at 12 m/s.
-            "bounce": (sound: "bounce", intensity: (per_speed: 0.0833333), heard_at: false, landing: true),
-            // A cushion's throw: the same boing, full at 20 m/s.
-            "spring": (sound: "bounce", intensity: (per_speed: 0.05), heard_at: false, landing: true),
-            // The player's hits: full at 3 damage. Shockwaves play at 0.4 of
-            // that where they land, and enemies hurting each other at 0.6.
-            "hit_lunge": (sound: "impact", intensity: (per_damage: 0.3333333), heard_at: false, landing: false),
-            "hit_impact": (sound: "impact", intensity: (per_damage: 0.3333333), heard_at: false, landing: false),
-            "hit_slam": (sound: "impact_heavy", intensity: (per_damage: 0.3333333), heard_at: false, landing: false),
-            "hit_pogo": (sound: "pogo", intensity: (per_damage: 0.3333333), heard_at: false, landing: false),
-            "hit_shockwave": (sound: "impact", intensity: (per_damage: 0.1333333), heard_at: true, landing: false),
-            "struck": (sound: "impact", intensity: (per_damage: 0.2), heard_at: true, landing: false),
-            "kill": (sound: "kill", intensity: (base: 1.0), heard_at: true, landing: false),
-            // A passed-out enemy coming round.
-            "wake": (sound: "surprised", intensity: (base: 0.6), heard_at: true, landing: false),
-            "block": (sound: "block", intensity: (base: 1.0), heard_at: true, landing: false),
-            "grab": (sound: "grab", intensity: (base: 1.0), heard_at: false, landing: false),
-            // Full at 20 m/s.
-            "throw": (sound: "throw", intensity: (per_speed: 0.05), heard_at: false, landing: false),
-            "drop": (sound: "drop", intensity: (base: 1.0), heard_at: false, landing: false),
-            "dodge": (sound: "dodge", intensity: (base: 1.0), heard_at: false, landing: false),
-            "evade": (sound: "evade", intensity: (base: 1.0), heard_at: true, landing: false),
-            "quake": (sound: "quake", intensity: (base: 1.0), heard_at: true, landing: false),
-            "eaten": (sound: "eaten", intensity: (base: 1.0), heard_at: true, landing: false),
-            "wave": (sound: "wave", intensity: (base: 1.0), heard_at: false, landing: false),
-            "cleared": (sound: "cleared", intensity: (base: 1.0), heard_at: false, landing: false),
-            "hurt": (sound: "hurt", intensity: (base: 1.0), heard_at: false, landing: false),
+            "Move.Jump": (sound: "jump", intensity: (base: 1.0), heard_at: false, landing: false),
             "death": (sound: "death", intensity: (base: 1.0), heard_at: false, landing: false),
-            "heal": (sound: "heal", intensity: (base: 1.0), heard_at: false, landing: false),
         },
     ),
 

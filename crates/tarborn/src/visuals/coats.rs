@@ -6,6 +6,7 @@
 
 use bevy::prelude::*;
 use tarborn_sim::level::Edge;
+use tarborn_sim::moves::MoveKind;
 use tarborn_sim::{Event, Level, Solid, SurfaceKind};
 
 use super::fill::Fill;
@@ -118,11 +119,11 @@ pub fn update(
 
     let tar = sim.blob.center() * PIXELS_PER_METER;
     let radius = sim.blob.params.radius * PIXELS_PER_METER;
-    // A throw squashes the cushion Tar was on.
+    // A bounce squashes the cushion Tar was on.
     if game
         .visual_events
         .iter()
-        .any(|e| matches!(e, Event::Bounced { sprung: true, .. }))
+        .any(|e| matches!(e, Event::Move(m) if matches!(m.kind, MoveKind::PinballBounce | MoveKind::TimedBounce | MoveKind::ShrinkBounce)))
         && let Some((i, strip)) = nearest(&strips, tar)
     {
         squash[i] = Squash {

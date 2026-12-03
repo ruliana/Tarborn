@@ -37,7 +37,7 @@ use crate::tunable::{POLL, Watched};
 use crate::{Game, PIXELS_PER_METER};
 use set::DressingSet;
 use shape::Shape;
-use tarborn_pcg::{Notice, Sign};
+use tarborn_pcg::Notice;
 
 const BODY_SHADER: &str = "embedded://tarborn/visuals/dressing/body.wesl";
 const SKY_Z: f32 = -30.0;
@@ -198,11 +198,10 @@ fn spawn(
     ));
 }
 
-/// Everything the dressing is built from: solids (px), signs, set, tuning
+/// Everything the dressing is built from: solids (px), notices, set, tuning
 /// and line style.
 type BuiltFrom = (
     Vec<Vec<Vec2>>,
-    Vec<Sign>,
     Vec<(usize, Notice)>,
     DressingSet,
     VisualTuning,
@@ -269,19 +268,14 @@ fn rebuild(
         clear.0 = srgb(set.background);
     }
     let solids = solids_px(&game, tuning.level.arc_tolerance);
-    let signs: Vec<Sign> = game
-        .exit
-        .as_ref()
-        .map(|e| e.signs.clone())
-        .unwrap_or_default();
     let notices: Vec<(usize, Notice)> = game
         .exit
         .as_ref()
         .map(|e| e.notices.clone())
         .unwrap_or_default();
     let lines = Lines::dressing(&tuning, &ink_choice);
-    let unchanged = built.key.as_ref().is_some_and(|(s, g, n, d, t, l)| {
-        *s == solids && *g == signs && *n == notices && d == set && *t == *tuning && *l == lines
+    let unchanged = built.key.as_ref().is_some_and(|(s, n, d, t, l)| {
+        *s == solids && *n == notices && d == set && *t == *tuning && *l == lines
     });
     if unchanged {
         return;
@@ -357,15 +351,6 @@ fn rebuild(
     build::strips(&shape, set, &lines, &mut rng, &mut fill);
     build::corners(&shape, &solids, set, &lines, &mut rng, &mut fill);
     build::terrain_ink(&shape, &lines, &mut fill);
-    for sign in &signs {
-        build::sign(
-            &mut fill,
-            &lines,
-            sign.at * PIXELS_PER_METER,
-            sign.points,
-            &set.sign,
-        );
-    }
     for (number, notice) in &notices {
         build::notice(
             &mut fill,
@@ -401,7 +386,7 @@ fn rebuild(
     let mut rng = Rng::new(seed ^ 0x4a4e);
     built.hangers = build::plan_hanging(&shape, set, &mut rng);
     built.shape = Some(shape);
-    built.key = Some((solids, signs, notices, set.clone(), tuning.clone(), lines));
+    built.key = Some((solids, notices, set.clone(), tuning.clone(), lines));
 }
 
 /// Sways the hanging parts and slides the skyline layers with the camera.
@@ -506,7 +491,6 @@ fn depth_image(depth: &[f32], width: usize, height: usize, max: f32) -> Image {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shape::EdgeClass;
 
     fn room_px(level: &tarborn_sim::level::Level) -> Vec<Vec<Vec2>> {
         level
@@ -517,47 +501,17 @@ mod tests {
     }
 
     #[test]
-    fn the_dressing_room_reads_every_edge_class() {
-        let tuning = VisualTuning::default();
-        let solids = room_px(&tarborn_sim::level::Level::dressing_room());
-        let shape = Shape::read(&solids, &tuning.dressing.shape);
-        for class in [
-            EdgeClass::Floor,
-            EdgeClass::Slope,
-            EdgeClass::Wall,
-            EdgeClass::Ceiling,
-            EdgeClass::ArcConcave,
-            EdgeClass::ArcConvex,
-        ] {
-            assert!(
-                shape.runs.iter().any(|r| r.class == class),
-                "no {class:?} run"
-            );
-        }
-        assert!(
-            shape
-                .corners
-                .iter()
-                .any(|c| c.kind == shape::CornerKind::Inner)
-        );
-        assert!(
-            shape
-                .corners
-                .iter()
-                .any(|c| c.kind == shape::CornerKind::Outer)
-        );
-    }
-
-    #[test]
     fn every_set_dresses_every_room() {
         let tuning = VisualTuning::default();
         let dressing = Dressing::default();
         let lines = Lines::dressing(&tuning, &InkChoice::default());
-        for level in [
-            tarborn_sim::level::Level::dressing_room(),
-            tarborn_sim::Sim::arena_room().level,
-            tarborn_sim::Sim::training_room(Vec2::new(0.0, 2.0)).level,
-        ] {
+        let room = tarborn_sim::Level {
+            solids: vec![
+                tarborn_sim::Solid::rect(Vec2::new(-10.0, -2.0), Vec2::new(10.0, 0.0)),
+                tarborn_sim::Solid::rect(Vec2::new(4.0, 0.0), Vec2::new(6.0, 6.0)),
+            ],
+        };
+        for level in [room] {
             let solids = room_px(&level);
             let shape = Shape::read(&solids, &tuning.dressing.shape);
             assert!(!shape.contours.is_empty(), "no ground outline to ink");

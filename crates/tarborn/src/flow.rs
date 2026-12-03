@@ -149,7 +149,7 @@ pub enum Screen {
 pub enum Mode {
     /// A run through the stages.
     Run,
-    /// A debug room (training, arena, dressing), outside any run.
+    /// A debug room (training, dressing, surfaces, dark), outside any run.
     Room(String),
     /// One chunk file played on its own, to playtest it: entry `i` of
     /// [`Flow::chunks`].
@@ -755,18 +755,18 @@ mod tests {
             ],
         );
         assert_eq!(f.menu()[f.cursor], Item::Room(1));
-        assert_eq!(p.rooms[1].0, "arena");
+        assert_eq!(p.rooms[1].0, "dressing");
         let orders = f.update(TICK, &[Signal::Confirm]);
         assert_eq!(f.screen, Screen::Playing);
-        assert_eq!(f.mode, Mode::Room("arena".into()));
-        assert!(orders.contains(&Order::OpenRoom("arena".into())));
+        assert_eq!(f.mode, Mode::Room("dressing".into()));
+        assert!(orders.contains(&Order::OpenRoom("dressing".into())));
         assert_eq!(f.fade(), 0.0);
         // Escape pauses; Restart reopens the room; Quit goes to the start.
         f.update(TICK, &[Signal::Back]);
         assert_eq!(f.screen, Screen::Paused);
         let orders = f.update(TICK, &[Signal::Down, Signal::Confirm]);
         assert_eq!(f.screen, Screen::Playing);
-        assert!(orders.contains(&Order::OpenRoom("arena".into())));
+        assert!(orders.contains(&Order::OpenRoom("dressing".into())));
         f.update(TICK, &[Signal::Back]);
         let quit = f.menu().iter().position(|i| *i == Item::Quit).unwrap();
         f.update(TICK, &[Signal::Pick(quit)]);

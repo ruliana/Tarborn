@@ -4,22 +4,18 @@
 
 use std::path::PathBuf;
 
-use bevy::log::{info, warn};
+use bevy::log::warn;
 use bevy::math::Vec2;
-use tarborn_pcg::library::Library;
-use tarborn_pcg::{
-    Assembler, Chunk, ChunkParams, Goal, Notice, Piece, RealiseParams, Sign, StageParams, Tutorial,
-};
+use tarborn_pcg::{Chunk, ChunkParams, Notice};
 use tarborn_sim::Sim;
 
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets");
 
-const BUILT_IN: [(&str, &str); 4] = [
+const BUILT_IN: [(&str, &str); 3] = [
     (
         "training",
         include_str!("../assets/chunks/rooms/training.ron"),
     ),
-    ("arena", include_str!("../assets/chunks/rooms/arena.ron")),
     (
         "dressing",
         include_str!("../assets/chunks/rooms/dressing.ron"),
@@ -28,11 +24,6 @@ const BUILT_IN: [(&str, &str); 4] = [
         "surfaces",
         include_str!("../assets/chunks/rooms/surfaces.ron"),
     ),
-];
-
-const BUILT_IN_STAGES: [(&str, &str); 2] = [
-    ("intro", include_str!("../assets/chunks/stages/intro.ron")),
-    ("climb", include_str!("../assets/chunks/stages/climb.ron")),
 ];
 
 /// The chunk rules, from `assets/pcg/chunk.ron` or the built-in copy.
@@ -76,10 +67,31 @@ pub struct Exit {
     /// Reaching any of these ends the stage: the far exit first, then the
     /// near one the short fighting way leads to, when there is one.
     pub doors: Vec<ExitDoor>,
-    /// Signs where fighting through is the quick way (assembled stages).
-    pub signs: Vec<Sign>,
     /// The tutorial's signs, numbered in order along the stage.
     pub notices: Vec<(usize, Notice)>,
+}
+
+/// Where a stage ends: the blob's centre inside the box, touching something
+/// if `contact`, and moving no faster than `max_speed`. W8 reworks stages.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Goal {
+    /// The middle of the goal region.
+    pub at: Vec2,
+    /// Half its size.
+    pub half: Vec2,
+    /// The blob must be touching something, so flying past doesn't count.
+    pub contact: bool,
+    /// ...and moving no faster than this.
+    pub max_speed: f32,
+}
+
+impl Goal {
+    pub fn reached(&self, sim: &Sim) -> bool {
+        let d = ((sim.blob.center() - self.at).abs() - self.half).max(Vec2::ZERO);
+        d.length() == 0.0
+            && (!self.contact || sim.blob.touching_count() > 0)
+            && sim.blob.velocity().length() <= self.max_speed
+    }
 }
 
 /// One way out of a stage.
@@ -98,195 +110,19 @@ impl Exit {
     }
 }
 
-mod baked {
-    include!(concat!(env!("OUT_DIR"), "/baked.rs"));
-}
-
-/// A run stage: its simulation and its exit. A stage file
-/// (`assets/stages/<id>.ron`) is assembled from the generated chunk library,
-/// fresh for `seed`; otherwise `assets/chunks/stages/<id>.ron` is played as
-/// a single chunk with every opening walled off and its exit inside the
-/// last socket.
-pub fn load_stage(id: &str, seed: u64, exit_depth: f32, seal: f32) -> Result<(Sim, Exit), String> {
-    if let Some(stage) = stage_params(id) {
-        return assemble(&stage?, seed);
-    }
+/// A run stage: `assets/chunks/stages/<id>.ron` played as a single chunk
+/// with every opening walled off and its exit inside the last socket.
+// W8: stages come back as linear lists of chunks (W10 generates them).
+pub fn load_stage(id: &str, _seed: u64, exit_depth: f32, seal: f32) -> Result<(Sim, Exit), String> {
     let (sim, exit) = load_chunk(&format!("stages/{id}"), exit_depth, seal)?;
     let exit = exit.ok_or_else(|| format!("stage {id} has no exit socket"))?;
     Ok((sim, exit))
 }
 
-/// The stage file `id`, from disk or baked into the game; `None` if there
-/// is no such stage file.
-fn stage_params(id: &str) -> Option<Result<StageParams, String>> {
-    let path = PathBuf::from(DIR).join(format!("stages/{id}.ron"));
-    match std::fs::read_to_string(&path) {
-        Ok(text) => {
-            Some(StageParams::from_ron(&text).map_err(|e| format!("{}: {e}", path.display())))
-        }
-        Err(_) => baked::STAGES
-            .iter()
-            .find(|(name, _)| *name == id)
-            .map(|(_, text)| StageParams::from_ron(text).map_err(|e| e.to_string())),
-    }
-}
-
-/// The generated chunk library, from disk or baked into the game.
-pub fn library() -> Result<Vec<Chunk>, String> {
-    let params = params();
-    let dir = PathBuf::from(DIR);
-    let disk = Library::load(&dir.join("pcg/library.ron"))
-        .and_then(|index| index.load_chunks(&dir.join("chunks/library"), &params));
-    match disk {
-        Ok(chunks) if !chunks.is_empty() => Ok(chunks),
-        other => {
-            if let Err(e) = other {
-                warn!("{e}; using the library built into the game");
-            }
-            let index = baked::LIBRARY_INDEX.ok_or("no chunk library has been generated")?;
-            let index = Library::from_ron(index).map_err(|e| e.to_string())?;
-            index
-                .chunks
-                .iter()
-                .map(|entry| {
-                    let (_, text) = baked::LIBRARY
-                        .iter()
-                        .find(|(name, _)| *name == entry.id)
-                        .ok_or_else(|| format!("library chunk {} isn't built in", entry.id))?;
-                    Chunk::from_ron(text).map_err(|e| e.to_string())
-                })
-                .collect()
-        }
-    }
-}
-
-/// A role library (`connectors`, `forks`): chunks the mission builder places
-/// besides the main library, from disk or baked into the game.
-fn set(name: &str) -> Result<Vec<Chunk>, String> {
-    let params = params();
-    let dir = PathBuf::from(DIR);
-    let disk = Library::load(&dir.join(format!("pcg/{name}.ron")))
-        .and_then(|index| index.load_chunks(&dir.join(format!("chunks/{name}")), &params));
-    if let Ok(chunks) = disk {
-        return Ok(chunks);
-    }
-    let (_, text) = baked::SET_INDEXES
-        .iter()
-        .find(|(n, _)| *n == name)
-        .ok_or_else(|| format!("no {name} library has been generated"))?;
-    let index = Library::from_ron(text).map_err(|e| e.to_string())?;
-    index
-        .chunks
-        .iter()
-        .map(|entry| {
-            let (_, text) = baked::LIBRARY
-                .iter()
-                .find(|(n, _)| *n == entry.id)
-                .ok_or_else(|| format!("{name} chunk {} isn't built in", entry.id))?;
-            Chunk::from_ron(text).map_err(|e| e.to_string())
-        })
-        .collect()
-}
-
-/// Assembles a stage from the library (and, for the mission builder, the
-/// connectors and forks).
-fn assemble(stage: &StageParams, seed: u64) -> Result<(Sim, Exit), String> {
-    let mut chunks = library()?;
-    if stage.builder == tarborn_pcg::assemble::Builder::Mission {
-        chunks.extend(set("connectors")?);
-        chunks.extend(set("forks")?);
-    }
-    let realise =
-        RealiseParams::load(&PathBuf::from(DIR).join("pcg/realise.ron")).unwrap_or_default();
-    let assembler = Assembler {
-        library: &chunks,
-        stage,
-        realise: &realise,
-    };
-    let built = assembler.build(seed).ok_or_else(|| {
-        format!(
-            "stage {} couldn't be assembled from seed {seed}",
-            stage.name
-        )
-    })?;
-    let r = &built.report;
-    info!(
-        "stage {} from seed {}: {} chunks, {} ways through, {} loops, easiest band {}{}",
-        stage.name,
-        r.built_from,
-        r.chunks,
-        r.paths,
-        r.loops,
-        r.easy_band,
-        if r.broken.is_empty() {
-            String::new()
-        } else {
-            format!("; breaks {:?}", r.broken)
-        }
-    );
-    let exit = Exit {
-        doors: built
-            .exits
-            .iter()
-            .map(|e| ExitDoor {
-                goal: Goal {
-                    at: e.region.0,
-                    half: e.region.1,
-                    contact: false,
-                    max_speed: f32::INFINITY,
-                },
-                outward: e.outward,
-            })
-            .collect(),
-        signs: built.signs.clone(),
-        notices: Vec::new(),
-    };
-    Ok((built.chunk.sim(), exit))
-}
-
-/// The hand-made tutorial stage, joined from the pieces in `assets/tutorial/`
-/// (on disk when they're there, else baked into the game): its simulation
-/// with the way in walled off, and its exit and signs.
-pub fn load_tutorial(exit_depth: f32, seal: f32) -> Result<(Sim, Exit), String> {
-    let params = params();
-    let dir = PathBuf::from(DIR).join("tutorial");
-    let tutorial = Tutorial::load(&dir, &params).or_else(|e| {
-        warn!("{e}; using the tutorial built into the game");
-        let list = baked::TUTORIAL
-            .iter()
-            .find(|(name, _)| *name == "tutorial")
-            .map(|(_, text)| *text)
-            .ok_or_else(|| e.to_string())?;
-        Tutorial::from_texts(
-            list,
-            |name| {
-                baked::TUTORIAL
-                    .iter()
-                    .find(|(piece, _)| *piece == name)
-                    .map(|(_, text)| (*text).to_string())
-            },
-            &params,
-        )
-        .map_err(|e| e.to_string())
-    })?;
-    let chunk = &tutorial.chunk;
-    // Its last socket is the way out; the first, the way in, is sealed.
-    let socket = chunk.sockets.last().ok_or("the tutorial has no way out")?;
-    let (at, half) = socket.region(chunk.bounds, exit_depth);
-    let exit = Exit {
-        doors: vec![ExitDoor {
-            goal: Goal {
-                at,
-                half,
-                contact: false,
-                max_speed: f32::INFINITY,
-            },
-            outward: -socket.inward(),
-        }],
-        signs: Vec::new(),
-        notices: tutorial.notices.clone(),
-    };
-    Ok((chunk.sealed(seal).sim(), exit))
+/// The tutorial is gone: the gym (W11) replaces it.
+// W8: remove with the tutorial screen.
+pub fn load_tutorial(_exit_depth: f32, _seal: f32) -> Result<(Sim, Exit), String> {
+    Err("the tutorial is replaced by the gym".to_string())
 }
 
 /// Any chunk file, `assets/chunks/<path>.ron`, played on its own: its
@@ -298,13 +134,7 @@ pub fn load_chunk(path: &str, exit_depth: f32, seal: f32) -> Result<(Sim, Option
     let chunk = match Chunk::load(&file, &params) {
         Ok(chunk) => chunk,
         Err(e) => {
-            let text = path
-                .strip_prefix("stages/")
-                .and_then(|id| BUILT_IN_STAGES.iter().find(|(name, _)| *name == id))
-                .map(|(_, text)| *text)
-                .ok_or_else(|| e.to_string())?;
-            warn!("{e}; using the built-in {path}");
-            Chunk::from_ron(text).map_err(|e| e.to_string())?
+            return Err(e.to_string());
         }
     };
     let exit = chunk.sockets.last().map(|socket| {
@@ -319,7 +149,6 @@ pub fn load_chunk(path: &str, exit_depth: f32, seal: f32) -> Result<(Sim, Option
                 },
                 outward: -socket.inward(),
             }],
-            signs: Vec::new(),
             notices: chunk
                 .notices
                 .iter()
@@ -334,23 +163,16 @@ pub fn load_chunk(path: &str, exit_depth: f32, seal: f32) -> Result<(Sim, Option
     Ok((chunk.sealed(seal).sim(), exit))
 }
 
-/// The size of one screen of chunk, from the realiser's parameters.
+/// The size of one screen of chunk.
 pub fn screen_size() -> Vec2 {
-    RealiseParams::load(&PathBuf::from(DIR).join("pcg/realise.ron"))
-        .unwrap_or_default()
-        .module
+    tarborn_sim::SimParams::built_in().world.default_view * 2.0
 }
 
 /// The chunk file `path` (as the chunk list names it), for the editor to
-/// change. Built-in stages stand in for missing files, as when playing.
+/// change.
 pub fn chunk_for_editing(path: &str) -> Result<Chunk, String> {
     let file = PathBuf::from(DIR).join(format!("chunks/{path}.ron"));
-    Chunk::load(&file, &params()).or_else(|e| {
-        path.strip_prefix("stages/")
-            .and_then(|id| BUILT_IN_STAGES.iter().find(|(name, _)| *name == id))
-            .map(|(_, text)| Chunk::from_ron(text).map_err(|e| e.to_string()))
-            .unwrap_or_else(|| Err(e.to_string()))
-    })
+    Chunk::load(&file, &params()).map_err(|e| e.to_string())
 }
 
 /// The folder the editor saves into: `assets/chunks/user/`.
@@ -365,53 +187,20 @@ pub fn next_user_id() -> String {
         .expect("an unused id")
 }
 
-/// The tutorial's lessons are opened in the editor as `tutorial/<name>`.
-pub const TUTORIAL_SET: &str = "tutorial";
-
-fn tutorial_file(name: &str) -> PathBuf {
-    PathBuf::from(DIR)
-        .join("tutorial")
-        .join(format!("{name}.ron"))
-}
-
-/// Everything the editor can open: every chunk file, then the tutorial's
-/// lessons in order.
+/// Everything the editor can open: every chunk file.
 pub fn editable_files() -> Vec<String> {
-    let mut files = chunk_files();
-    let list = std::fs::read_to_string(PathBuf::from(DIR).join("tutorial/tutorial.ron"))
-        .ok()
-        .and_then(|text| tarborn_pcg::tutorial::TutorialParams::from_ron(&text).ok());
-    files.extend(
-        list.into_iter()
-            .flat_map(|l| l.pieces)
-            .map(|name| format!("{TUTORIAL_SET}/{name}")),
-    );
-    files
+    chunk_files()
 }
 
 /// A file from [`editable_files`], as a chunk.
 pub fn load_for_editing(path: &str) -> Result<Chunk, String> {
-    match path.strip_prefix(&format!("{TUTORIAL_SET}/")) {
-        Some(name) => {
-            let text = std::fs::read_to_string(tutorial_file(name)).map_err(|e| e.to_string())?;
-            Ok(Piece::from_ron(&text)
-                .map_err(|e| e.to_string())?
-                .to_chunk(&params()))
-        }
-        None => chunk_for_editing(path),
-    }
+    chunk_for_editing(path)
 }
 
 /// Writes an edited chunk back over the file it came from, or to a new file
-/// in the user's folder. A tutorial lesson keeps its skills and settings.
-/// Fails where there is no disk to write to (the browser).
+/// in the user's folder. Fails where there is no disk to write to (the
+/// browser).
 pub fn save_edited(path: &str, chunk: &Chunk) -> Result<(), String> {
-    if let Some(name) = path.strip_prefix(&format!("{TUTORIAL_SET}/")) {
-        let file = tutorial_file(name);
-        let text = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
-        let piece = Piece::from_ron(&text).map_err(|e| e.to_string())?;
-        return std::fs::write(file, piece.with_chunk(chunk).to_ron()).map_err(|e| e.to_string());
-    }
     let file = PathBuf::from(DIR).join(format!("chunks/{path}.ron"));
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -454,10 +243,6 @@ mod tests {
     fn everything_the_editor_can_open_loads_and_is_a_valid_chunk() {
         let params = ChunkParams::default();
         let files = editable_files();
-        assert!(
-            files.iter().any(|f| f.starts_with("tutorial/")),
-            "{files:?}"
-        );
         for file in files {
             let chunk = load_for_editing(&file).unwrap_or_else(|e| panic!("{file}: {e}"));
             chunk
@@ -469,7 +254,7 @@ mod tests {
     #[test]
     fn every_built_in_room_parses_and_validates() {
         let params = ChunkParams::default();
-        for (id, text) in BUILT_IN.into_iter().chain(BUILT_IN_STAGES) {
+        for (id, text) in BUILT_IN {
             let chunk = Chunk::from_ron(text).unwrap_or_else(|e| panic!("{id}: {e}"));
             chunk
                 .validate(&params)
@@ -478,29 +263,21 @@ mod tests {
     }
 
     #[test]
-    fn every_stage_is_walled_in_and_exits_on_the_right() {
-        for (id, text) in BUILT_IN_STAGES {
-            let chunk = Chunk::from_ron(text).unwrap();
-            let (sim, exit) = load_stage(id, 1, 1.0, 1.0).unwrap();
-            assert_eq!(
-                sim.level.solids.len(),
-                chunk.solids.len() + chunk.sockets.len(),
-                "{id}: one plug per opening"
-            );
-            assert_eq!(exit.doors.len(), 1, "{id}");
-            assert_eq!(exit.doors[0].outward, Vec2::X, "{id}");
-        }
-    }
-
-    #[test]
-    fn the_chunk_list_has_the_stages_but_not_the_rooms() {
+    fn the_chunk_list_leaves_out_the_rooms() {
         let files = chunk_files();
-        assert!(files.contains(&"stages/intro".to_string()), "{files:?}");
-        assert!(files.contains(&"stages/climb".to_string()), "{files:?}");
         assert!(files.iter().all(|f| !f.starts_with("rooms/")), "{files:?}");
         for file in files {
             load_chunk(&file, 1.0, 1.0).unwrap_or_else(|e| panic!("{file}: {e}"));
         }
         assert!(load_chunk("stages/nowhere", 1.0, 1.0).is_err());
+    }
+
+    #[test]
+    fn the_run_stage_loads_with_an_exit_on_the_right() {
+        let (sim, exit) = load_stage("level1", 1, 1.0, 1.0).expect("the slice stage loads");
+        assert!(!sim.level.solids.is_empty());
+        assert_eq!(exit.doors.len(), 1);
+        assert_eq!(exit.doors[0].outward, Vec2::X);
+        assert!(!exit.reached(&sim), "the blob starts away from the exit");
     }
 }

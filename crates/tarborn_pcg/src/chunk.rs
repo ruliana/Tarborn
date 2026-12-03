@@ -12,9 +12,8 @@ use std::path::Path;
 use crate::feature::{self, Feature};
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
-use tarborn_sim::arena::{Arena, Drop};
 use tarborn_sim::level::Edge;
-use tarborn_sim::{Enemy, EnemyKind, Level, Sim, Solid, State, SurfaceKind};
+use tarborn_sim::{Level, Sim, Solid, SurfaceKind};
 
 /// The built-in chunk parameters, used when the file on disk can't be read.
 const BUILT_IN_PARAMS: &str = include_str!("../../tarborn/assets/pcg/chunk.ron");
@@ -209,6 +208,46 @@ pub struct RewardSlot {
     pub socket: usize,
 }
 
+/// What kind of enemy a slot holds. A data-only placeholder: the sticky-era
+/// roster stays here so existing room files and the editor keep working, and
+/// W3 replaces it with role names from `roles/*.ron` (W4 migrates the files).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum EnemyKind {
+    Dummy,
+    Grub,
+    Guard,
+    Spitter,
+    Skitter,
+    Brute,
+}
+
+impl EnemyKind {
+    /// Every kind, in a fixed order.
+    pub const ALL: [EnemyKind; 6] = [
+        EnemyKind::Dummy,
+        EnemyKind::Grub,
+        EnemyKind::Guard,
+        EnemyKind::Spitter,
+        EnemyKind::Skitter,
+        EnemyKind::Brute,
+    ];
+}
+
+/// The state an enemy starts in. A data-only placeholder like [`EnemyKind`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum State {
+    #[default]
+    Unaware,
+    Surprised,
+    Searching,
+    Chasing,
+    Defending,
+    Dizzy,
+    Prone,
+    Fleeing,
+    Dodging,
+}
+
 /// An enemy placed in a chunk.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EnemySlot {
@@ -228,15 +267,6 @@ fn right() -> f32 {
 
 fn unaware() -> State {
     State::Unaware
-}
-
-impl EnemySlot {
-    pub fn enemy(&self) -> Enemy {
-        let mut enemy = Enemy::new(self.kind, self.at);
-        enemy.facing = self.facing;
-        enemy.state = self.state;
-        enemy
-    }
 }
 
 /// What the bots measured on one route. Filled in by the metrics step.
@@ -330,7 +360,7 @@ pub struct Meta {
     /// The whole derivation, so the chunk can be realised and verified
     /// again from it.
     #[serde(default)]
-    pub source: Option<crate::grammar::Derivation>,
+    pub source: Option<String>,
 }
 
 /// A self-contained piece of level.
@@ -380,7 +410,28 @@ pub struct Chunk {
     pub waves: Vec<Vec<EnemySlot>>,
     /// Signs with words on them, read when the player stands near.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub notices: Vec<crate::tutorial::Notice>,
+    pub notices: Vec<Notice>,
+}
+
+/// A sign with words on it, read when the player stands near. W4 reworks
+/// signs with the chunk format.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Notice {
+    /// Where its foot stands.
+    pub at: Vec2,
+    /// The lesson, a few words.
+    pub title: String,
+    /// What to say, in a sentence or two. `\n` starts a new line.
+    pub text: String,
+    /// Which way the arrow on the board points.
+    #[serde(default = "arrow_right")]
+    pub points: Vec2,
+    /// How near (metres) the blob's centre must be for the words to show.
+    pub reach: f32,
+}
+
+fn arrow_right() -> Vec2 {
+    Vec2::X
 }
 
 /// Why a chunk could not be loaded or used.
@@ -635,59 +686,13 @@ impl Chunk {
 
     /// A simulation of this chunk with the blob starting at `spawn`.
     pub fn sim_at(&self, spawn: Vec2) -> Sim {
-        let mut sim = Sim::new(self.level(), spawn);
-        sim.enemies = self.enemies.iter().map(EnemySlot::enemy).collect();
-        sim.hazards = self.hazards.iter().map(Shape::solid).collect();
-        if let Some(view) = self.view {
-            sim.view = view;
-        }
-        if !self.waves.is_empty() {
-            let waves = self
-                .waves
-                .iter()
-                .map(|wave| {
-                    wave.iter()
-                        .map(|e| Drop {
-                            kind: e.kind,
-                            at: e.at,
-                        })
-                        .collect()
-                })
-                .collect();
-            sim.arena = Some(Arena::new(waves));
-        }
-        sim
+        // Enemies, hazards, waves and the view are not instantiated yet:
+        // critters come back with W3 and hazards with W4.
+        Sim::new(self.level(), spawn)
     }
 
-    /// Captures a hand-built room as a chunk: everything [`Chunk::sim_at`]
-    /// needs to rebuild it.
+    /// Captures a hand-built room: its solids and spawn.
     pub fn from_sim(id: &str, sim: &Sim, spawn: Vec2, bounds: (Vec2, Vec2)) -> Self {
-        let slot = |e: &Enemy| EnemySlot {
-            kind: e.kind,
-            at: e.position,
-            facing: e.facing,
-            state: e.state,
-        };
-        let waves = sim
-            .arena
-            .as_ref()
-            .map(|arena| {
-                arena
-                    .waves
-                    .iter()
-                    .map(|wave| {
-                        wave.iter()
-                            .map(|d| EnemySlot {
-                                kind: d.kind,
-                                at: d.at,
-                                facing: 1.0,
-                                state: State::Unaware,
-                            })
-                            .collect()
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
         Self {
             id: id.to_string(),
             meta: Meta {
@@ -703,7 +708,7 @@ impl Chunk {
                 .filter(|s| s.surface == SurfaceKind::Plain)
                 .map(Shape::from_solid)
                 .collect(),
-            hazards: sim.hazards.iter().map(Shape::from_solid).collect(),
+            hazards: Vec::new(),
             coats: sim
                 .level
                 .solids
@@ -714,14 +719,14 @@ impl Chunk {
                     shape: Shape::from_solid(s),
                 })
                 .collect(),
-            enemies: sim.enemies.iter().map(slot).collect(),
+            enemies: Vec::new(),
             sockets: Vec::new(),
             reward_slots: Vec::new(),
             routes: Vec::new(),
             via: Vec::new(),
             spawn: Some(spawn),
-            view: (sim.view != sim.world.default_view).then_some(sim.view),
-            waves,
+            view: None,
+            waves: Vec::new(),
             notices: Vec::new(),
         }
     }

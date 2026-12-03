@@ -10,7 +10,6 @@ use std::f32::consts::TAU;
 
 use bevy::prelude::*;
 use serde::Deserialize;
-use tarborn_sim::{AttackPhase, State};
 
 use super::fill::Fill;
 use super::tuning::Rgb;
@@ -81,42 +80,6 @@ impl Mood {
             wobble_hz: l(self.wobble_hz, to.wobble_hz),
             bob: l(self.bob, to.bob),
             bob_hz: l(self.bob_hz, to.bob_hz),
-        }
-    }
-}
-
-/// The shared state vocabulary.
-#[derive(Deserialize, Clone, Debug, PartialEq)]
-pub struct Moods {
-    pub unaware: Mood,
-    pub surprised: Mood,
-    pub searching: Mood,
-    pub chasing: Mood,
-    pub defending: Mood,
-    pub windup: Mood,
-    pub strike: Mood,
-    pub recover: Mood,
-    pub dizzy: Mood,
-    pub prone: Mood,
-    pub fleeing: Mood,
-    pub dodging: Mood,
-}
-
-impl Moods {
-    pub fn of(&self, state: State) -> Mood {
-        match state {
-            State::Unaware => self.unaware,
-            State::Surprised => self.surprised,
-            State::Searching => self.searching,
-            State::Chasing => self.chasing,
-            State::Defending => self.defending,
-            State::Attacking(AttackPhase::Windup) => self.windup,
-            State::Attacking(AttackPhase::Strike) => self.strike,
-            State::Attacking(AttackPhase::Recover) => self.recover,
-            State::Dizzy => self.dizzy,
-            State::Prone => self.prone,
-            State::Fleeing => self.fleeing,
-            State::Dodging => self.dodging,
         }
     }
 }
@@ -211,8 +174,6 @@ pub struct BlobFace {
     /// A dark ring around each eye (the ink's detail weight), so eyes that
     /// slosh past the edge of the body still read.
     pub border_color: Rgb,
-    /// Looks at the nearest enemy this close (metres).
-    pub glance_range: f32,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]
@@ -232,71 +193,10 @@ pub struct FaceLook {
     /// Average seconds between blinks, and how long a blink lasts.
     pub blink_every: f32,
     pub blink_time: f32,
-    /// Enemy eyes: a dark socket with a pale pupil, red when attacking.
-    pub socket: Rgb,
-    pub glint: Rgb,
-    pub danger: Rgb,
-    /// Searching: how fast the pupils sweep (Hz).
-    pub sweep_hz: f32,
-    /// Dizzy: how fast the pupils spin (turns per second).
-    pub spin_hz: f32,
     /// Prone: width of the X strokes (fraction of the eye width).
     pub x_width: f32,
-    /// Surprised: an expanding ring around the head.
-    pub ping_time: f32,
-    pub ping_radius: f32,
-    pub ping_width: f32,
-    /// Dizzy: dots circling the head.
-    pub dizzy_dots: u32,
-    pub dizzy_dot_radius: f32,
-    pub dizzy_hz: f32,
-    pub moods: Moods,
     pub blob: BlobFace,
     pub dark: DarkLook,
-}
-
-// ---------------------------------------------------------------- pose
-
-/// Squash, stretch and lean, anchored at the feet so a body stays on the ground.
-#[derive(Clone, Copy, Debug)]
-pub struct Pose {
-    pub feet: Vec2,
-    sx: f32,
-    sy: f32,
-    shear: f32,
-}
-
-impl Pose {
-    /// `phase` offsets the sway and breathing so neighbours don't move in step.
-    pub fn new(feet: Vec2, mood: &Mood, facing: f32, now: f32, phase: f32) -> Self {
-        let breathe = 1.0 + mood.bob * (now * mood.bob_hz * TAU + phase).sin();
-        let sy = (mood.stretch * breathe).max(0.05);
-        let sway = mood.wobble * (now * mood.wobble_hz * TAU + phase * 1.7).sin();
-        Self {
-            feet,
-            sx: 1.0 / sy.sqrt(),
-            sy,
-            shear: mood.lean * facing + sway,
-        }
-    }
-
-    /// The pose with its height multiplied by `stretch` (the width follows
-    /// as it does for a mood's stretch), `shear` added, and everything scaled
-    /// by `swell`, still anchored at the feet.
-    pub fn bent(self, stretch: f32, shear: f32, swell: f32) -> Self {
-        let sy = (self.sy * stretch).max(0.05);
-        Self {
-            feet: self.feet,
-            sx: swell / sy.sqrt(),
-            sy: sy * swell,
-            shear: self.shear + shear,
-        }
-    }
-
-    pub fn apply(&self, p: Vec2) -> Vec2 {
-        let d = p - self.feet;
-        self.feet + Vec2::new(d.x * self.sx + d.y * self.shear, d.y * self.sy)
-    }
 }
 
 /// The polygon pushed out by `width` around its centroid, for an outline.
@@ -454,15 +354,6 @@ pub fn draw_glow(fill: &mut Fill, center: Vec2, radius: f32, color: Color, alpha
     );
 }
 
-/// A ring of `width`, drawn as segments.
-pub fn ring(fill: &mut Fill, center: Vec2, radius: f32, width: f32, color: Color) {
-    let n = 20;
-    let points: Vec<Vec2> = (0..=n)
-        .map(|k| center + Vec2::from_angle(k as f32 / n as f32 * TAU) * radius)
-        .collect();
-    fill.polyline(&points, width, color);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -478,25 +369,6 @@ mod tests {
         let top = clip(&square, Vec2::ZERO, Vec2::Y);
         assert_eq!(top.len(), 4);
         assert!(top.iter().all(|p| p.y >= -1e-6));
-    }
-
-    #[test]
-    fn pose_keeps_the_feet_still() {
-        let mood = Mood {
-            open: 1.0,
-            scale: 1.0,
-            pupil: 1.0,
-            stretch: 1.4,
-            lean: 0.3,
-            ..default()
-        };
-        let feet = Vec2::new(10.0, 5.0);
-        let pose = Pose::new(feet, &mood, 1.0, 0.0, 0.0);
-        assert!(pose.apply(feet).distance(feet) < 1e-4);
-        // Stretched up and leaning toward the facing side.
-        let top = pose.apply(feet + Vec2::Y * 10.0);
-        assert!(top.y > feet.y + 13.0);
-        assert!(top.x > feet.x);
     }
 
     #[test]

@@ -8,25 +8,27 @@
 
 use bevy::prelude::Vec2;
 use serde::Deserialize;
-use tarborn_sim::{Attacker, Event, HitKind, Sim};
+use tarborn_sim::{Event, Sim};
 
-/// One thing that happened, by name.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// One thing that happened, by name. The name is `Event::name()` for
+/// anything the simulation announced (`Move.Jump`), or the game's own word
+/// for what only the game knows (`death`).
+#[derive(Clone, Debug, PartialEq)]
 pub struct Moment {
-    pub name: &'static str,
+    pub name: String,
     /// Where it happened, metres, when it happened somewhere in particular.
     pub at: Option<Vec2>,
     /// 0..1 charge, such as a launch's.
     pub power: f32,
-    /// Metres per second, when the event says (a slam, a throw).
+    /// Metres per second, when the event says (a launch's speed).
     pub speed: Option<f32>,
     pub damage: f32,
 }
 
 impl Moment {
-    pub fn new(name: &'static str) -> Self {
+    pub fn new(name: &str) -> Self {
         Self {
-            name,
+            name: name.to_owned(),
             at: None,
             power: 0.0,
             speed: None,
@@ -34,6 +36,7 @@ impl Moment {
         }
     }
 
+    #[cfg(test)]
     pub fn at(self, at: Vec2) -> Self {
         Self {
             at: Some(at),
@@ -42,70 +45,17 @@ impl Moment {
     }
 }
 
-/// The name of a hit, by who dealt it and how.
-fn hit_name(by: Attacker, kind: HitKind) -> &'static str {
-    match (by, kind) {
-        (Attacker::Player, HitKind::Lunge) => "hit_lunge",
-        (Attacker::Player, HitKind::Slam) => "hit_slam",
-        (Attacker::Player, HitKind::Shockwave) => "hit_shockwave",
-        (Attacker::Player, HitKind::Pogo) => "hit_pogo",
-        (Attacker::Player, HitKind::Impact) => "hit_impact",
-        // Enemies hurting each other, or a wall hurting a thrown body.
-        _ => "struck",
-    }
-}
-
-/// The moment an event is.
-pub fn moment(event: &Event, sim: &Sim) -> Moment {
-    let m = Moment::new;
-    match *event {
-        Event::Jumped { .. } => m("jump"),
-        Event::Lunged { .. } => m("lunge"),
-        Event::SlamStarted => m("slam_start"),
-        Event::Shrank => m("shrink"),
-        Event::Launched { power, .. } => Moment {
-            power,
-            ..m("launch")
+/// The moment an event is: named by `Event::name()`. A move carries its
+/// launch speed. Events nobody listens for yet fall through unnamed in the
+/// listeners' files, so they are simply silent.
+pub fn moment(event: &Event, _sim: &Sim) -> Moment {
+    let named = Moment::new(&event.name().0);
+    match event {
+        Event::Move(m) => Moment {
+            speed: Some(m.launch.velocity.length()),
+            ..named
         },
-        Event::Slammed { at, speed } => Moment {
-            speed: Some(speed),
-            ..m("slam").at(at)
-        },
-        Event::Bounced { sprung: true, .. } => m("spring"),
-        Event::Bounced { .. } => m("bounce"),
-        Event::Hit {
-            by,
-            kind,
-            damage,
-            at,
-            ..
-        } => Moment {
-            damage,
-            ..m(hit_name(by, kind)).at(at)
-        },
-        // Passing out and dying in a hazard are both a knockout to hear.
-        Event::PassedOut { at, .. } | Event::Killed { at, .. } => m("kill").at(at),
-        Event::WokeUp { at, .. } => m("wake").at(at),
-        Event::Grabbed { .. } => m("grab"),
-        Event::Thrown { speed, .. } => Moment {
-            speed: Some(speed),
-            ..m("throw")
-        },
-        Event::Dropped { .. } => m("drop"),
-        Event::Dodged { at } => m("dodge").at(at),
-        Event::Evaded { at, .. } => m("evade").at(at),
-        Event::Quake { at, .. } => m("quake").at(at),
-        Event::Eaten { enemy, .. } => {
-            let eaten = m("eaten");
-            match sim.enemies.get(enemy) {
-                Some(e) => eaten.at(e.position),
-                None => eaten,
-            }
-        }
-        Event::WaveStarted { .. } => m("wave"),
-        Event::ArenaCleared => m("cleared"),
-        Event::Blocked { at, .. } => m("block").at(at),
-        Event::PlayerHurt => m("hurt"),
+        _ => named,
     }
 }
 
@@ -131,39 +81,10 @@ impl Amount {
     }
 }
 
-/// Every name [`moment`] gives.
+/// Every name a listener's file may use: the events with a row so far (W7
+/// extends the list as the other workstreams add theirs) and the game's own.
 #[cfg(test)]
-pub const NAMES: &[&str] = &[
-    "jump",
-    "lunge",
-    "slam_start",
-    "shrink",
-    "launch",
-    "slam",
-    "bounce",
-    "spring",
-    "hit_lunge",
-    "hit_slam",
-    "hit_shockwave",
-    "hit_pogo",
-    "hit_impact",
-    "struck",
-    "kill",
-    "wake",
-    "grab",
-    "throw",
-    "drop",
-    "dodge",
-    "evade",
-    "quake",
-    "eaten",
-    "wave",
-    "cleared",
-    "block",
-    "hurt",
-    "death",
-    "heal",
-];
+pub const NAMES: &[&str] = &["Move.Jump", "death"];
 
 #[cfg(test)]
 mod tests {

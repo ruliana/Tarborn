@@ -7,6 +7,7 @@
 use glam::Vec2;
 
 use crate::DT;
+use crate::beat::BeatClock;
 use crate::blob::{Blob, TarModes};
 use crate::chain::Chain;
 use crate::cling::ClingParams;
@@ -79,7 +80,11 @@ pub struct Sim {
     pub motion: Motion,
     pub chain: Chain,
     pub fuel: Fuel,
+    /// Half the screen around Tar, in metres: what the camera frames.
+    pub view: Vec2,
     pub tick: u64,
+    /// The musical beat, counted in ticks. The music sets its tempo.
+    pub clock: BeatClock,
     /// The stages the last tick ran, in order, when `tracing` is on.
     pub trace: Vec<Stage>,
     pub tracing: bool,
@@ -97,9 +102,20 @@ impl Sim {
             motion: Motion::default(),
             chain: Chain::default(),
             fuel: Fuel::default(),
+            view: sim_params.world.default_view,
             tick: 0,
+            clock: BeatClock::default(),
             trace: Vec::new(),
             tracing: false,
+        }
+    }
+
+    /// Takes new tuning for the blob and the world, for edits made while the
+    /// game runs. The blob keeps its point count (a new count takes effect
+    /// in the next room).
+    pub fn apply(&mut self, params: &crate::SimParams) {
+        if params.blob.point_count == self.blob.params.point_count {
+            self.blob.params.clone_from(&params.blob);
         }
     }
 

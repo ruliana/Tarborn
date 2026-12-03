@@ -84,23 +84,7 @@
         near: 4.0,
         far: 16.0,
         moments: {
-            "hit_lunge": (trauma: (base: 0.3), kick: Some((way: Toward, pixels: (base: 6.0)))),
-            "hit_slam": (trauma: (base: 0.45), kick: Some((way: Toward, pixels: (base: 6.0)))),
-            "hit_shockwave": (trauma: (base: 0.2), kick: Some((way: Toward, pixels: (base: 6.0)))),
-            "hit_pogo": (trauma: (base: 0.2), kick: Some((way: Toward, pixels: (base: 6.0)))),
-            "hit_impact": (trauma: (base: 0.25), kick: Some((way: Toward, pixels: (base: 6.0)))),
-            "kill": (trauma: (base: 0.15), fades: true),   // extra on a kill
-            "slam": (trauma: (base: 0.25, per_speed: 0.01), fades: true,
-                     kick: Some((way: Down, pixels: (base: 6.0, per_speed: 0.25)))),
-            "block": (trauma: (base: 0.2), fades: true),  // shield block
-            "struck": (trauma: (base: 0.2), fades: true), // enemy hurt by a thrown body, spit, or another enemy
-            "quake": (trauma: (base: 0.5), fades: true),  // brute ground slam
-            "hurt": (trauma: (base: 0.5), kick: Some((way: Down, pixels: (base: 8.0)))),
-            "death": (trauma: (base: 0.7)),
-            "throw": (trauma: (base: 0.08)),
-            "grab": (trauma: (base: 0.1)),
-            "bounce": (trauma: (base: 0.0)),
-            "launch": (trauma: (base: 0.05, per_power: 0.05)),
+            "death": (trauma: (base: 0.7), fades: true),
         },
     ),
 )

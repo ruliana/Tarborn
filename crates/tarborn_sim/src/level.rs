@@ -1051,12 +1051,6 @@ mod tests {
     }
 
     #[test]
-    fn dressing_room_builds_convex_solids() {
-        let level = Level::dressing_room();
-        assert!(level.solids.len() > 30);
-    }
-
-    #[test]
     fn arch_top_is_one_flat_slab() {
         let solids = arch(-4.0, 4.0, 7.5, 1.6, 0.5, 12);
         let top = solids

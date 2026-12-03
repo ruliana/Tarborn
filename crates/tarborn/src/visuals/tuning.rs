@@ -1,16 +1,10 @@
 //! Every number of the look, read from `visuals.ron` and re-read while the game runs.
 
-use std::collections::BTreeMap;
-
 use bevy::prelude::*;
 use serde::Deserialize;
-use tarborn_sim::EnemyKind;
 
-use super::baton::BatonLook;
 use super::dressing::shape::ShapeParams;
-use super::face::{EyeSet, FaceLook};
-use super::organic::OrganicLook;
-use super::stains::StainLook;
+use super::face::FaceLook;
 use crate::tunable::{POLL, Watched};
 
 /// The tuning file's copy compiled in, so the game still has a look when the
@@ -35,11 +29,7 @@ pub struct VisualTuning {
     pub coats: CoatLook,
     pub dressing: DressingLook,
     pub tar: TarLook,
-    pub enemy: EnemyLook,
     pub face: FaceLook,
-    pub organic: OrganicLook,
-    pub baton: BatonLook,
-    pub stains: StainLook,
     pub post: PostLook,
 }
 
@@ -191,81 +181,6 @@ pub struct LineStyle {
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]
-pub struct EnemyLook {
-    pub fill: Rgb,
-    pub open: Rgb,
-    pub danger: Rgb,
-    pub flash: Rgb,
-    pub coat: Rgb,
-    pub coat_width: f32,
-    pub spit_radius_scale: f32,
-    /// Health bars over hurt enemies at the start (the toggle menu flips it).
-    pub health_bars: bool,
-    /// Points around a round body.
-    pub circle_points: usize,
-    /// Every kind's body when knocked over.
-    pub prone: BodyShape,
-    /// Every kind's body passed out: a slumped mound whose top is where the
-    /// blob stands on it (written in the radii of the collision circle).
-    pub out: BodyShape,
-    /// The clock over a passed-out body that shows when it wakes.
-    pub out_clock: OutClock,
-    /// Each kind's own look, by name.
-    pub kinds: BTreeMap<EnemyKind, KindLook>,
-}
-
-impl EnemyLook {
-    /// The look of `kind`. Every kind has one (checked on loading).
-    pub fn kind(&self, kind: EnemyKind) -> &KindLook {
-        &self.kinds[&kind]
-    }
-}
-
-/// One kind of enemy's look.
-#[derive(Deserialize, Clone, Debug, PartialEq)]
-pub struct KindLook {
-    pub shape: BodyShape,
-    /// Its outline in the line look.
-    pub line_color: Rgb,
-    pub eyes: EyeSet,
-    /// Share of its radius its body rises as it winds up (a slam you can read).
-    pub rise: f32,
-    /// It holds a baton (shield and weapon).
-    pub baton: bool,
-    /// A ring shows its hitbox while the attack is out.
-    pub strike_ring: bool,
-    /// Searching gets a mark over its head (not on kinds that always search).
-    pub marks_searching: bool,
-}
-
-/// The clock over a body that is out: a ring whose wedge empties as the
-/// time runs out.
-#[derive(Deserialize, Clone, Debug, PartialEq)]
-pub struct OutClock {
-    /// Ring radius and the gap above the body's top, in pixels.
-    pub radius: f32,
-    pub lift: f32,
-    /// Segments around the ring.
-    pub segments: usize,
-    pub ring: Rgb,
-    /// The wedge of time left.
-    pub left: Rgb,
-    /// The wedge once it is nearly up.
-    pub waking: Rgb,
-    /// Below this share of the time left the wedge turns `waking`.
-    pub waking_share: f32,
-}
-
-/// A body outline in body radii, written facing right: x toward the facing
-/// side, y up.
-#[derive(Deserialize, Clone, Debug, PartialEq)]
-pub enum BodyShape {
-    Circle,
-    /// Corners, counter-clockwise.
-    Polygon(Vec<Vec2>),
-}
-
-#[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct PostLook {
     pub grain: f32,
     pub grain_fps: f32,
@@ -286,15 +201,9 @@ impl Default for VisualTuning {
 }
 
 impl VisualTuning {
-    /// Parses a `visuals.ron`, checking every enemy kind has a look.
+    /// Parses a `visuals.ron`, checking the blob's looks.
     pub fn parse(text: &str) -> Result<Self, String> {
         let tuning: VisualTuning = ron::from_str(text).map_err(|e| e.to_string())?;
-        if let Some(kind) = EnemyKind::ALL
-            .iter()
-            .find(|k| !tuning.enemy.kinds.contains_key(k))
-        {
-            return Err(format!("enemy.kinds: {kind:?} has no look"));
-        }
         let looks = &tuning.face.blob.looks;
         if looks.last().map(|look| look.when) != Some(super::face::Situation::Idle) {
             return Err("face.blob.looks: the last look must be Idle".into());
@@ -328,11 +237,5 @@ mod tests {
     #[test]
     fn built_in_tuning_parses() {
         let _ = super::VisualTuning::default();
-    }
-
-    #[test]
-    fn a_kind_without_a_look_is_refused() {
-        let text = super::BUILT_IN.replace("Brute: (", "Unknown: (");
-        assert!(super::VisualTuning::parse(&text).is_err());
     }
 }

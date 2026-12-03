@@ -164,28 +164,6 @@ pub fn star(
     fill.star(middle, &grow(body, -inside), color);
 }
 
-/// A disc with its outline and halo. Returns the radius left for the body.
-pub fn circle(
-    fill: &mut Fill,
-    lines: &Lines,
-    at: Vec2,
-    r: f32,
-    segments: usize,
-    color: Color,
-) -> f32 {
-    let w = lines.weight(Tier::Outline, r);
-    let (out, inside) = lines.split(w);
-    let halo = lines.halo(w);
-    if halo > 0.0 {
-        fill.circle(at, r + out + halo, segments, lines.halo_color());
-    }
-    if w > 0.0 {
-        fill.circle(at, r + out, segments, lines.color());
-    }
-    fill.circle(at, r - inside, segments, color);
-    r - inside
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -45,7 +45,6 @@ fn window_ticks(p: &FuelParams) -> u64 {
 }
 
 #[test]
-#[ignore = "W2.1"]
 fn a_first_link_is_worth_what_fuel_ron_says() {
     let p = params();
     for (name, event) in [
@@ -61,7 +60,6 @@ fn a_first_link_is_worth_what_fuel_ron_says() {
 }
 
 #[test]
-#[ignore = "W2.2"]
 fn an_event_not_listed_adds_nothing() {
     let p = params();
     let mut chain = Chain::default();
@@ -84,7 +82,6 @@ fn an_event_not_listed_adds_nothing() {
 }
 
 #[test]
-#[ignore = "W2.3"]
 fn a_knockout_and_a_move_both_count() {
     let p = params();
     let mut chain = Chain::default();
@@ -100,7 +97,6 @@ fn a_knockout_and_a_move_both_count() {
 }
 
 #[test]
-#[ignore = "W2.4"]
 fn two_listed_events_in_one_tick_are_two_links() {
     let p = params();
     let mut chain = Chain::default();
@@ -109,7 +105,6 @@ fn two_listed_events_in_one_tick_are_two_links() {
 }
 
 #[test]
-#[ignore = "W2.5"]
 fn a_longer_chain_feeds_more_per_link() {
     let p = equal_worth();
     let mut chain = Chain::default();
@@ -124,7 +119,6 @@ fn a_longer_chain_feeds_more_per_link() {
 }
 
 #[test]
-#[ignore = "W2.6"]
 fn repeating_one_move_pays_less_than_alternating_two() {
     let p = equal_worth();
     let total = |kinds: &[MoveKind]| {
@@ -151,7 +145,6 @@ fn repeating_one_move_pays_less_than_alternating_two() {
 }
 
 #[test]
-#[ignore = "W2.7"]
 fn a_link_drops_after_the_window() {
     let p = params();
     let window = window_ticks(&p);
@@ -164,7 +157,6 @@ fn a_link_drops_after_the_window() {
 }
 
 #[test]
-#[ignore = "W2.8"]
 fn only_the_old_links_drop() {
     let p = params();
     let window = window_ticks(&p);
@@ -177,7 +169,6 @@ fn only_the_old_links_drop() {
 }
 
 #[test]
-#[ignore = "W2.9"]
 fn the_trail_never_exceeds_its_max_length() {
     let mut p = params();
     p.max_len = 3;
@@ -192,7 +183,6 @@ fn the_trail_never_exceeds_its_max_length() {
 }
 
 #[test]
-#[ignore = "W2.10"]
 fn a_link_added_to_the_file_counts_with_no_code_change() {
     // Not a link in the shipped file.
     assert!(!params().links.contains_key("Move.Lunge"));
@@ -209,7 +199,6 @@ fn a_link_added_to_the_file_counts_with_no_code_change() {
 }
 
 #[test]
-#[ignore = "W2.11"]
 fn a_world_event_counts_when_listed() {
     let p = params();
     let mut chain = Chain::default();

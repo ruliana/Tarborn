@@ -101,8 +101,18 @@ impl Fuel {
         params: &FuelParams,
         dt: f32,
     ) -> Option<FuelEvent> {
-        let _ = (motion, gain, params, dt);
-        None
+        let before = self.level;
+        self.level = (self.level + gain).clamp(0.0, 1.0);
+        let filled = before < 1.0 && self.level >= 1.0;
+        let rate = match motion {
+            Motion::Airborne => params.drain.air,
+            Motion::Rolling => params.drain.roll,
+            Motion::Stopped => params.drain.stopped,
+            Motion::Clinging => params.drain.cling,
+        };
+        let drain = rate * (1.0 + params.leak * self.level) * dt;
+        self.level = (self.level - drain).clamp(0.0, 1.0);
+        filled.then_some(FuelEvent::Full)
     }
 }
 

@@ -1,7 +1,7 @@
 // The planner bot: a Go-Explore style search over macro-actions in the
 // full simulation. Times are ticks at 120 Hz, distances metres.
 (
-    // Blob positions are bucketed into cells this big; the search keeps the
+    // Positions are bucketed into cells this big; the search keeps the
     // quickest way it found into each cell.
     cell: 0.5,
     // Cells expanded per iteration: the closest to the goal...
@@ -12,10 +12,10 @@
     iterations: 400,
     // The longest plan, in ticks.
     tick_budget: 1800,
-    // Ticks with nothing held before a plan starts, so the blob has landed.
+    // Ticks with nothing held before a plan starts, so Tar has landed.
     settle_ticks: 60,
-    // A goal point is reached when the blob's centre is in a box this far
-    // from it each way (half width, half height)...
+    // A goal point is reached when Tar's centre is in a box this far from
+    // it each way (half width, half height)...
     goal_half: (1.0, 1.0),
     // ...while touching a surface (flying past doesn't count) and moving
     // no faster than this (rolling across doesn't either), in m/s.
@@ -25,29 +25,24 @@
     // taken to reach it, plus this much per time it was already expanded.
     time_weight: 0.002,
     visit_weight: 0.6,
-    // How long each macro-action is held, in ticks.
+    // How long each macro-action runs at least, in ticks.
     durations: [12, 30, 60],
-    // A tapped Jump is held this long, then let go.
-    tap_ticks: 6,
-    // The macro-actions. dir is the stick; jump is None, Tap or Hold.
-    macros: [
-        (dir: (-1.0, 0.0), jump: None, grip: false),
-        (dir: (1.0, 0.0), jump: None, grip: false),
-        (dir: (0.0, 0.0), jump: None, grip: false),
-        (dir: (-1.0, 0.0), jump: Tap, grip: false),
-        (dir: (1.0, 0.0), jump: Tap, grip: false),
-        (dir: (0.0, 0.0), jump: Tap, grip: false),
-        (dir: (-1.0, 0.0), jump: Hold, grip: false),
-        (dir: (1.0, 0.0), jump: Hold, grip: false),
-        (dir: (0.0, -1.0), jump: Tap, grip: false),
-        (dir: (-1.0, 0.0), jump: None, grip: true),
-        (dir: (1.0, 0.0), jump: None, grip: true),
-        (dir: (0.0, 1.0), jump: None, grip: true),
-        (dir: (-0.7, 0.7), jump: Tap, grip: true),
-        (dir: (0.7, 0.7), jump: Tap, grip: true),
-        (dir: (0.0, 1.0), jump: Tap, grip: true),
-    ],
-    // Distinct solutions kept per goal (different beat sequences).
+    // How the macros are built from the moves (planner::library).
+    library: (
+        // Stick x: left, none, right.
+        directions: [-1.0, 0.0, 1.0],
+        // An Expand press is held this long.
+        tap_ticks: 6,
+        // Shrink is held this long before a hop lets go, or before a high
+        // jump's Expand.
+        shrink_holds: [12, 36],
+        // Ticks into a macro that a timed Expand goes down. 0 is the plain
+        // press; the others are the timed variants (a timed bounce, a kick).
+        press_offsets: [0, 3, 6, 12, 24],
+        // How far down the stick goes for a slam.
+        stick_down: 1.0,
+    ),
+    // Distinct solutions kept per goal (different move sequences).
     solutions: 3,
     // Each solution is checked against this many enemy variations...
     enemy_seeds: 4,

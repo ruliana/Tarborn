@@ -2,9 +2,6 @@
 //! [`Burn`] state, its material and the numbers in `burn` of `visuals.ron`
 //! give the look; `mod.rs` draws it.
 
-// W9: stub API; PR B draws with it and removes this allow.
-#![allow(dead_code)]
-
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
@@ -43,8 +40,7 @@ pub struct BurnTuning {
 impl BurnTuning {
     /// How a material looks unburnt (the fallback for an unknown name).
     pub fn material(&self, name: &str) -> MaterialLook {
-        let _ = name;
-        self.fallback
+        self.materials.get(name).copied().unwrap_or(self.fallback)
     }
 }
 
@@ -58,10 +54,37 @@ pub struct PropLook {
 }
 
 /// The look of a prop in `burn`, which burns for `burn_time` seconds.
-pub fn prop_look(_burn: Burn, _burn_time: f32, _tuning: &BurnTuning) -> PropLook {
-    PropLook {
-        fire: f32::NAN,
-        scorch: f32::NAN,
+pub fn prop_look(burn: Burn, burn_time: f32, tuning: &BurnTuning) -> PropLook {
+    match burn {
+        Burn::Unlit => PropLook {
+            fire: 0.0,
+            scorch: 0.0,
+        },
+        Burn::Ash => PropLook {
+            fire: 0.0,
+            scorch: 1.0,
+        },
+        Burn::Burning { left } => {
+            let progress = if burn_time > 0.0 {
+                (1.0 - left / burn_time).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            let rising = if tuning.ramp_in > 0.0 {
+                progress / tuning.ramp_in
+            } else {
+                1.0
+            };
+            let dying = if tuning.ramp_out > 0.0 {
+                (1.0 - progress) / tuning.ramp_out
+            } else {
+                1.0
+            };
+            PropLook {
+                fire: rising.min(dying).clamp(tuning.floor, 1.0),
+                scorch: progress,
+            }
+        }
     }
 }
 
@@ -78,7 +101,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.2"]
     fn unlit_is_clean_and_ash_is_fully_scorched_without_fire() {
         let t = tuning();
         assert_eq!(
@@ -98,7 +120,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.2"]
     fn a_burning_prop_always_shows_fire() {
         let t = tuning();
         for k in 0..=100 {
@@ -110,7 +131,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.2"]
     fn scorch_only_grows_while_it_burns() {
         let t = tuning();
         let mut last = 0.0;
@@ -125,7 +145,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.2"]
     fn the_flame_peaks_in_the_middle_of_the_burn() {
         let t = tuning();
         let at = |share: f32| {
@@ -143,7 +162,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.2"]
     fn a_zero_burn_time_does_not_break_the_look() {
         let t = tuning();
         let look = prop_look(Burn::Burning { left: 0.0 }, 0.0, &t);
@@ -151,7 +169,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.2"]
     fn every_flammable_material_has_a_look_of_its_own() {
         let t = tuning();
         for (name, m) in &MaterialSet::built_in().materials {
@@ -166,7 +183,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.2"]
     fn the_look_follows_a_real_prop_from_unlit_to_ash() {
         let t = tuning();
         let mut level = Level::default();

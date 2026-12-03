@@ -4,9 +4,6 @@
 //! sets how hot the cracks burn, how strong the glow is and how tall the
 //! tongues of flame are.
 
-// W9: stub API; PR B draws with it and removes this allow.
-#![allow(dead_code)]
-
 use serde::Deserialize;
 
 use super::tuning::Rgb;
@@ -45,11 +42,13 @@ pub struct FlameLook {
 }
 
 /// The look at a Fuel `level` (0 empty, 1 full; values outside are clamped).
-pub fn flame_look(_level: f32, _tuning: &FlameTuning) -> FlameLook {
+pub fn flame_look(level: f32, tuning: &FlameTuning) -> FlameLook {
+    let k = level.clamp(0.0, 1.0).powf(tuning.curve.max(f32::EPSILON));
+    let between = |(empty, full): (f32, f32)| empty + (full - empty) * k;
     FlameLook {
-        glow: f32::NAN,
-        crack: f32::NAN,
-        tongue: f32::NAN,
+        glow: between(tuning.glow),
+        crack: between(tuning.crack),
+        tongue: between(tuning.tongue),
     }
 }
 
@@ -67,7 +66,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.1"]
     fn glow_cracks_and_tongues_never_fall_as_fuel_rises() {
         let t = tuning();
         let looks: Vec<FlameLook> = levels().iter().map(|l| flame_look(*l, &t)).collect();
@@ -79,7 +77,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.1"]
     fn full_is_brighter_and_taller_than_empty() {
         let t = tuning();
         let (empty, full) = (flame_look(0.0, &t), flame_look(1.0, &t));
@@ -89,7 +86,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.1"]
     fn the_ends_are_the_file_values_and_outside_is_clamped() {
         let t = tuning();
         let (empty, full) = (flame_look(0.0, &t), flame_look(1.0, &t));
@@ -104,7 +100,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.1"]
     fn a_higher_curve_keeps_the_flame_lower_in_the_middle() {
         let mut t = tuning();
         t.curve = 1.0;
@@ -115,7 +110,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.1"]
     fn the_shipped_flame_stays_in_range() {
         let t = tuning();
         for l in levels() {

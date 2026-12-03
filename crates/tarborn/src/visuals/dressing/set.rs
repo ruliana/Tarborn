@@ -13,6 +13,10 @@ pub type Rgba = (f32, f32, f32, f32);
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct DressingSet {
     pub name: String,
+    /// The music style this set plays, when it is not the one named like the
+    /// set. A new look can borrow a band until it has its own.
+    #[serde(default)]
+    pub music: Option<String>,
     pub background: Rgb,
     pub body: Body,
     pub interior: Interior,
@@ -406,7 +410,17 @@ pub enum Column {
     Trunk { width: f32, flare: f32 },
 }
 
-pub const BUILT_IN: [(&str, &str); 2] = [
+impl DressingSet {
+    /// The name of the music style for this set.
+    pub fn music_style(&self) -> String {
+        self.music
+            .clone()
+            .unwrap_or_else(|| self.name.trim().to_lowercase())
+    }
+}
+
+pub const BUILT_IN: [(&str, &str); 3] = [
+    ("desk", include_str!("../../../assets/dressing/desk.ron")),
     (
         "industrial",
         include_str!("../../../assets/dressing/industrial.ron"),

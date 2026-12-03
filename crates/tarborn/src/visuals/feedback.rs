@@ -2,13 +2,10 @@
 //! of Tar, stronger the longer the chain; a full meter sends a flash. Pure
 //! state and maths; `mod.rs` draws it.
 
-// W9: stub API; PR B draws with it and removes this allow.
-#![allow(dead_code)]
-
-use bevy::prelude::Vec2;
+use bevy::prelude::{Resource, Vec2};
 use serde::Deserialize;
 use tarborn_sim::Event;
-use tarborn_sim::fuel::FuelParams;
+use tarborn_sim::fuel::{FuelEvent, FuelParams};
 
 use super::tuning::Rgb;
 
@@ -45,7 +42,7 @@ pub struct Pulse {
     pub scale: f32,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Resource, Clone, Debug, Default)]
 pub struct ChainFeedback {
     pulses: Vec<Pulse>,
 }
@@ -60,21 +57,49 @@ impl ChainFeedback {
     /// the chain before these events.
     pub fn observe(
         &mut self,
-        _events: &[Event],
-        _at: Vec2,
-        _chain_len: usize,
-        _fuel: &FuelParams,
-        _tuning: &ChainTuning,
+        events: &[Event],
+        at: Vec2,
+        chain_len: usize,
+        fuel: &FuelParams,
+        tuning: &ChainTuning,
     ) {
+        for event in events {
+            let (strength, scale) = if matches!(event, Event::Fuel(FuelEvent::Full)) {
+                (tuning.max_strength, tuning.full_scale)
+            } else if fuel.links.contains_key(&event.name().0) {
+                let s = tuning.base + tuning.per_link * chain_len as f32;
+                (s.min(tuning.max_strength), 1.0)
+            } else {
+                continue;
+            };
+            self.pulses.push(Pulse {
+                at,
+                age: 0.0,
+                strength,
+                scale,
+            });
+        }
+        let extra = self.pulses.len().saturating_sub(tuning.max_pulses);
+        self.pulses.drain(..extra);
     }
 
     /// Ages every ring by `dt` seconds and drops the ones that are over.
-    pub fn advance(&mut self, _dt: f32, _tuning: &ChainTuning) {}
+    pub fn advance(&mut self, dt: f32, tuning: &ChainTuning) {
+        for pulse in &mut self.pulses {
+            pulse.age += dt;
+        }
+        self.pulses.retain(|p| p.age < tuning.life);
+    }
 }
 
-/// A ring's radius, px, at `age` seconds.
-pub fn ring_radius(_pulse: &Pulse, _tuning: &ChainTuning) -> f32 {
-    0.0
+/// A ring's radius, px, at its age.
+pub fn ring_radius(pulse: &Pulse, tuning: &ChainTuning) -> f32 {
+    let k = if tuning.life > 0.0 {
+        (pulse.age / tuning.life).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    (tuning.radius.0 + (tuning.radius.1 - tuning.radius.0) * k) * pulse.scale
 }
 
 #[cfg(test)]
@@ -117,7 +142,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.5"]
     fn a_chain_link_sends_a_ring_from_tar() {
         let mut fb = ChainFeedback::default();
         fb.observe(
@@ -133,7 +157,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.5"]
     fn an_event_that_is_not_a_link_sends_nothing() {
         let fuel = FuelParams::built_in();
         let other = [
@@ -153,7 +176,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.5"]
     fn longer_chains_send_stronger_rings_up_to_the_cap() {
         let t = tuning();
         let strength = |len| {
@@ -167,7 +189,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.5"]
     fn a_full_meter_sends_a_bigger_flash() {
         let mut fb = ChainFeedback::default();
         fb.observe(
@@ -182,7 +203,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.5"]
     fn rings_fade_out_after_their_life_and_the_count_is_capped() {
         let t = tuning();
         let mut fb = ChainFeedback::default();
@@ -197,7 +217,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.5"]
     fn a_ring_grows_from_the_first_radius_to_the_last() {
         let t = tuning();
         let at = |age: f32| {

@@ -2,9 +2,6 @@
 //! spread along it. Pure maths on the outline; `mod.rs` calls it before it
 //! draws the body or places the eyes.
 
-// W9: stub API; PR B draws with it and removes this allow.
-#![allow(dead_code)]
-
 use bevy::prelude::Vec2;
 use serde::Deserialize;
 use tarborn_sim::cling::Cling;
@@ -20,8 +17,34 @@ pub struct ClingTuning {
 
 /// The outline (any unit) squashed against the surface `cling` holds.
 /// `None` is no cling: the outline comes back unchanged.
-pub fn clung_outline(outline: &[Vec2], _cling: Option<&Cling>, _tuning: &ClingTuning) -> Vec<Vec2> {
-    outline.iter().map(|p| *p * 2.0).collect()
+pub fn clung_outline(outline: &[Vec2], cling: Option<&Cling>, tuning: &ClingTuning) -> Vec<Vec2> {
+    let Some(cling) = cling else {
+        return outline.to_vec();
+    };
+    let deform = cling.deform.clamp(0.0, 1.0);
+    let normal = cling.normal.normalize_or_zero();
+    if deform <= 0.0 || normal == Vec2::ZERO || outline.is_empty() {
+        return outline.to_vec();
+    }
+    let along = normal.perp();
+    // The surface is the lowest point of the body along the normal; the
+    // body is pressed toward it and spread along it to keep its area.
+    let contact = outline
+        .iter()
+        .map(|p| p.dot(normal))
+        .fold(f32::MAX, f32::min);
+    let centre = outline.iter().copied().sum::<Vec2>() / outline.len() as f32;
+    let middle = centre.dot(along);
+    let depth = (1.0 - tuning.flatten * deform).max(f32::EPSILON);
+    let spread = (1.0 / depth).min(tuning.max_spread.max(1.0));
+    outline
+        .iter()
+        .map(|p| {
+            let height = (p.dot(normal) - contact) * depth;
+            let side = middle + (p.dot(along) - middle) * spread;
+            normal * (contact + height) + along * side
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -68,7 +91,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.4"]
     fn no_cling_and_no_deform_change_nothing() {
         let t = tuning();
         let body = disc(Vec2::new(3.0, 4.0), 24.0);
@@ -78,7 +100,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.4"]
     fn full_deform_flattens_by_the_file_share() {
         let t = tuning();
         let body = disc(Vec2::ZERO, 24.0);
@@ -88,7 +109,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.4"]
     fn the_body_stays_on_the_surface_it_clings_to() {
         let t = tuning();
         let body = disc(Vec2::new(10.0, -5.0), 24.0);
@@ -103,7 +123,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.4"]
     fn the_body_keeps_its_area_within_the_spread_limit() {
         let t = tuning();
         let body = disc(Vec2::ZERO, 24.0);
@@ -116,7 +135,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.4"]
     fn more_deform_is_never_less_flat() {
         let t = tuning();
         let body = disc(Vec2::ZERO, 24.0);
@@ -134,7 +152,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.4"]
     fn spread_never_passes_the_limit() {
         let mut t = tuning();
         t.max_spread = 1.1;
@@ -144,7 +161,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.4"]
     fn fuel_never_changes_the_outline() {
         use tarborn_sim::level::{Level, Solid};
         use tarborn_sim::sim::Sim;

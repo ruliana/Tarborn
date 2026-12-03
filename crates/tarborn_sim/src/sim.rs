@@ -158,13 +158,23 @@ impl Sim {
                     self.blob
                         .step(&self.level, DT, intent.stick.x, TarModes::default());
                 }
-                // Input, form, hits, critters, world, chain and fuel are
-                // filled in by their workstreams; they run here in order.
+                Stage::World => {
+                    let out = crate::props::step(
+                        &mut self.level,
+                        self.blob.center(),
+                        self.blob.params.radius,
+                    );
+                    events.extend(out.events.into_iter().map(Event::World));
+                    if let Some(start) = out.reset {
+                        self.blob = Blob::new(start, self.blob.params.clone());
+                    }
+                }
+                // Input, form, hits, critters, chain and fuel are filled in
+                // by their workstreams; they run here in order.
                 Stage::Input
                 | Stage::Form
                 | Stage::Hits
                 | Stage::Critters
-                | Stage::World
                 | Stage::Chain
                 | Stage::Fuel => {}
             }

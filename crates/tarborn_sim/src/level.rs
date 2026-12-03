@@ -927,6 +927,12 @@ pub fn arch(
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Level {
     pub solids: Vec<Solid>,
+    /// Things Tar can set alight: they don't block, they burn.
+    pub props: Vec<crate::props::Prop>,
+    /// Regions that reset Tar (spikes, water) or put a critter out for good.
+    pub hazards: Vec<crate::hazard::HazardZone>,
+    /// Where Tar starts again after a hazard: the start of the chunk.
+    pub start: Vec2,
 }
 
 impl Level {
@@ -1118,7 +1124,10 @@ mod tests {
         let hill = Solid::cap(v(0.0, 0.0), 3.0, 0.2, 2.9, -2.0);
         let t = hill.raycast(v(0.0, 6.0), -Vec2::Y, 20.0).unwrap();
         assert!((t - 3.0).abs() < 1e-4);
-        let level = Level { solids: vec![hill] };
+        let level = Level {
+            solids: vec![hill],
+            ..Level::default()
+        };
         assert!(level.line_clear(v(-6.0, 5.0), v(6.0, 5.0)));
         assert!(!level.line_clear(v(-6.0, 2.5), v(6.0, 2.5)));
     }

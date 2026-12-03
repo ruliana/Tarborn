@@ -22,8 +22,9 @@ pub mod tape;
 pub mod verify;
 
 pub use chunk::{
-    Chunk, ChunkError, ChunkParams, Coat, EnemyKind, EnemySlot, Meta, Notice, Pacifist, RewardSlot,
-    Route, Scores, Shape, Side, Socket, SocketKind, State, Via, solid_bounds,
+    CHUNK_FORMAT, Chunk, ChunkError, ChunkParams, Coat, EnemyKind, EnemySlot, Gate, Meta, Notice,
+    Pacifist, PropSlot, RewardSlot, Route, Scores, Shape, Side, Socket, SocketKind, State, Via,
+    solid_bounds,
 };
 pub use feature::SurfaceProperty;
 

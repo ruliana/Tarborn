@@ -1,0 +1,16 @@
+// Ceiling ricochet: a low ceiling over a stretch with a pool in the floor.
+// The safe line hops the pool under the ceiling; ricocheting off the ceiling
+// keeps speed through it.
+(
+    name: "ceiling ricochet",
+    template: CeilingRicochet,
+    intensity: 0.55,
+    numbers: {
+        "length": (10.0, 16.0),
+        // Height of the ceiling above the floor.
+        "clearance": (2.6, 2.0),
+        // Width of the pool in the floor.
+        "pool_w": (1.5, 3.0),
+    },
+    materials: ["web", "cloth"],
+)

@@ -1,0 +1,15 @@
+// Burst gap: water too wide for one jump. The safe line hops over stepping
+// pillars; a high jump or a bounce chain clears it in one.
+(
+    name: "burst gap",
+    template: BurstGap,
+    intensity: 0.7,
+    numbers: {
+        "gap_w": (5.0, 9.0),
+        // The furthest the safe line may have to jump between pillars.
+        "span": (3.5, 4.0),
+        "pillar_w": (1.5, 1.2),
+        "depth": (2.0, 2.0),
+    },
+    materials: ["paper"],
+)

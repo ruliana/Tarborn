@@ -1,0 +1,18 @@
+// Wall-kick shaft: a tall block with stairs up its near side. The safe line
+// climbs the stairs; the fast line goes straight up the face (high jump,
+// kick) and saves the whole staircase.
+(
+    name: "wall-kick shaft",
+    template: WallKickShaft,
+    intensity: 0.6,
+    numbers: {
+        // Height of the top above the floor.
+        "height": (3.0, 5.0),
+        // Rise and run of each stair.
+        "step_h": (1.4, 1.6),
+        "step_w": (2.0, 1.6),
+        // Width of the flat top.
+        "top_w": (3.0, 2.0),
+    },
+    materials: ["web", "cloth"],
+)

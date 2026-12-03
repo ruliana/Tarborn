@@ -21,7 +21,7 @@
     breather: (
         weight: 1.0,
         target: 0.25,
-        spread: 0.3,
+        spread: 0.15,
         difficulty: (0.0, 0.4),
     ),
     // A situation already in the derivation weighs this much, and one right

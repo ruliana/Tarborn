@@ -7,7 +7,11 @@
     // Height of the room (the ceiling's top), and how deep the floor is.
     room_height: 14.0,
     ceiling: 1.0,
-    floor_depth: 2.0,
+    floor_depth: 6.0,
+    // Flat floor kept at both ends of every situation, and after a tall
+    // block before the next situation begins.
+    margin: 2.0,
+    runout: 3.0,
     // Walls at both ends, above the opening.
     wall: 1.0,
     // The entry and exit: centre height above the floor and width.
@@ -25,8 +29,6 @@
     // Prop size: how wide a prop is on the floor and how tall.
     prop_w: 0.6,
     prop_h: 1.3,
-    // Hazard slabs (spike strips) are this far inside the strip width.
-    hazard_inset: 0.0,
     // A dummy stands this high above the platform it is placed on.
     dummy_lift: 0.6,
 )

@@ -1,0 +1,114 @@
+(
+    format: 2,
+    id: "desk-01",
+    meta: (
+        seed: 207309455,
+        derivation: "bounce run > critter ladder > slick ramp",
+        generator: "situations-v1",
+        set: Some("desk"),
+        source: Some("(seed:207309455,mood:Breather,difficulty:0.01,situations:[\"bounce run\",\"critter ladder\",\"slick ramp\"])"),
+    ),
+    bounds: ((0.0, -6.0), (71.0, 14.0)),
+    features: [
+        Rect((0.0, -6.0), (5.0, 0.0)),
+        Rect((9.0, 0.0), (11.0, 0.5713991)),
+        Rect((15.0, 0.0), (17.0, 0.5713991)),
+        Rect((21.0, 0.0), (23.0, 0.5713991)),
+        Rect((5.0, -6.0), (27.0, 0.0)),
+        Rect((29.0, 0.0), (34.0, 1.2544188)),
+        Rect((36.100403, 0.0), (41.100403, 2.5088377)),
+        Rect((27.0, -6.0), (48.20081, 0.0)),
+        Ramp(
+            from: (50.20081, 0.0),
+            to: (56.43484, 0.8494044),
+            base: 0.0,
+        ),
+        Rect((56.43484, 0.0), (57.585907, 0.8494044)),
+        Ramp(
+            from: (57.585907, 0.8494044),
+            to: (63.81994, 0.0),
+            base: 0.0,
+        ),
+        Patch(Slippery, [
+            (53.084656, 0.3929322),
+            (53.550995, 0.4564722),
+            (53.550995, 0.57647216),
+            (53.084656, 0.5129322),
+        ]),
+        Rect((48.20081, -6.0), (65.81994, 0.0)),
+        Rect((65.81994, -6.0), (71.0, 0.0)),
+        Rect((0.0, 3.0), (1.0, 13.0)),
+        Rect((70.0, 3.0), (71.0, 13.0)),
+        Rect((0.0, 13.0), (71.0, 14.0)),
+    ],
+    props: [
+        (
+            shape: Rect((9.7, 1.5713991), (10.3, 2.871399)),
+            material: "leaf",
+        ),
+        (
+            shape: Rect((12.7, 0.0), (13.3, 1.3)),
+            material: "paper",
+        ),
+        (
+            shape: Rect((15.7, 1.5713991), (16.3, 2.871399)),
+            material: "paper",
+        ),
+        (
+            shape: Rect((18.7, 0.0), (19.3, 1.3)),
+            material: "paper",
+        ),
+        (
+            shape: Rect((21.7, 1.5713991), (22.3, 2.871399)),
+            material: "paper",
+        ),
+        (
+            shape: Rect((31.2, 2.654419), (31.8, 3.954419)),
+            material: "leaf",
+        ),
+        (
+            shape: Rect((38.300404, 3.9088378), (38.900402, 5.2088375)),
+            material: "leaf",
+        ),
+        (
+            shape: Rect((53.017826, 0.4247022), (53.617825, 1.7247021)),
+            material: "leaf",
+        ),
+        (
+            shape: Rect((56.710377, 0.8494044), (57.310375, 2.1494043)),
+            material: "cloth",
+        ),
+    ],
+    situations: [
+        "bounce run",
+        "critter ladder",
+        "slick ramp",
+    ],
+    enemies: [
+        (
+            kind: Dummy,
+            at: (38.600403, 3.1088376),
+            facing: -1.0,
+            state: Unaware,
+        ),
+    ],
+    sockets: [
+        (
+            side: Left,
+            at: 1.5,
+            width: 3.0,
+            kind: Walk,
+            gate: Entry,
+        ),
+        (
+            side: Right,
+            at: 1.5,
+            width: 3.0,
+            kind: Walk,
+            gate: Exit,
+        ),
+    ],
+    spawn: Some((2.5, 1.0)),
+    view: None,
+    waves: [],
+)

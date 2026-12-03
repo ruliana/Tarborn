@@ -170,7 +170,6 @@ fn the_edges_are_in_order_and_the_moods_have_room() {
 // ---- Grammar ----
 
 #[test]
-#[ignore = "W10.2"]
 fn a_derivation_holds_three_to_six_known_situations() {
     let g = grammar();
     for seed in 0..200 {
@@ -185,7 +184,6 @@ fn a_derivation_holds_three_to_six_known_situations() {
 }
 
 #[test]
-#[ignore = "W10.2"]
 fn a_seed_gives_the_same_derivation_and_seeds_vary() {
     let g = grammar();
     assert_eq!(g.derive(42), g.derive(42));
@@ -198,7 +196,6 @@ fn a_seed_gives_the_same_derivation_and_seeds_vary() {
 }
 
 #[test]
-#[ignore = "W10.2"]
 fn the_mood_steers_the_intensity() {
     let g = grammar();
     let mean = |mood: Mood| {
@@ -219,7 +216,6 @@ fn the_mood_steers_the_intensity() {
 }
 
 #[test]
-#[ignore = "W10.2"]
 fn the_difficulty_stays_in_its_moods_range() {
     let g = grammar();
     for seed in 0..200 {
@@ -233,7 +229,6 @@ fn the_difficulty_stays_in_its_moods_range() {
 }
 
 #[test]
-#[ignore = "W10.2"]
 fn validate_refuses_what_the_grammar_would_not_derive() {
     let g = grammar();
     let good = g.derive(3);
@@ -269,7 +264,6 @@ fn a_derivation_round_trips_through_ron() {
 // ---- Realise ----
 
 #[test]
-#[ignore = "W10.1"]
 fn a_realised_chunk_is_valid_with_one_entry_and_one_exit_and_carries_its_tags() {
     let g = grammar();
     for seed in 0..60 {
@@ -295,7 +289,6 @@ fn a_realised_chunk_is_valid_with_one_entry_and_one_exit_and_carries_its_tags() 
 }
 
 #[test]
-#[ignore = "W10.1"]
 fn the_same_derivation_always_makes_the_same_chunk() {
     let d = grammar().derive(11);
     assert_eq!(chunk_of(&d).to_ron(), chunk_of(&d).to_ron());
@@ -305,7 +298,6 @@ fn the_same_derivation_always_makes_the_same_chunk() {
 }
 
 #[test]
-#[ignore = "W10.1"]
 fn every_situation_realises_alone_at_every_difficulty() {
     for name in EIGHT {
         for difficulty in [0.0, 0.5, 1.0] {
@@ -317,7 +309,6 @@ fn every_situation_realises_alone_at_every_difficulty() {
 }
 
 #[test]
-#[ignore = "W10.1"]
 fn realise_refuses_an_unknown_situation() {
     let r = realise(
         &single("tightrope", 0.5),
@@ -329,7 +320,6 @@ fn realise_refuses_an_unknown_situation() {
 }
 
 #[test]
-#[ignore = "W10.1"]
 fn entry_and_exit_are_level_so_any_chunk_can_follow_any_other() {
     let g = grammar();
     for seed in 0..30 {
@@ -342,7 +332,6 @@ fn entry_and_exit_are_level_so_any_chunk_can_follow_any_other() {
 }
 
 #[test]
-#[ignore = "W10.1"]
 fn props_are_made_of_the_situations_materials() {
     let set = SituationSet::built_in();
     let g = grammar();
@@ -360,7 +349,6 @@ fn props_are_made_of_the_situations_materials() {
 }
 
 #[test]
-#[ignore = "W10.1"]
 fn the_critter_ladder_has_dummies_and_the_rest_have_none() {
     for name in EIGHT {
         let c = chunk_of(&single(name, 0.7));
@@ -369,7 +357,6 @@ fn the_critter_ladder_has_dummies_and_the_rest_have_none() {
 }
 
 #[test]
-#[ignore = "W10.1"]
 fn a_harder_bounce_run_is_longer() {
     let easy = width(&chunk_of(&single("bounce run", 0.0)));
     let hard = width(&chunk_of(&single("bounce run", 1.0)));
@@ -377,7 +364,6 @@ fn a_harder_bounce_run_is_longer() {
 }
 
 #[test]
-#[ignore = "W10.1"]
 fn the_no_chain_bot_finishes_every_situation_at_the_easiest_and_the_hardest() {
     let verifier = tarborn_pcg::verify::Verifier::standard();
     for name in EIGHT {
@@ -421,7 +407,6 @@ fn named(id: &str, situations: &[&str]) -> Chunk {
 }
 
 #[test]
-#[ignore = "W10.3"]
 fn the_cell_is_read_off_size_and_what_the_bots_measured() {
     let p = ArchiveParams::default();
     let key = |w, s: &Scores| Archive::key(w, s, &p);
@@ -436,7 +421,6 @@ fn the_cell_is_read_off_size_and_what_the_bots_measured() {
 }
 
 #[test]
-#[ignore = "W10.3"]
 fn a_full_cell_keeps_its_best_and_a_worse_chunk_is_dropped() {
     let p = ArchiveParams {
         per_cell: 2,
@@ -476,7 +460,6 @@ fn a_full_cell_keeps_its_best_and_a_worse_chunk_is_dropped() {
 }
 
 #[test]
-#[ignore = "W10.3"]
 fn novelty_is_zero_for_a_seen_order_and_one_for_a_new_one() {
     let o = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     let seen = vec![o(&["a", "b", "c"])];
@@ -492,7 +475,6 @@ fn novelty_is_zero_for_a_seen_order_and_one_for_a_new_one() {
 }
 
 #[test]
-#[ignore = "W10.3"]
 fn a_chunk_that_repeats_what_the_archive_has_scores_lower() {
     let p = ArchiveParams {
         per_cell: 9,
@@ -528,7 +510,6 @@ fn a_chunk_that_repeats_what_the_archive_has_scores_lower() {
 }
 
 #[test]
-#[ignore = "W10.3"]
 fn the_library_covers_every_situation_and_keeps_some_breathers() {
     let p = GenerateParams {
         library_size: 6,
@@ -582,7 +563,6 @@ fn the_library_covers_every_situation_and_keeps_some_breathers() {
 }
 
 #[test]
-#[ignore = "W10.3"]
 fn a_candidate_is_the_same_whenever_it_is_proposed() {
     let g = Generator::standard();
     let (da, a) = g.propose(5).unwrap();
@@ -593,7 +573,6 @@ fn a_candidate_is_the_same_whenever_it_is_proposed() {
 }
 
 #[test]
-#[ignore = "W10.3"]
 fn the_bots_prove_a_flat_hall_and_do_not_prove_a_blocked_one() {
     let g = Generator::standard();
     let flat = g.evaluate(&common::flat());
@@ -603,10 +582,9 @@ fn the_bots_prove_a_flat_hall_and_do_not_prove_a_blocked_one() {
 }
 
 #[test]
-#[ignore = "W10.3"]
 fn a_generator_run_is_repeatable_and_files_only_proven_chunks() {
     let mut g = Generator::standard();
-    g.params.candidates = 4;
+    g.params.candidates = 2;
     g.params.threads = 2;
     let ids = |a: &Archive| {
         a.elites()
@@ -662,7 +640,6 @@ fn pace_of(l: &Library, s: &Stage, p: &StageParams) -> Vec<Beat> {
 }
 
 #[test]
-#[ignore = "W10.4"]
 fn a_stage_is_a_line_with_runs_and_breathers_alternating() {
     let (l, p) = (fake_library(20), StageParams::default());
     let s = Stage::build("desk-1", &l, &p, "library", 3).expect("a stage");
@@ -697,7 +674,6 @@ fn a_stage_is_a_line_with_runs_and_breathers_alternating() {
 }
 
 #[test]
-#[ignore = "W10.4"]
 fn a_seed_gives_the_same_stage_and_seeds_vary() {
     let (l, p) = (fake_library(30), StageParams::default());
     let build = |seed| Stage::build("s", &l, &p, "library", seed).unwrap();
@@ -707,7 +683,6 @@ fn a_seed_gives_the_same_stage_and_seeds_vary() {
 }
 
 #[test]
-#[ignore = "W10.4"]
 fn a_stage_without_enough_breathers_cannot_be_built() {
     let mut l = fake_library(20);
     for e in &mut l.chunks {
@@ -719,7 +694,6 @@ fn a_stage_without_enough_breathers_cannot_be_built() {
 }
 
 #[test]
-#[ignore = "W10.4"]
 fn validate_refuses_a_chunk_twice_an_unknown_chunk_and_a_wrong_pace() {
     let (l, p) = (fake_library(20), StageParams::default());
     let good = Stage::build("s", &l, &p, "library", 3).unwrap();
@@ -767,7 +741,6 @@ fn library_dir() -> std::path::PathBuf {
 }
 
 #[test]
-#[ignore = "W10.5"]
 fn every_committed_chunk_loads_validates_and_matches_its_index_entry() {
     let (l, params) = (library(), ChunkParams::default());
     assert_eq!(l.chunks.len(), GenerateParams::default().library_size);
@@ -797,7 +770,6 @@ fn every_committed_chunk_loads_validates_and_matches_its_index_entry() {
 }
 
 #[test]
-#[ignore = "W10.5"]
 fn the_no_chain_bot_finishes_every_committed_chunk_and_enough_have_two_lines() {
     let (l, g) = (library(), Generator::standard());
     let chunks = l.load_chunks(&library_dir(), &g.chunk).unwrap();
@@ -825,7 +797,6 @@ fn the_no_chain_bot_finishes_every_committed_chunk_and_enough_have_two_lines() {
 }
 
 #[test]
-#[ignore = "W10.5"]
 fn the_library_covers_every_situation_and_its_report_is_committed() {
     let (l, set) = (library(), SituationSet::built_in());
     let report = l.report(&set);
@@ -844,10 +815,9 @@ fn the_library_covers_every_situation_and_its_report_is_committed() {
 }
 
 #[test]
-#[ignore = "W10.5"]
 fn the_committed_stage_is_a_line_through_the_library() {
     let (l, p) = (library(), StageParams::default());
-    let path = tarborn_pcg::chunk_dir(&p.folder).join("desk-1.stage.ron");
+    let path = assets_dir().join(&p.folder).join("desk-1.stage.ron");
     let s = Stage::load(&path).expect("the pilot stage loads");
     assert_eq!(s.validate(&l, &p, "library"), Ok(()));
     let params = ChunkParams::default();

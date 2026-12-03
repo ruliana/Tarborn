@@ -711,6 +711,24 @@ impl Editor {
         })
     }
 
+    // ----- checking with the bots -----
+
+    /// Plays the chunk as it stands with the generator's own bots and
+    /// scores: the data problems if it is invalid, else the verdict, whose
+    /// tapes replay from [`Chunk::sim`]. Takes a while on a big chunk.
+    pub fn check(&self) -> crate::check::Check {
+        crate::check::Checker::standard().check(&self.chunk)
+    }
+
+    /// Makes the opening where a drag along the border lands the chunk's
+    /// `gate` (entry or exit), in place of the one it had: the nearest
+    /// border to `a`, centred on `a` and `b`'s midpoint along it, snapped to
+    /// the grid. A chunk has only these two openings.
+    pub fn place_gate(&mut self, gate: Gate, a: Vec2, b: Vec2, kind: SocketKind) -> bool {
+        let _ = (gate, a, b, kind);
+        false // W6B.2
+    }
+
     // ----- things in the chunk -----
 
     /// A sign standing at `at` (snapped), pointing right, with its title and

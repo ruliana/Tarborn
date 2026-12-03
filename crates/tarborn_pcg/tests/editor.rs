@@ -589,3 +589,102 @@ fn a_hand_made_chunk_plays_props_unlit_and_water_resets_tar() {
     }
     assert!(reset, "Tar dropped into the pool and was not reset");
 }
+
+// ----- W6 follow-up: the bots' check, and only an entry and an exit -----
+
+#[test]
+fn the_check_proves_a_flat_room_and_its_tapes_replay_to_the_exit() {
+    let e = blank();
+    let check = e.check();
+    assert!(check.problems.is_empty(), "{:?}", check.problems);
+    assert!(check.proven(), "the no-chain bot should cross a flat room");
+    let verdict = check.verdict.as_ref().expect("a verdict");
+    let tape = verdict.safe.tape.as_ref().expect("the safe line's tape");
+    // The tape replays from the chunk's own sim and gets Tar to the exit.
+    let mut sim = e.chunk.sim();
+    let ticks = verdict.safe.ticks().expect("ticks") + 60;
+    tarborn_pcg::tape::play(&mut sim, tape, ticks);
+    assert!(
+        sim.blob.center().x > e.chunk.bounds.1.x - 5.0,
+        "Tar ended at {}",
+        sim.blob.center()
+    );
+}
+
+#[test]
+fn the_check_reports_a_chunk_with_no_exit_and_does_not_play_it() {
+    let mut e = blank();
+    e.chunk.sockets.retain(|s| s.gate != Gate::Exit);
+    let check = e.check();
+    assert!(check.problems.iter().any(|p| p.contains("exit")));
+    assert!(check.verdict.is_none());
+    assert!(!check.proven());
+}
+
+#[test]
+#[ignore = "W6B.1"]
+fn a_chunk_has_only_an_entry_and_an_exit() {
+    let text = blank().chunk.to_ron().replacen(
+        "sockets: [",
+        "sockets: [(side: Top, at: 10.5, width: 3.0, kind: Drop, gate: Open),",
+        1,
+    );
+    match tarborn_pcg::Chunk::from_ron(&text) {
+        Err(_) => {}
+        Ok(c) => {
+            let problems = match c.validate(&ChunkParams::default()) {
+                Err(tarborn_pcg::ChunkError::Invalid(p)) => p.join("; "),
+                other => format!("{other:?}"),
+            };
+            assert!(problems.contains("only an entry and an exit"), "{problems}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "W6B.2"]
+fn placing_the_entry_or_exit_moves_it_to_the_border_where_it_lands() {
+    let mut e = blank();
+    // A hole in the roof, and the exit moved over it.
+    assert!(e.erase_box(V(9.0, 11.0), V(12.0, 12.0)));
+    assert!(e.place_gate(Gate::Exit, V(5.2, 11.8), V(8.1, 11.9), SocketKind::Drop));
+    // (the roof hole is at x 9..12, so this one is blocked)
+    assert!(e.problems().iter().any(|p| p.contains("blocked")));
+    assert!(e.place_gate(Gate::Exit, V(10.0, 11.9), V(11.0, 11.9), SocketKind::Drop));
+    assert_eq!(e.chunk.sockets.len(), 2, "{:?}", e.chunk.sockets);
+    let exit = e
+        .chunk
+        .sockets
+        .iter()
+        .find(|s| s.gate == Gate::Exit)
+        .unwrap();
+    assert_eq!((exit.side, exit.kind), (Side::Top, SocketKind::Drop));
+    let entry = e
+        .chunk
+        .sockets
+        .iter()
+        .find(|s| s.gate == Gate::Entry)
+        .unwrap();
+    assert_eq!(entry.side, Side::Left);
+    assert!(e.problems().is_empty(), "{:?}", e.problems());
+    // One undo step puts the exit back.
+    assert!(e.undo());
+    assert!(e.undo());
+    let exit = e
+        .chunk
+        .sockets
+        .iter()
+        .find(|s| s.gate == Gate::Exit)
+        .unwrap();
+    assert_eq!(exit.side, Side::Right);
+}
+
+#[test]
+#[ignore = "W6B.3"]
+fn the_entry_and_exit_cannot_be_deleted_only_moved() {
+    let mut e = blank();
+    let before = e.chunk.sockets.clone();
+    assert!(!e.delete(Picked::Socket(0)));
+    assert!(!e.delete_at(V(0.0, 2.5)));
+    assert_eq!(e.chunk.sockets, before);
+}

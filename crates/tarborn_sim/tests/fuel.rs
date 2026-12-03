@@ -33,7 +33,6 @@ fn thirty_seconds_in_the_air_drain_nothing() {
 }
 
 #[test]
-#[ignore = "W2.21"]
 fn rolling_drains_less_than_stopped() {
     let ticks = (1.0 / DT) as u32;
     let rolled = 0.5 - after(0.5, Motion::Rolling, ticks);
@@ -43,7 +42,6 @@ fn rolling_drains_less_than_stopped() {
 }
 
 #[test]
-#[ignore = "W2.22"]
 fn both_drain_faster_at_higher_levels() {
     let ticks = 12;
     for motion in [Motion::Rolling, Motion::Stopped] {
@@ -54,7 +52,6 @@ fn both_drain_faster_at_higher_levels() {
 }
 
 #[test]
-#[ignore = "W2.23"]
 fn the_drain_rate_is_what_fuel_ron_says() {
     // At level 0 the leak adds nothing, so the rate is the file's, per second.
     let p = params();
@@ -71,7 +68,6 @@ fn the_drain_rate_is_what_fuel_ron_says() {
 }
 
 #[test]
-#[ignore = "W2.24"]
 fn a_gain_adds_to_the_level() {
     let p = params();
     let mut fuel = Fuel { level: 0.1 };
@@ -80,7 +76,6 @@ fn a_gain_adds_to_the_level() {
 }
 
 #[test]
-#[ignore = "W2.25"]
 fn the_level_stays_between_empty_and_full() {
     let p = params();
     let mut fuel = Fuel { level: 0.9 };
@@ -94,7 +89,6 @@ fn the_level_stays_between_empty_and_full() {
 }
 
 #[test]
-#[ignore = "W2.26"]
 fn full_is_announced_once_per_fill() {
     let p = params();
     let mut fuel = Fuel { level: 0.95 };
@@ -116,7 +110,6 @@ fn full_is_announced_once_per_fill() {
 }
 
 #[test]
-#[ignore = "W2.27"]
 fn the_bonus_grows_with_the_level_and_is_nothing_when_empty() {
     let p = params();
     assert_eq!(p.bonus(0.0), FuelBonus::NONE);
@@ -131,7 +124,6 @@ fn the_bonus_grows_with_the_level_and_is_nothing_when_empty() {
 }
 
 #[test]
-#[ignore = "W2.28"]
 fn the_pipeline_feeds_the_chain_gain_into_the_fuel() {
     let mut s = Scenario::new(Room::floor())
         .tar_at(Vec2::new(0.0, 3.0))
@@ -146,7 +138,6 @@ fn the_pipeline_feeds_the_chain_gain_into_the_fuel() {
 }
 
 #[test]
-#[ignore = "W2.29"]
 fn the_chain_drops_out_of_the_sim_after_the_window() {
     let mut sim = Sim::new(tarborn_sim::Level::default(), Vec2::ZERO);
     sim.params.fuel.links.insert("Move.Jump".into(), 0.3);

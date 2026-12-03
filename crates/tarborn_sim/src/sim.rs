@@ -138,6 +138,7 @@ impl Sim {
         let bonus = self.params.fuel.bonus(self.fuel.level);
         let mut events = Vec::new();
         let mut launches = Vec::new();
+        let mut fed = 0.0;
         for stage in Stage::ORDER {
             if self.tracing {
                 self.trace.push(stage);
@@ -242,6 +243,16 @@ impl Sim {
                         steer_params.rest_speed,
                     );
                 }
+                // The chain folds this tick's events into fuel; the meter
+                // then drains by Motion. Both are W2's, in chain.rs and fuel.rs.
+                Stage::Chain => fed = self.chain.push(self.tick, &events, &self.params.fuel),
+                Stage::Fuel => {
+                    let full = self
+                        .fuel
+                        .step(self.motion, fed, &self.params.fuel, DT)
+                        .map(Event::Fuel);
+                    events.extend(full);
+                }
                 Stage::Hits => {
                     let tar = TarBody {
                         center: self.blob.center(),
@@ -287,9 +298,8 @@ impl Sim {
                         self.blob = Blob::new(start, self.blob.params.clone());
                     }
                 }
-                // Input, chain and fuel are filled in by their workstreams;
-                // they run here in order.
-                Stage::Input | Stage::Chain | Stage::Fuel => {}
+                // Input is filled in by its workstream; it runs here in order.
+                Stage::Input => {}
             }
         }
         events

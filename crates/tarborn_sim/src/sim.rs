@@ -153,6 +153,10 @@ impl Sim {
                     );
                 }
                 Stage::Moves => {
+                    let foothold = self.critters.foothold_under(
+                        self.blob.center(),
+                        self.blob.params.radius * self.blob.scale,
+                    );
                     let out = moves::tick(
                         &mut self.movement,
                         &mut self.blob,
@@ -160,6 +164,7 @@ impl Sim {
                         &self.params,
                         bonus,
                         self.tick,
+                        foothold,
                     );
                     events.extend(out.events);
                     launches.extend(out.launches);

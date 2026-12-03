@@ -205,11 +205,13 @@ pub fn tick(
     params: &Params,
     bonus: FuelBonus,
     tick: u64,
+    foothold: Option<Vec2>,
 ) -> Outcome {
     let mp = &params.moves;
     let ladders = &params.ladders;
     let mut out = Outcome::default();
-    let floor = blob.support_normal();
+    // A knocked-out critter is a floor too.
+    let floor = blob.support_normal().or(foothold);
     let grounded = floor.is_some();
 
     // Where Tar has been.

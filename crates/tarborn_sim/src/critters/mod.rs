@@ -14,10 +14,12 @@ use serde::{Deserialize, Serialize};
 pub use enemy::{Behaviour, Condition, Enemy};
 pub use role::{Foothold, Locomotion, Role, RoleBook, RoleError, Touch};
 
+use crate::DT;
 use crate::event::Event;
 use crate::hazard::HazardZone;
-use crate::hit::HitMeans;
+use crate::hit::{Hit, HitEvent, HitMeans, HitOutcome, HitRule, Hitter};
 use crate::level::Level;
+use crate::moves::MoveKind;
 
 /// What happened to a critter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,22 +92,146 @@ impl Critters {
     }
 
     /// What Tar does to the critters this tick (and they to it): hits,
-    /// bumps, and solid bodies. `events` are this tick's events so far.
+    /// bumps, and solid bodies. Call once per tick, after Tar has moved;
+    /// `events` are this tick's events so far.
     pub fn hit_stage(&mut self, tar: &TarBody, tick: u64, events: &[Event]) -> Outcome {
-        let _ = (tar, tick, events, &self.recent);
-        Outcome::default()
+        for event in events {
+            if let Event::Move(m) = event {
+                match m.kind {
+                    MoveKind::Lunge => self.recent = Some((tick, HitMeans::Lunge)),
+                    MoveKind::Slam => self.recent = Some((tick, HitMeans::Slam)),
+                    _ => {}
+                }
+            }
+        }
+        let mut out = Outcome::default();
+        let (mut center, mut velocity) = (tar.center, tar.velocity);
+        for enemy in &mut self.enemies {
+            enemy.bump_wait = (enemy.bump_wait - DT).max(0.0);
+            let Some((normal, depth)) = enemy.contact(center, tar.radius) else {
+                continue;
+            };
+            let role = enemy.role.clone();
+            if !enemy.condition.is_body() {
+                match means(self.recent, tick, &role.hit_rule, tar, normal) {
+                    Some(means) => {
+                        let hit = Hit {
+                            by: Hitter::Tar(means),
+                            dir: normal,
+                        };
+                        match role.hit_rule.resolve(&hit) {
+                            HitOutcome::KnockedOut => {
+                                enemy.condition = Condition::Out {
+                                    left: role.pass_out,
+                                };
+                                out.events.push(Event::Hit(HitEvent::Landed));
+                                out.events.push(Event::Critter(CritterEvent::KnockedOut));
+                            }
+                            HitOutcome::Killed | HitOutcome::Shrugged => {
+                                out.events.push(Event::Hit(HitEvent::Shrugged));
+                            }
+                        }
+                    }
+                    None if enemy.bump_wait <= 0.0 => {
+                        // Tar leaves along the way out at the knockback
+                        // speed; the meter pays. Nothing here ends a run.
+                        let along = velocity.dot(normal);
+                        let push = normal * (role.touch.knockback - along);
+                        out.velocity += push;
+                        velocity += push;
+                        out.fuel_drain += role.touch.fuel_drain;
+                        enemy.bump_wait = role.touch.cooldown;
+                        out.events.push(Event::Hit(HitEvent::Bumped));
+                    }
+                    None => {}
+                }
+            }
+            // An out (or dead) critter is solid, and the one just knocked
+            // out is already: Tar is pushed out of it and comes back off it
+            // by the foothold gain, or rests if it came in slowly.
+            if enemy.condition.is_body() {
+                out.shift += normal * depth;
+                center += normal * depth;
+                let into = -velocity.dot(normal);
+                if into > 0.0 {
+                    let foothold = role.foothold;
+                    let rebound = if into >= foothold.rest_speed {
+                        into * foothold.bounce_gain
+                    } else {
+                        0.0
+                    };
+                    let push = normal * (into + rebound);
+                    out.velocity += push;
+                    velocity += push;
+                }
+            }
+        }
+        out
     }
 
     /// The critters' own tick: walking, the pass-out clock, hazards.
     pub fn critter_stage(&mut self, level: &Level, hazards: &[HazardZone]) -> Vec<Event> {
-        let _ = (level, hazards);
-        Vec::new()
+        let mut events = Vec::new();
+        for enemy in &mut self.enemies {
+            match enemy.condition {
+                Condition::Awake => match enemy.behaviour {
+                    Behaviour::Walking => enemy.walk(level),
+                },
+                Condition::Out { left } => {
+                    let left = left - DT;
+                    if left <= 0.0 {
+                        enemy.condition = Condition::Awake;
+                        events.push(Event::Critter(CritterEvent::GotUp));
+                    } else {
+                        enemy.condition = Condition::Out { left };
+                    }
+                }
+                Condition::Dead => {}
+            }
+            let (lo, hi) = enemy.bounds();
+            let touched = hazards
+                .iter()
+                .find(|zone| enemy.condition != Condition::Dead && zone.touches(lo, hi));
+            if let Some(zone) = touched {
+                let hit = Hit {
+                    by: Hitter::Hazard(zone.hazard),
+                    dir: Vec2::Y,
+                };
+                if enemy.role.hit_rule.resolve(&hit) == HitOutcome::Killed {
+                    enemy.condition = Condition::Dead;
+                    events.push(Event::Critter(CritterEvent::Died));
+                }
+            }
+        }
+        events
     }
 
     /// The way up of a body a disc of `radius` at `center` rests on or
     /// presses into, if any: for asking whether Tar is standing on one.
     pub fn foothold_under(&self, center: Vec2, radius: f32) -> Option<Vec2> {
-        let _ = (center, radius);
-        None
+        self.enemies
+            .iter()
+            .filter(|e| e.condition.is_body())
+            .filter_map(|e| e.contact(center, radius + e.role.foothold.reach))
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(normal, _)| normal)
     }
+}
+
+/// How Tar hit, if it did: a lunge or slam made a moment ago, else arriving
+/// in the air fast enough.
+fn means(
+    recent: Option<(u64, HitMeans)>,
+    tick: u64,
+    rule: &HitRule,
+    tar: &TarBody,
+    normal: Vec2,
+) -> Option<HitMeans> {
+    if let Some((at, means)) = recent
+        && (tick - at) as f32 * DT <= rule.move_window
+    {
+        return Some(means);
+    }
+    let arriving = -tar.velocity.dot(normal);
+    (tar.airborne && arriving >= rule.bounce_speed).then_some(HitMeans::Bounce)
 }

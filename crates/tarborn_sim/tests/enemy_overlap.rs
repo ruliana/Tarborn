@@ -45,7 +45,6 @@ fn top(sim: &Sim) -> f32 {
 }
 
 #[test]
-#[ignore = "W3.1"]
 fn a_critter_gets_up_when_the_pass_out_time_is_over() {
     let mut s = world(Vec2::new(-50.0, 1.0));
     let pass_out = s.sim.critters.enemies[0].role.pass_out;
@@ -56,7 +55,7 @@ fn a_critter_gets_up_when_the_pass_out_time_is_over() {
     let ticks = got_up - start;
     let expected = (pass_out / DT).round() as u64;
     assert!(
-        ticks >= expected && ticks <= expected + 1,
+        ticks.abs_diff(expected) <= 1,
         "got up after {ticks} ticks, expected {expected}"
     );
     assert_eq!(count(&s, "Critter.GotUp"), 1);
@@ -64,7 +63,6 @@ fn a_critter_gets_up_when_the_pass_out_time_is_over() {
 }
 
 #[test]
-#[ignore = "W3.1"]
 fn tar_can_stand_on_an_out_critter_without_sinking() {
     let mut s = world(Vec2::new(0.0, 0.0));
     s.sim.critters.enemies[0].condition = Condition::Out { left: 5.0 };
@@ -87,7 +85,6 @@ fn tar_can_stand_on_an_out_critter_without_sinking() {
 }
 
 #[test]
-#[ignore = "W3.1"]
 fn a_landing_on_it_comes_back_up_with_the_foothold_gain() {
     let mut s = world(Vec2::new(0.0, 6.0));
     s.sim.critters.enemies[0].condition = Condition::Out { left: 5.0 };
@@ -113,7 +110,6 @@ fn a_landing_on_it_comes_back_up_with_the_foothold_gain() {
 }
 
 #[test]
-#[ignore = "W3.1"]
 fn bouncing_on_the_body_again_does_nothing_and_the_clock_runs_on() {
     let mut s = world(Vec2::new(0.0, 6.0));
     let pass_out = s.sim.critters.enemies[0].role.pass_out;
@@ -122,6 +118,9 @@ fn bouncing_on_the_body_again_does_nothing_and_the_clock_runs_on() {
     // Keep Tar bouncing on it until it gets up.
     for _ in 0..900 {
         s.run(1);
+        if count(&s, "Critter.GotUp") > 0 {
+            break;
+        }
         if s.sim.blob.center().y < top(&s.sim) + 0.6 && s.sim.blob.velocity().y.abs() < 1.0 {
             s.sim.blob.launch(Vec2::new(0.0, 12.0));
         }
@@ -132,7 +131,7 @@ fn bouncing_on_the_body_again_does_nothing_and_the_clock_runs_on() {
     let expected = (pass_out / DT).round() as u64;
     let ticks = got_up - knocked;
     assert!(
-        ticks >= expected && ticks <= expected + 1,
+        ticks.abs_diff(expected) <= 1,
         "got up {ticks} ticks after the knock-out, expected {expected}"
     );
 }

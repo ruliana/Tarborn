@@ -642,6 +642,7 @@ impl Editor {
     /// the chunk. Refused for a material that is not flammable, one that is
     /// not in `materials.ron`, a box with no area or one outside the bounds.
     pub fn add_prop(&mut self, material: &str, a: Vec2, b: Vec2) -> bool {
+<<<<<<< HEAD
         let flammable = tarborn_sim::props::MaterialSet::built_in()
             .get(material)
             .is_some_and(|m| m.flammable);
@@ -654,11 +655,16 @@ impl Editor {
             material: material.to_string(),
         };
         self.edit(|e| e.chunk.props.push(slot))
+=======
+        let _ = (material, a, b, PropSlot::clone);
+        false // W6.1
+>>>>>>> origin/rebuild
     }
 
     /// A pool of water: a box between two corners (snapped), inside the
     /// chunk, that sends Tar back to the start on touch.
     pub fn add_water(&mut self, a: Vec2, b: Vec2) -> bool {
+<<<<<<< HEAD
         let (min, max) = self.snap_box(a, b);
         if !self.box_fits(min, max) {
             return false;
@@ -672,12 +678,17 @@ impl Editor {
     fn box_fits(&self, min: Vec2, max: Vec2) -> bool {
         let (lo, hi) = self.chunk.bounds;
         max.x > min.x && max.y > min.y && min.cmpge(lo).all() && max.cmple(hi).all()
+=======
+        let _ = (a, b);
+        false // W6.2
+>>>>>>> origin/rebuild
     }
 
     /// Makes socket `i` the chunk's entry or exit (the socket that was
     /// becomes an open one), or an open socket again. Returns whether
     /// anything changed.
     pub fn set_gate(&mut self, i: usize, gate: Gate) -> bool {
+<<<<<<< HEAD
         if i >= self.chunk.sockets.len() {
             return false;
         }
@@ -691,11 +702,16 @@ impl Editor {
             }
             e.chunk.sockets[i].gate = gate;
         })
+=======
+        let _ = (i, gate);
+        false // W6.3
+>>>>>>> origin/rebuild
     }
 
     /// Adds the situation tag `name` to the chunk, or takes it off if it is
     /// there. Blank names are refused. One undo step.
     pub fn toggle_situation(&mut self, name: &str) -> bool {
+<<<<<<< HEAD
         let name = name.trim();
         if name.is_empty() {
             return false;
@@ -709,6 +725,10 @@ impl Editor {
                 None => tags.push(name.to_string()),
             }
         })
+=======
+        let _ = name;
+        false // W6.4
+>>>>>>> origin/rebuild
     }
 
     // ----- things in the chunk -----
@@ -923,9 +943,13 @@ impl Editor {
                 Picked::Notice(i) => {
                     c.notices.remove(i);
                 }
+<<<<<<< HEAD
                 Picked::Prop(i) => {
                     c.props.remove(i);
                 }
+=======
+                Picked::Prop(_) => {} // W6.1
+>>>>>>> origin/rebuild
                 Picked::Spawn => c.spawn = None,
                 Picked::Socket(i) => {
                     c.sockets.remove(i);

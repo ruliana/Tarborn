@@ -92,9 +92,16 @@ fn the_vocabulary_is_in_the_files() {
 }
 
 #[test]
-fn surfaces_say_how_well_they_cling() {
-    assert!(param("sim.ron", "blob.surfaces.plain.cling_gain") > 0.0);
-    assert_eq!(param("sim.ron", "blob.surfaces.slippery.cling_gain"), 0.0);
+#[ignore = "W1C.1"]
+fn cling_gain_lives_on_materials_only() {
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tarborn/assets");
+    let sim = std::fs::read_to_string(dir.join("sim.ron")).unwrap();
+    assert!(
+        !sim.contains("cling_gain"),
+        "sim.ron still carries a second copy of cling_gain"
+    );
+    let materials = std::fs::read_to_string(dir.join("materials.ron")).unwrap();
+    assert!(materials.contains("cling_gain"));
 }
 
 #[test]

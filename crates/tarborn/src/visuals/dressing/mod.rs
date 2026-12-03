@@ -81,7 +81,11 @@ impl Default for Dressing {
         let sets: Vec<DressingSet> = set::BUILT_IN
             .iter()
             .map(|(name, text)| {
-                ron::from_str(text).unwrap_or_else(|err| panic!("built-in dressing {name}: {err}"))
+                let set: DressingSet = ron::from_str(text)
+                    .unwrap_or_else(|err| panic!("built-in dressing {name}: {err}"));
+                set.validate()
+                    .unwrap_or_else(|err| panic!("built-in dressing {name}: {err}"));
+                set
             })
             .collect();
         Self {
@@ -127,7 +131,10 @@ fn reload_sets(
         let Some(text) = dressing.files[i].changed() else {
             continue;
         };
-        match ron::from_str::<DressingSet>(&text) {
+        let parsed = ron::from_str::<DressingSet>(&text)
+            .map_err(|e| e.to_string())
+            .and_then(|set| set.validate().map(|()| set));
+        match parsed {
             Ok(new) if new != dressing.sets[i] => {
                 info!("dressing {name}.ron reloaded");
                 dressing.sets[i] = new;

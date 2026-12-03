@@ -12,8 +12,7 @@ pub struct Fill {
 }
 
 impl Fill {
-    // W9: used by item checks; PR B removes the allow.
-    #[allow(dead_code)]
+    #[cfg(test)]
     /// The box round everything drawn, or `None` when nothing is.
     pub fn bounds(&self) -> Option<(Vec2, Vec2)> {
         self.positions.iter().fold(None, |acc, p| {
@@ -22,11 +21,12 @@ impl Fill {
         })
     }
 
-    #[allow(dead_code)]
-    /// The distinct vertex colours (rounded to 8 bits), for checks.
+    #[cfg(test)]
+    /// The distinct vertex colours as 8-bit sRGB, for checks.
     pub fn palette(&self) -> Vec<[u8; 4]> {
         let mut out: Vec<[u8; 4]> = Vec::new();
         for c in &self.colors {
+            let c = Srgba::from(LinearRgba::new(c[0], c[1], c[2], c[3])).to_f32_array();
             let q = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
             if !out.contains(&q) {
                 out.push(q);

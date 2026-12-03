@@ -7,9 +7,6 @@
 //! range) standing on the floor. Part coordinates are shares of that box:
 //! x from 0 (left) to 1 (right), y from 0 (bottom) to 1 (top).
 
-// W9: stub API; PR B draws with it and removes this allow.
-#![allow(dead_code)]
-
 use std::collections::BTreeMap;
 
 use bevy::prelude::*;
@@ -80,23 +77,259 @@ impl Recipe {
     /// Checks a recipe is drawable: every slot has a colour, every part names
     /// a slot, and everything stays in the unit box (plus a small margin).
     pub fn validate(&self) -> Result<(), String> {
-        let _ = BOX_MARGIN;
+        if self.width.0 <= 0.0 || self.height.0 <= 0.0 {
+            return Err("sizes must be above zero".into());
+        }
+        for (slot, colors) in &self.colors {
+            if colors.is_empty() {
+                return Err(format!("colour slot {slot} has no colour"));
+            }
+        }
+        for part in &self.parts {
+            self.check(part)?;
+            let (lo, hi) = extent(part);
+            let (min, max) = (-BOX_MARGIN - TOLERANCE, 1.0 + BOX_MARGIN + TOLERANCE);
+            if lo.0 < min || lo.1 < min || hi.0 > max || hi.1 > max {
+                return Err(format!(
+                    "a part reaches ({:.2}, {:.2}) to ({:.2}, {:.2}), outside the box",
+                    lo.0, lo.1, hi.0, hi.1
+                ));
+            }
+        }
         Ok(())
     }
+
+    fn check(&self, part: &Part) -> Result<(), String> {
+        let slot = match part {
+            Part::Rect { color, .. }
+            | Part::Ellipse { color, .. }
+            | Part::Poly { color, .. }
+            | Part::Line { color, .. } => Some(color),
+            Part::Repeat { part, count, .. } => {
+                if count.0 > count.1 || count.1 == 0 {
+                    return Err(format!("repeat count {count:?} is empty or backwards"));
+                }
+                return self.check(part);
+            }
+        };
+        match slot {
+            Some(slot) if !self.colors.contains_key(slot) => Err(format!(
+                "a part uses colour slot {slot}, which is not defined"
+            )),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Slack for float error in the box check.
+const TOLERANCE: f32 = 1e-4;
+/// Segments in a rounded corner and in an ellipse.
+const CORNER_SEGMENTS: usize = 5;
+const ELLIPSE_SEGMENTS: usize = 20;
+
+/// The corners of the box a part can reach, over every copy of a repeat.
+fn extent(part: &Part) -> (Pt, Pt) {
+    let grow = |points: &[Pt]| {
+        points.iter().fold(
+            ((f32::MAX, f32::MAX), (f32::MIN, f32::MIN)),
+            |(lo, hi), p| {
+                (
+                    (lo.0.min(p.0), lo.1.min(p.1)),
+                    (hi.0.max(p.0), hi.1.max(p.1)),
+                )
+            },
+        )
+    };
+    match part {
+        Part::Rect { from, to, .. } => grow(&[*from, *to]),
+        Part::Ellipse { center, radii, .. } => grow(&[
+            (center.0 - radii.0, center.1 - radii.1),
+            (center.0 + radii.0, center.1 + radii.1),
+        ]),
+        Part::Poly { points, .. } | Part::Line { points, .. } => grow(points),
+        Part::Repeat {
+            part,
+            count,
+            step,
+            jitter,
+            ..
+        } => {
+            let (lo, hi) = extent(part);
+            let n = count.1.saturating_sub(1) as f32;
+            let (dx, dy) = (step.0 * n, step.1 * n);
+            let (jx, jy) = (jitter.0.abs(), jitter.1.abs());
+            (
+                (lo.0 + dx.min(0.0) - jx, lo.1 + dy.min(0.0) - jy),
+                (hi.0 + dx.max(0.0) + jx, hi.1 + dy.max(0.0) + jy),
+            )
+        }
+    }
+}
+
+/// What a draw knows: where the box is and which colour each slot picked.
+struct Canvas<'a> {
+    recipe: &'a Recipe,
+    origin: Vec2,
+    size: Vec2,
+    haze: (Color, f32),
+    picks: BTreeMap<&'a str, usize>,
+}
+
+impl<'a> Canvas<'a> {
+    fn repick(&mut self, rng: &mut Rng) {
+        for (slot, colors) in &self.recipe.colors {
+            let i = ((rng.next_f32() * colors.len() as f32) as usize).min(colors.len() - 1);
+            self.picks.insert(slot, i);
+        }
+    }
+
+    fn at(&self, p: Pt, offset: Pt) -> Vec2 {
+        self.origin
+            + Vec2::new(
+                (p.0 + offset.0) * self.size.x,
+                (p.1 + offset.1) * self.size.y,
+            )
+    }
+
+    fn color(&self, slot: &str) -> Color {
+        let colors = &self.recipe.colors[slot];
+        let (r, g, b, a) = colors[self
+            .picks
+            .get(slot)
+            .copied()
+            .unwrap_or(0)
+            .min(colors.len() - 1)];
+        let fog = Srgba::from(self.haze.0);
+        let k = self.haze.1.clamp(0.0, 1.0);
+        Color::srgba(
+            r + (fog.red - r) * k,
+            g + (fog.green - g) * k,
+            b + (fog.blue - b) * k,
+            a,
+        )
+    }
+
+    fn draw(&mut self, fill: &mut Fill, part: &Part, offset: Pt, rng: &mut Rng) {
+        match part {
+            Part::Rect {
+                from,
+                to,
+                color,
+                round,
+            } => {
+                let (a, b) = (self.at(*from, offset), self.at(*to, offset));
+                let (lo, hi) = (a.min(b), a.max(b));
+                let radius =
+                    (round.max(0.0) * (hi - lo).min_element()).min((hi - lo).min_element() * 0.5);
+                fill.polygon(&rounded_rect(lo, hi, radius), self.color(color));
+            }
+            Part::Ellipse {
+                center,
+                radii,
+                color,
+            } => {
+                let radii = Vec2::new(radii.0 * self.size.x, radii.1 * self.size.y);
+                fill.ellipse(
+                    self.at(*center, offset),
+                    radii,
+                    0.0,
+                    ELLIPSE_SEGMENTS,
+                    self.color(color),
+                );
+            }
+            Part::Poly { points, color } => {
+                let points: Vec<Vec2> = points.iter().map(|p| self.at(*p, offset)).collect();
+                fill.polygon(&points, self.color(color));
+            }
+            Part::Line {
+                points,
+                width,
+                color,
+            } => {
+                let points: Vec<Vec2> = points.iter().map(|p| self.at(*p, offset)).collect();
+                fill.polyline(&points, width * self.size.x, self.color(color));
+            }
+            Part::Repeat {
+                part,
+                count,
+                step,
+                jitter,
+                recolor,
+            } => {
+                let span = count.1.saturating_sub(count.0) + 1;
+                let n = count.0 + ((rng.next_f32() * span as f32) as usize).min(span - 1);
+                for i in 0..n {
+                    let shake = |j: f32, rng: &mut Rng| (rng.next_f32() * 2.0 - 1.0) * j;
+                    let at = (
+                        offset.0 + step.0 * i as f32 + shake(jitter.0, rng),
+                        offset.1 + step.1 * i as f32 + shake(jitter.1, rng),
+                    );
+                    if *recolor {
+                        self.repick(rng);
+                    }
+                    self.draw(fill, part, at, rng);
+                }
+            }
+        }
+    }
+}
+
+/// A rectangle with rounded corners, as a convex polygon.
+fn rounded_rect(lo: Vec2, hi: Vec2, radius: f32) -> Vec<Vec2> {
+    if radius <= 0.0 {
+        return vec![lo, Vec2::new(hi.x, lo.y), hi, Vec2::new(lo.x, hi.y)];
+    }
+    let corners = [
+        (
+            Vec2::new(hi.x - radius, lo.y + radius),
+            -std::f32::consts::FRAC_PI_2,
+        ),
+        (Vec2::new(hi.x - radius, hi.y - radius), 0.0),
+        (
+            Vec2::new(lo.x + radius, hi.y - radius),
+            std::f32::consts::FRAC_PI_2,
+        ),
+        (
+            Vec2::new(lo.x + radius, lo.y + radius),
+            std::f32::consts::PI,
+        ),
+    ];
+    let mut points = Vec::with_capacity(corners.len() * (CORNER_SEGMENTS + 1));
+    for (centre, start) in corners {
+        for k in 0..=CORNER_SEGMENTS {
+            let a = start + std::f32::consts::FRAC_PI_2 * k as f32 / CORNER_SEGMENTS as f32;
+            points.push(centre + Vec2::from_angle(a) * radius);
+        }
+    }
+    points
 }
 
 /// Draws `recipe` standing on `base`, its left edge at `x`, no wider than
 /// `lot`. `haze` is the colour to fade toward and how far (0 keeps the
 /// recipe's colours, 1 draws a plain silhouette).
 pub fn draw_item(
-    _fill: &mut Fill,
-    _recipe: &Recipe,
-    _x: f32,
-    _lot: f32,
-    _base: f32,
-    _haze: (Color, f32),
-    _rng: &mut Rng,
+    fill: &mut Fill,
+    recipe: &Recipe,
+    x: f32,
+    lot: f32,
+    base: f32,
+    haze: (Color, f32),
+    rng: &mut Rng,
 ) {
+    let span = |(lo, hi): (f32, f32), rng: &mut Rng| lo + (hi - lo) * rng.next_f32();
+    let width = span(recipe.width, rng).min(lot).max(1.0);
+    let height = span(recipe.height, rng);
+    let mut canvas = Canvas {
+        recipe,
+        origin: Vec2::new(x, base),
+        size: Vec2::new(width, height),
+        haze,
+        picks: BTreeMap::new(),
+    };
+    canvas.repick(rng);
+    for part in &recipe.parts {
+        canvas.draw(fill, part, (0.0, 0.0), rng);
+    }
 }
 
 #[cfg(test)]
@@ -109,7 +342,7 @@ mod tests {
         colors: {"a": [(1.0, 0.0, 0.0, 1.0)], "b": [(0.0, 1.0, 0.0, 1.0), (0.0, 0.0, 1.0, 1.0)]},
         parts: [
             Rect(from: (0.0, 0.0), to: (1.0, 0.5), color: "a"),
-            Ellipse(center: (0.5, 0.75), radii: (0.2, 0.2), color: "b"),
+            Ellipse(center: (0.5, 0.8), radii: (0.2, 0.2), color: "b"),
         ],
     )"#;
 
@@ -143,7 +376,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.6"]
     fn an_item_fills_its_box_standing_on_the_floor() {
         let (lo, hi) = drawn(&fixture(), 500.0, haze_none(), 1)
             .bounds()
@@ -159,7 +391,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.6"]
     fn an_item_never_overflows_a_narrow_lot() {
         let (lo, hi) = drawn(&fixture(), 60.0, haze_none(), 1)
             .bounds()
@@ -168,7 +399,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.6"]
     fn the_same_seed_draws_the_same_item() {
         let a = drawn(&fixture(), 500.0, haze_none(), 7);
         let b = drawn(&fixture(), 500.0, haze_none(), 7);
@@ -177,7 +407,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.6"]
     fn colour_slots_vary_between_items_but_not_inside_one() {
         let mut seen = Vec::new();
         for seed in 0..30 {
@@ -192,7 +421,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.6"]
     fn full_haze_is_a_silhouette_and_no_haze_keeps_the_colours() {
         let colour = Color::srgb(0.5, 0.5, 0.5);
         let keep = drawn(&fixture(), 500.0, (colour, 0.0), 3).palette();
@@ -203,7 +431,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.6"]
     fn repeat_makes_copies_that_march_by_the_step_and_can_recolour() {
         let text = r#"(
             category: "test", width: (100.0, 100.0), height: (100.0, 100.0),
@@ -219,7 +446,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.6"]
     fn a_bad_recipe_is_refused() {
         assert!(fixture().validate().is_ok());
         let mut unknown = fixture();
@@ -239,7 +465,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.6"]
     fn every_shipped_recipe_is_valid_and_draws_inside_its_size() {
         let mut checked = 0;
         for set in sets() {

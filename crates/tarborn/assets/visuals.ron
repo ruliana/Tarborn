@@ -288,7 +288,7 @@
         // A little glowing ember on the body while smouldering.
         ember: (0.95, 0.3, 0.06),
         roles: {
-            "dummy": (fill: (0.9, 0.86, 0.78)),
+            "dummy": (fill: (0.58, 0.66, 0.78)),
         },
         fallback: (fill: (0.88, 0.84, 0.76)),
     ),

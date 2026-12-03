@@ -342,6 +342,10 @@ pub struct SkyLayer {
     /// draws plain silhouettes.
     #[serde(default)]
     pub haze: f32,
+    /// Items on this layer are drawn at this share of their size: far
+    /// things look smaller.
+    #[serde(default = "one")]
+    pub scale: f32,
     /// 0 = fixed to the level, 1 = fixed to the screen.
     pub parallax: f32,
     /// Lot width and gap between lots.
@@ -422,12 +426,36 @@ pub enum Column {
 }
 
 impl DressingSet {
+    /// Checks what parsing cannot: every item is drawable and every item a
+    /// skyline names exists.
+    pub fn validate(&self) -> Result<(), String> {
+        for (name, recipe) in &self.items {
+            recipe.validate().map_err(|e| format!("item {name}: {e}"))?;
+        }
+        for layer in &self.skyline.layers {
+            for (structure, _) in &layer.structures {
+                if let Structure::Item { name } = structure
+                    && !self.items.contains_key(name)
+                {
+                    return Err(format!(
+                        "the skyline names item {name}, which is not defined"
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The name of the music style for this set.
     pub fn music_style(&self) -> String {
         self.music
             .clone()
             .unwrap_or_else(|| self.name.trim().to_lowercase())
     }
+}
+
+fn one() -> f32 {
+    1.0
 }
 
 pub const BUILT_IN: [(&str, &str); 3] = [

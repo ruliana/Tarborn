@@ -48,12 +48,17 @@ pub struct CueParams {
     pub reload_interval: f32,
     /// The sound each moment makes (see [`crate::moment`]).
     pub moments: HashMap<String, SoundMoment>,
+    /// The sound every link of the chain adds (a moment `fuel.ron` lists as
+    /// a link). Its intensity is how full the chain is: links on it over
+    /// the most it keeps, so it climbs with the chain.
+    pub chain_sound: String,
 }
 
 /// What a moment sounds like.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct SoundMoment {
+    /// The sound's name, or "" for an explicit silence.
     pub sound: String,
     /// 0..1 intensity; a bounce reads the blob's speed.
     pub intensity: Amount,
@@ -157,9 +162,16 @@ impl CueTracker {
                 continue;
             };
             landed_by_move |= sound.landing;
-            let intensity = sound.intensity.of(&moment, self.velocity.length());
             let at = moment.at.filter(|_| sound.heard_at);
-            play(&sound.sound, intensity, at, None);
+            if !sound.sound.is_empty() {
+                let intensity = sound.intensity.of(&moment, self.velocity.length());
+                play(&sound.sound, intensity, at, None);
+            }
+            // A link of the chain: one more note of the run's rising phrase.
+            if sim.params.fuel.links.contains_key(&moment.name) {
+                let full = sim.chain.len() as f32 / sim.params.fuel.max_len.max(1) as f32;
+                play(&p.chain_sound, full, None, None);
+            }
         }
 
         // Touching down. A slam or bounce already made its own sound.
@@ -532,39 +544,12 @@ mod tests {
     #[test]
     fn every_cue_the_game_can_fire_has_a_sound() {
         let library = Library::from_ron(BUILT_IN).unwrap();
-        let expected: Vec<String> = [
-            "jump",
-            "launch",
-            "lunge",
-            "slam_start",
-            "shrink",
-            "slam",
-            "bounce",
-            "impact",
-            "impact_heavy",
-            "pogo",
-            "kill",
-            "block",
-            "grab",
-            "throw",
-            "drop",
-            "dodge",
-            "evade",
-            "quake",
-            "eaten",
-            "wave",
-            "cleared",
-            "hurt",
-            "death",
-            "heal",
-            "land",
-            "stick",
-            "surprised",
-        ]
-        .map(String::from)
-        .to_vec();
-        for name in expected {
-            assert!(library.sounds.contains_key(&name), "no sound for {name}");
+        let p = params();
+        // The tracker fires these itself; the rest come through moment rows.
+        let mut expected: Vec<String> = vec!["land".into(), "stick".into(), p.chain_sound.clone()];
+        expected.extend(p.moments.values().map(|m| m.sound.clone()));
+        for name in expected.iter().filter(|name| !name.is_empty()) {
+            assert!(library.sounds.contains_key(name), "no sound for {name}");
         }
     }
 
@@ -709,7 +694,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W7.5"]
     fn each_chain_link_sounds_higher_as_the_chain_grows() {
         let chain_link = |len| {
             link_cues(len)
@@ -735,7 +719,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W7.6"]
     fn a_knockout_is_heard_where_it_happens() {
         let p = params();
         let mut sim = Sim::new(floor(), Vec2::new(0.0, 0.6));
@@ -761,12 +744,11 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W7.7"]
     fn every_sound_in_the_file_is_played_by_something() {
         let p = params();
         let library = Library::from_ron(BUILT_IN).unwrap();
         // Fired by the tracker itself, not through a moment row.
-        let by_tracker = ["land", "stick", "chain_link"];
+        let by_tracker = ["land", "stick", p.chain_sound.as_str()];
         let used: HashSet<&str> = p
             .moments
             .values()

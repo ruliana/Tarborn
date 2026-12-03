@@ -24,7 +24,7 @@ pub mod props;
 pub mod sim;
 pub mod testkit;
 
-pub use beat::{BeatClock, BeatPosition, BeatSnap};
+pub use beat::{BeatClock, BeatPosition};
 pub use blob::{Blob, BlobParams};
 pub use event::{Event, EventName};
 pub use intent::{Button, Intent};

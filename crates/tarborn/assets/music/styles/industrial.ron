@@ -79,11 +79,14 @@
             "slam": (patch: "ind_kick", velocity: 1.0, dynamics: 0.4, tune: Root),
             "lunge": (patch: "ind_snare", velocity: 0.7),
             "hit": (patch: "ind_snare", velocity: 0.95),
-            "throw": (patch: "ind_snare", velocity: 0.85, dynamics: 0.5),
             "bounce": (patch: "ind_accent", velocity: 0.45, tune: ChordTone),
             "pogo": (patch: "ind_accent", velocity: 0.8, tune: ChordTone),
-            "grab": (patch: "ind_accent", velocity: 0.6, tune: ChordTone),
-            "dodge": (patch: "ind_accent", velocity: 0.55, tune: ChordTone),
+            // Hop: a soft kick. Kick (wall, ceiling, shrink): a snare-like
+            // crack. Cling: a quiet accent. Ignite: the crash.
+            "hop": (patch: "ind_kick", velocity: 0.5, dynamics: 0.3, tune: Root),
+            "kick": (patch: "ind_snare", velocity: 0.85, dynamics: 0.5),
+            "cling": (patch: "ind_accent", velocity: 0.4, tune: ChordTone),
+            "ignite": (patch: "ind_crash", velocity: 0.7),
             "kill": (patch: "ind_crash", velocity: 0.9),
         },
         register: 69,

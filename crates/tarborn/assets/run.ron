@@ -3,8 +3,17 @@
 (
     // The stages of a run, in order. A stage is a line of chunks, named by
     // their paths under assets/chunks/ (no extension), played one after the
-    // other. W10 generates them; until then, one hand-built chunk.
-    stages: [["stages/level1"]],
+    // other. W10 generates them: this is the pilot stage desk-1 (see
+    // assets/stages/desk-1.stage.ron). Chunks played from here must also be
+    // listed in BUILT_IN_STAGES in rooms.rs so the web build has them.
+    stages: [[
+        "library/desk-05",
+        "library/desk-07",
+        "library/desk-09",
+        "library/desk-01",
+        "library/desk-03",
+        "library/desk-08",
+    ]],
     // How a finished run is graded: flow first, speed second.
     grade: (
         flow_weight: 0.7,   // share of the score that is flow...

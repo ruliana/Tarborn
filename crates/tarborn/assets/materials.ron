@@ -1,0 +1,7 @@
+// Stub: W4.1 adds the materials in the second PR.
+(
+    materials: {
+        "stone": (flammable: false, burn_time: 0.0, fuel_gain: 0.0, cling_gain: 1.0),
+    },
+    surfaces: (plain: "stone", slippery: "stone", bouncy: "stone"),
+)

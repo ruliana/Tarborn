@@ -40,6 +40,7 @@ fn tar_rolls_over_a_round_hill_without_catching_at_the_seams() {
             hill(foot, std::f32::consts::FRAC_PI_2),
             hill(std::f32::consts::FRAC_PI_2, std::f32::consts::PI - foot),
         ],
+        ..Level::default()
     };
     let mut sim = Sim::new(level, v(-9.0, 0.6));
     let roll = Intent {
@@ -82,7 +83,13 @@ fn a_bouncing_tar_bounces_in_a_bowl_and_never_goes_through_it() {
     ));
     // A floor underneath so nothing falls forever if it goes wrong.
     solids[0] = Solid::rect(v(-60.0, -20.0), v(60.0, -18.0));
-    let mut sim = Sim::new(Level { solids }, v(1.5, 9.0));
+    let mut sim = Sim::new(
+        Level {
+            solids,
+            ..Level::default()
+        },
+        v(1.5, 9.0),
+    );
     // Expand held in the air is the pinball bounce.
     let bounce = Intent {
         expand: Button::hold(),
@@ -113,6 +120,7 @@ fn a_ball_dropped_on_a_hill_rolls_off_along_the_normal() {
     let hill = Solid::cap(v(0.0, 0.0), 4.0, 0.2, std::f32::consts::PI - 0.2, 0.0);
     let level = Level {
         solids: vec![floor(), hill],
+        ..Level::default()
     };
     let mut sim = Sim::new(level, v(1.5, 9.0));
     for _ in 0..(6.0 / DT) as usize {

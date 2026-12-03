@@ -107,6 +107,9 @@ impl Room {
             Vec2::new(HALF_WIDTH, 0.0),
         ));
         solids.extend(self.extras.iter().cloned());
-        self.level = Level { solids };
+        self.level = Level {
+            solids,
+            ..Level::default()
+        };
     }
 }

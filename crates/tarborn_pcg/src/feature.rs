@@ -107,6 +107,8 @@ pub enum Feature {
         to: f32,
         thickness: f32,
     },
+    /// A pool of water: a convex polygon that resets Tar on touch.
+    Water(Vec<Vec2>),
     /// A property along a surface (spikes, oil, a cushion): the path runs
     /// with open air on its right. It lies only where there is ground under
     /// it.
@@ -184,6 +186,7 @@ impl Feature {
             },
             Feature::Hazard(v) => Feature::Hazard(all(v)),
             Feature::Patch(kind, v) => Feature::Patch(*kind, all(v)),
+            Feature::Water(v) => Feature::Water(all(v)),
         }
     }
 
@@ -226,7 +229,10 @@ impl Feature {
                 to,
                 thickness,
             } => band(*center, *radius, *from, *to, *thickness, p),
-            Feature::Surface { .. } | Feature::Hazard(_) | Feature::Patch(..) => Vec::new(),
+            Feature::Surface { .. }
+            | Feature::Hazard(_)
+            | Feature::Patch(..)
+            | Feature::Water(_) => Vec::new(),
         }
     }
 

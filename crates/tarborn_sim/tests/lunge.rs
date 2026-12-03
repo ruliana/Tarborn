@@ -20,7 +20,7 @@ fn count(s: &Scenario, name: &str) -> usize {
 }
 
 #[test]
-#[ignore = "W1.40"]
+#[ignore = "W1L.40"]
 fn expand_in_the_air_with_an_enemy_in_reach_lunges_at_it() {
     let speed = param("moves.ron", "lunge.speed");
     let mut s = in_the_air(4.0);
@@ -40,7 +40,7 @@ fn expand_in_the_air_with_an_enemy_in_reach_lunges_at_it() {
 }
 
 #[test]
-#[ignore = "W1.41"]
+#[ignore = "W1L.41"]
 fn a_lunge_that_arrives_knocks_the_enemy_out() {
     let mut s = in_the_air(4.0);
     s.press(Verb::Expand).run(60);
@@ -48,7 +48,7 @@ fn a_lunge_that_arrives_knocks_the_enemy_out() {
 }
 
 #[test]
-#[ignore = "W1.42"]
+#[ignore = "W1L.42"]
 fn no_enemy_in_reach_means_no_lunge() {
     let range = param("moves.ron", "lunge.range");
     let mut s = in_the_air(range + 4.0);
@@ -57,7 +57,7 @@ fn no_enemy_in_reach_means_no_lunge() {
 }
 
 #[test]
-#[ignore = "W1.43"]
+#[ignore = "W1L.43"]
 fn a_lunge_flies_straight_without_gravity() {
     let mut s = in_the_air(4.0);
     let from = s.sim.blob.center();
@@ -72,7 +72,7 @@ fn a_lunge_flies_straight_without_gravity() {
 }
 
 #[test]
-#[ignore = "W1.44"]
+#[ignore = "W1L.44"]
 fn there_is_one_lunge_per_air_time_until_something_is_hit() {
     let mut s = in_the_air(4.0);
     s.press(Verb::Expand).run(3);
@@ -81,7 +81,7 @@ fn there_is_one_lunge_per_air_time_until_something_is_hit() {
 }
 
 #[test]
-#[ignore = "W1.45"]
+#[ignore = "W1L.45"]
 fn hitting_an_enemy_gives_the_lunge_back() {
     let mut s = in_the_air(3.5);
     s.sim.critters.spawn("dummy", v(7.5, 0.0)).unwrap();
@@ -120,7 +120,7 @@ fn a_press_at_landing_next_to_an_enemy_is_still_a_timed_bounce() {
 }
 
 #[test]
-#[ignore = "W1.47"]
+#[ignore = "W1L.47"]
 fn the_lunge_numbers_are_in_the_file() {
     assert!(param("moves.ron", "lunge.speed") > param("moves.ron", "steer.roll_cap"));
     assert!(param("moves.ron", "lunge.range") > 0.0);

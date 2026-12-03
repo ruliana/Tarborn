@@ -82,6 +82,7 @@ pub struct MoveParams {
     pub pinball: PinballParams,
     pub kick: KickParams,
     pub slam: SlamParams,
+    pub lunge: LungeParams,
     pub form: FormParams,
     pub steer: SteerParams,
 }
@@ -142,6 +143,18 @@ pub struct SlamParams {
     pub stick_down: f32,
 }
 
+/// Expand in the air at an enemy.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LungeParams {
+    pub speed: f32,
+    pub range: f32,
+    pub aim_angle: f32,
+    pub max_time: f32,
+    pub exit_keep: f32,
+    pub down_reach: f32,
+    pub floor_clearance: f32,
+}
+
 /// The body's size while Shrink is held.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FormParams {
@@ -196,6 +209,16 @@ fn ticks(seconds: f32) -> u64 {
     (seconds / DT).round() as u64
 }
 
+/// What the moves stage needs to know about the world around Tar.
+pub struct Surroundings<'a> {
+    /// Normal of a knocked-out critter underfoot, if any.
+    pub foothold: Option<Vec2>,
+    /// Centres of the awake enemies a lunge could aim at.
+    pub targets: &'a [Vec2],
+    /// Whether the floor is close enough that a press should land, not lunge.
+    pub floor_close: bool,
+}
+
 /// The moves stage: reads the stick and buttons, remembers what needs
 /// remembering, and says which moves happen this tick.
 pub fn tick(
@@ -205,13 +228,13 @@ pub fn tick(
     params: &Params,
     bonus: FuelBonus,
     tick: u64,
-    foothold: Option<Vec2>,
+    around: &Surroundings,
 ) -> Outcome {
     let mp = &params.moves;
     let ladders = &params.ladders;
     let mut out = Outcome::default();
     // A knocked-out critter is a floor too.
-    let floor = blob.support_normal().or(foothold);
+    let floor = blob.support_normal().or(around.foothold);
     let grounded = floor.is_some();
 
     // Where Tar has been.
@@ -223,6 +246,7 @@ pub fn tick(
         state.airborne_ticks = 0;
         state.ticks_since_floor = 0;
         state.coyote_spent = false;
+        state.lunge_spent = false;
     } else {
         state.airborne_ticks += 1;
         state.ticks_since_floor += 1;
@@ -259,11 +283,18 @@ pub fn tick(
         state.hop_buffer = Some(tick);
     }
 
+    // A lunge in progress drives Tar and nothing else.
+    if lunge::drive(state, blob, &mp.lunge) {
+        state.press = None;
+        return out;
+    }
+
     // Clinging, and kicking off it.
     cling::tick_recling(state);
     let mut started = false;
     if let Some((cling, launch)) = cling::begin(state, blob, grounded, ladders) {
         state.cling = Some(cling);
+        state.lunge_spent = false;
         out.events.push(Event::Move(MoveEvent {
             kind: launch.kind,
             rung: launch.rung,
@@ -303,7 +334,30 @@ pub fn tick(
     let normal = floor.unwrap_or(Vec2::Y);
     let mut launched = false;
     if let Some(press) = state.press {
-        if !floor_ok && press.tick == tick && intent.stick.y < -mp.slam.stick_down {
+        let lunge = (!floor_ok && !around.floor_close && press.tick == tick)
+            .then(|| {
+                lunge::allowed(state, intent, mp.slam.stick_down)
+                    .then(|| {
+                        lunge::pick(
+                            blob.center(),
+                            intent.stick,
+                            around.targets,
+                            &mp.lunge,
+                            ladders,
+                        )
+                    })
+                    .flatten()
+            })
+            .flatten();
+        if let Some((launch, left)) = lunge {
+            blob.set_velocity(Vec2::ZERO);
+            out.emit(launch, &ladders.landing, bonus);
+            let velocity = out.launches.last().map_or(launch.velocity, |l| l.velocity);
+            state.lunge = Some(state::Lunging { left, velocity });
+            state.lunge_spent = true;
+            state.press = None;
+            launched = true;
+        } else if !floor_ok && press.tick == tick && intent.stick.y < -mp.slam.stick_down {
             out.emit(slam::slam(mp, ladders), &ladders.landing, bonus);
             state.press = None;
             launched = true;

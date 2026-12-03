@@ -229,6 +229,18 @@ impl Blob {
             .any(|(_, kind)| self.params.surfaces.of(kind).spring_speed > 0.0)
     }
 
+    /// True when a solid lies within `distance` below the body.
+    pub fn floor_within(&self, level: &Level, distance: f32) -> bool {
+        let radius = self.params.point_radius;
+        self.positions.iter().any(|&p| {
+            let below = p - Vec2::new(0.0, radius);
+            level
+                .near(below - Vec2::splat(distance), below + Vec2::splat(distance))
+                .iter()
+                .any(|solid| solid.penetration(below, distance).is_some())
+        })
+    }
+
     /// Takes away the speed each point has along `normal`, so a launch off
     /// the surface facing that way is worth the same however the soft body
     /// happened to be squashing or springing back.

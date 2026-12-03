@@ -37,6 +37,15 @@ pub struct Pinball {
     pub last_tick: Option<u64>,
 }
 
+/// A lunge under way.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lunging {
+    /// Seconds left.
+    pub left: f32,
+    /// How Tar moves while it lasts.
+    pub velocity: Vec2,
+}
+
 /// Everything the movement stages carry from one tick to the next.
 #[derive(Clone, Debug, Default)]
 pub struct MoveState {
@@ -65,6 +74,9 @@ pub struct MoveState {
     pub hop: HopChain,
     pub pinball: Pinball,
     pub cling: Option<Cling>,
+    pub lunge: Option<Lunging>,
+    /// A lunge since the surface (or the last hit) is spent.
+    pub lunge_spent: bool,
     /// Ticks the cling has had no surface under it.
     pub cling_lost: u32,
     /// A surface just let go of, and seconds until Tar may cling to it again.
@@ -79,5 +91,10 @@ impl MoveState {
     /// True while Tar is held to a wall or ceiling.
     pub fn clinging(&self) -> bool {
         self.cling.is_some()
+    }
+
+    /// True while a lunge drives Tar.
+    pub fn lunging(&self) -> bool {
+        self.lunge.is_some()
     }
 }

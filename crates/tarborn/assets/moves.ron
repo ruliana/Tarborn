@@ -69,6 +69,26 @@
         stick_down: 0.5,
     ),
 
+    // Lunge: Expand in the air with an awake enemy in reach is a straight,
+    // gravity-free dash at it. One per air time, given back by a hit.
+    lunge: (
+        speed: 15.0,
+        // Enemies this close are in reach...
+        range: 5.0,
+        // ...and, when the stick is pushed, within this angle of it.
+        aim_angle: 1.0471976,
+        // The longest a lunge drives Tar (a far enemy is reached sooner).
+        max_time: 0.4,
+        // Share of the lunge's speed kept when it ends.
+        exit_keep: 0.5,
+        // Enemies further below Tar than this are not lunged at.
+        down_reach: 2.0,
+        // No lunge when a floor is this close below Tar (or, falling, the
+        // distance a landing press could still reach), so a press at
+        // landing stays a timed bounce.
+        floor_clearance: 0.6,
+    ),
+
     // The body's size while Shrink is held.
     form: (
         shrink_scale: 0.65,

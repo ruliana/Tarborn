@@ -1,0 +1,4 @@
+// Every move's numbers, under its MoveKind. W1 grows this file.
+(
+    jump_speed: 12.0,
+)

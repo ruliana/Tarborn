@@ -1,0 +1,88 @@
+//! The one meter, shown on screen as the flame.
+//!
+//! Chain gains feed it, [`Motion`](crate::motion::Motion) drains it, and
+//! [`FuelBonus`] is a pure function of the level that equals 1.0 at empty:
+//! an empty meter never punishes below normal Tar. Fuel never changes
+//! Tar's size. W2 owns the behaviour.
+
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
+
+use serde::{Deserialize, Serialize};
+
+const BUILT_IN: &str = include_str!("../../tarborn/assets/fuel.ron");
+
+/// How full the meter is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Fuel {
+    /// 0 is empty, 1 is full.
+    pub level: f32,
+}
+
+/// What the meter gives the moves: multipliers, 1.0 meaning no effect.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FuelBonus {
+    /// Multiplies hang time (gravity is divided by it).
+    pub hang: f32,
+    /// Multiplies jump speed.
+    pub jump: f32,
+}
+
+impl FuelBonus {
+    /// No effect: what an empty meter gives.
+    pub const NONE: FuelBonus = FuelBonus {
+        hang: 1.0,
+        jump: 1.0,
+    };
+}
+
+/// Drain per second of each [`Motion`](crate::motion::Motion).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Drain {
+    pub air: f32,
+    pub roll: f32,
+    pub stopped: f32,
+}
+
+/// Everything in `fuel.ron`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FuelParams {
+    /// Fuel gained per link, by `Event::name()`, for example
+    /// `"Move.TimedBounce"`. Only listed names are chain links.
+    pub links: BTreeMap<String, f32>,
+    /// Seconds a link stays on the chain.
+    pub window: f32,
+    /// The most links the chain keeps.
+    pub max_len: usize,
+    pub drain: Drain,
+    /// Extra drain per unit of level: the leak grows as the meter fills.
+    pub leak: f32,
+    /// Hang bonus at a full meter.
+    pub hang_at_full: f32,
+    /// Jump bonus at a full meter.
+    pub jump_at_full: f32,
+}
+
+impl FuelParams {
+    /// The tuning built into the binary (a copy of `fuel.ron`).
+    pub fn built_in() -> &'static FuelParams {
+        static PARAMS: OnceLock<FuelParams> = OnceLock::new();
+        PARAMS.get_or_init(|| ron::from_str(BUILT_IN).expect("built-in fuel.ron is valid"))
+    }
+
+    /// The bonus at `level`: exactly [`FuelBonus::NONE`] at 0.
+    pub fn bonus(&self, level: f32) -> FuelBonus {
+        let _ = level;
+        FuelBonus {
+            hang: 0.0,
+            jump: 0.0,
+        }
+    }
+}
+
+/// Things the meter announces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FuelEvent {
+    /// The meter just reached full.
+    Full,
+}

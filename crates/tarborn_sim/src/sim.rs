@@ -1,0 +1,110 @@
+//! The whole simulated world under the new contracts, and the one place
+//! that defines the order things happen in.
+//!
+//! Each tick runs [`Stage::ORDER`]; each stage is a function in its
+//! owner's module. W0 owns this file and it is frozen after W0.
+
+use glam::Vec2;
+
+use crate::blob::Blob;
+use crate::chain::Chain;
+use crate::cling::ClingParams;
+use crate::event::Event;
+use crate::form::Form;
+use crate::fuel::{Fuel, FuelParams};
+use crate::intent::Intent;
+use crate::ladder::SkillLadderSet;
+use crate::level::Level;
+use crate::motion::Motion;
+use crate::moves::MoveParams;
+
+/// One step of the pipeline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    Input,
+    Form,
+    Moves,
+    Blob,
+    Hits,
+    Critters,
+    World,
+    Chain,
+    Fuel,
+}
+
+impl Stage {
+    /// The order a tick runs in.
+    pub const ORDER: [Stage; 9] = [
+        Stage::Input,
+        Stage::Form,
+        Stage::Moves,
+        Stage::Blob,
+        Stage::Hits,
+        Stage::Critters,
+        Stage::World,
+        Stage::Chain,
+        Stage::Fuel,
+    ];
+}
+
+/// Every parameter file the simulation reads.
+#[derive(Clone, Debug)]
+pub struct Params {
+    pub moves: MoveParams,
+    pub ladders: SkillLadderSet,
+    pub cling: ClingParams,
+    pub fuel: FuelParams,
+}
+
+impl Params {
+    /// The files built into the binary.
+    pub fn built_in() -> Self {
+        Self {
+            moves: MoveParams::built_in().clone(),
+            ladders: SkillLadderSet::built_in().clone(),
+            cling: ClingParams::built_in().clone(),
+            fuel: FuelParams::built_in().clone(),
+        }
+    }
+}
+
+/// The world.
+#[derive(Clone, Debug)]
+pub struct Sim {
+    pub level: Level,
+    pub blob: Blob,
+    pub params: Params,
+    pub form: Form,
+    pub motion: Motion,
+    pub chain: Chain,
+    pub fuel: Fuel,
+    pub tick: u64,
+    /// The stages the last tick ran, in order, when `tracing` is on.
+    pub trace: Vec<Stage>,
+    pub tracing: bool,
+}
+
+impl Sim {
+    /// A world with the built-in parameters, Tar at `spawn`.
+    pub fn new(level: Level, spawn: Vec2) -> Self {
+        let sim_params = crate::SimParams::built_in();
+        Self {
+            level,
+            blob: Blob::new(spawn, sim_params.blob.clone()),
+            params: Params::built_in(),
+            form: Form::default(),
+            motion: Motion::default(),
+            chain: Chain::default(),
+            fuel: Fuel::default(),
+            tick: 0,
+            trace: Vec::new(),
+            tracing: false,
+        }
+    }
+
+    /// Advances one fixed tick and returns what happened.
+    pub fn step(&mut self, intent: &Intent) -> Vec<Event> {
+        let _ = intent;
+        Vec::new()
+    }
+}

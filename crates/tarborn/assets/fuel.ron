@@ -1,0 +1,16 @@
+// Chain links by Event::name(), with fuel gained per link.
+(
+    links: {
+        "Move.TimedBounce": 1.0,
+        "Move.ShrinkBounce": 1.5,
+        "Move.ShrinkKick": 1.5,
+        "Critter.KnockedOut": 2.0,
+        "World.Ignited": 1.0,
+    },
+    window: 4.0,
+    max_len: 16,
+    drain: (air: 0.0, roll: 0.05, stopped: 0.3),
+    leak: 0.1,
+    hang_at_full: 1.5,
+    jump_at_full: 1.25,
+)

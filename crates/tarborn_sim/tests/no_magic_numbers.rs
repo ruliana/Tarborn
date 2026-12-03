@@ -63,16 +63,25 @@ fn allowed(literal: &str) -> bool {
     matches!(literal.parse::<f64>(), Ok(v) if v == 0.0 || v == 1.0)
 }
 
+/// Every `.rs` file under `dir`, including nested modules.
+fn rust_files(dir: &std::path::Path, found: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            rust_files(&path, found);
+        } else if path.extension().is_some_and(|x| x == "rs") {
+            found.push(path);
+        }
+    }
+}
+
 #[test]
 fn simulation_code_has_no_tuning_numbers() {
     let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut problems = Vec::new();
-    let mut files: Vec<_> = std::fs::read_dir(&src)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|x| x == "rs"))
-        .filter(|p| p.file_name().is_some_and(|n| n != "fixtures.rs"))
-        .collect();
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    files.retain(|p| p.file_name().is_some_and(|n| n != "fixtures.rs"));
     files.sort();
     for path in files {
         let text = std::fs::read_to_string(&path).unwrap();

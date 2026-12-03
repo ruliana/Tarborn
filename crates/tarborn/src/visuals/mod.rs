@@ -6,7 +6,7 @@ mod burn;
 mod cling;
 mod coats;
 mod critters;
-mod dressing;
+pub(crate) mod dressing;
 mod face;
 mod feedback;
 mod fill;

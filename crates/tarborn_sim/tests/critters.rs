@@ -46,7 +46,6 @@ fn the_dummy_role_loads_from_its_file() {
 }
 
 #[test]
-#[ignore = "W3.1"]
 fn a_role_file_with_a_health_key_fails_to_load() {
     let with_health = DUMMY.replacen("name: \"dummy\",", "name: \"dummy\",\n    health: 3,", 1);
     assert!(with_health.contains("health: 3"));
@@ -54,7 +53,6 @@ fn a_role_file_with_a_health_key_fails_to_load() {
 }
 
 #[test]
-#[ignore = "W3.1"]
 fn a_role_file_with_any_unknown_key_fails_to_load() {
     let top = DUMMY.replacen("pass_out: 5.0,", "pass_out: 5.0,\n    colour: Red,", 1);
     assert!(Role::from_ron(&top).is_err(), "unknown top-level key");
@@ -89,7 +87,6 @@ fn no_health_exists_in_the_simulation() {
 }
 
 #[test]
-#[ignore = "W3.1"]
 fn the_dummy_walks_at_the_role_speed() {
     let mut sim = platform();
     let speed = match sim.critters.enemies[0].role.locomotion {
@@ -101,7 +98,6 @@ fn the_dummy_walks_at_the_role_speed() {
 }
 
 #[test]
-#[ignore = "W3.1"]
 fn the_dummy_turns_at_the_wall_and_the_ledge_and_never_leaves_the_platform() {
     let mut sim = platform();
     let half = half_width(&sim);
@@ -129,7 +125,6 @@ fn the_dummy_turns_at_the_wall_and_the_ledge_and_never_leaves_the_platform() {
 }
 
 #[test]
-#[ignore = "W3.1"]
 fn an_undisturbed_dummy_makes_no_events() {
     let mut sim = platform();
     let log = run(&mut sim, 1200);
@@ -137,7 +132,6 @@ fn an_undisturbed_dummy_makes_no_events() {
 }
 
 #[test]
-#[ignore = "W3.1"]
 fn two_runs_of_the_same_world_walk_the_same() {
     let (mut a, mut b) = (platform(), platform());
     run(&mut a, 1500);
@@ -156,7 +150,6 @@ fn spikes(x0: f32, x1: f32) -> HazardZone {
 }
 
 #[test]
-#[ignore = "W3.1"]
 fn spikes_kill_a_dummy_for_good() {
     let mut sim = platform();
     sim.hazards.push(spikes(2.0, 3.0));
@@ -169,7 +162,6 @@ fn spikes_kill_a_dummy_for_good() {
 }
 
 #[test]
-#[ignore = "W3.1"]
 fn a_dummy_that_is_out_still_dies_on_spikes() {
     let mut sim = platform();
     sim.hazards.push(spikes(-1.0, 1.0));
@@ -185,7 +177,6 @@ fn a_dummy_that_is_out_still_dies_on_spikes() {
 }
 
 #[test]
-#[ignore = "W3.1"]
 fn a_water_zone_kills_too() {
     let mut sim = platform();
     sim.hazards.push(HazardZone {

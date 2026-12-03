@@ -14,7 +14,8 @@
     pass_out: 5.0,
     // While out it is solid. Tar landing on it comes back up with this share
     // of its landing speed; a landing slower than rest_speed just rests.
-    foothold: (bounce_gain: 0.7, rest_speed: 2.0),
+    // reach: how far above it Tar still counts as standing on it.
+    foothold: (bounce_gain: 0.7, rest_speed: 2.0, reach: 0.08),
     // What knocks it out: any of these, from Tar. A bounce is Tar arriving
     // in the air at bounce_speed or more. A lunge or a slam counts for
     // move_window seconds after the move happened.

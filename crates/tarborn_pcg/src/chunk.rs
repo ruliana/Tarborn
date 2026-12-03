@@ -686,9 +686,16 @@ impl Chunk {
 
     /// A simulation of this chunk with the blob starting at `spawn`.
     pub fn sim_at(&self, spawn: Vec2) -> Sim {
-        // Enemies, hazards, waves and the view are not instantiated yet:
-        // critters come back with W3 and hazards with W4.
-        Sim::new(self.level(), spawn)
+        // Hazards, waves and the view are not instantiated yet (hazards come
+        // back with W4). Of the enemy slots only the dummy exists so far;
+        // its slot position is where its feet stand.
+        let mut sim = Sim::new(self.level(), spawn);
+        for slot in self.enemies.iter().filter(|s| s.kind == EnemyKind::Dummy) {
+            if let Some(id) = sim.critters.spawn("dummy", slot.at) {
+                sim.critters.enemies[id].facing = slot.facing.signum();
+            }
+        }
+        sim
     }
 
     /// Captures a hand-built room: its solids and spawn.

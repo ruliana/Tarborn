@@ -23,7 +23,6 @@ fn hit(by: Hitter) -> Hit {
 }
 
 #[test]
-#[ignore = "W3.1"]
 fn every_way_tar_can_hit_knocks_the_dummy_out() {
     for means in [HitMeans::Lunge, HitMeans::Slam, HitMeans::Bounce] {
         assert_eq!(
@@ -35,7 +34,6 @@ fn every_way_tar_can_hit_knocks_the_dummy_out() {
 }
 
 #[test]
-#[ignore = "W3.1"]
 fn only_hazards_kill() {
     assert_eq!(
         rule().resolve(&hit(Hitter::Hazard(Hazard::Spikes))),
@@ -56,7 +54,6 @@ fn only_hazards_kill() {
 }
 
 #[test]
-#[ignore = "W3.1"]
 fn a_way_the_rule_does_not_list_is_shrugged_off() {
     let mut armoured = rule();
     armoured.by = vec![HitMeans::Slam];
@@ -118,7 +115,6 @@ fn pass_out() -> f32 {
 }
 
 #[test]
-#[ignore = "W3.1"]
 fn a_lunge_that_arrives_knocks_it_out_in_that_tick_with_one_event() {
     let mut c = one_dummy();
     // The lunge happens at tick 10, away from the dummy; Tar arrives at 20.
@@ -149,7 +145,6 @@ fn a_lunge_that_arrives_knocks_it_out_in_that_tick_with_one_event() {
 }
 
 #[test]
-#[ignore = "W3.1"]
 fn a_slam_that_arrives_knocks_it_out() {
     let mut c = one_dummy();
     c.hit_stage(
@@ -166,7 +161,6 @@ fn a_slam_that_arrives_knocks_it_out() {
 }
 
 #[test]
-#[ignore = "W3.1"]
 fn a_lunge_made_long_ago_no_longer_counts() {
     let mut c = one_dummy();
     c.hit_stage(
@@ -193,7 +187,6 @@ fn a_lunge_made_long_ago_no_longer_counts() {
 }
 
 #[test]
-#[ignore = "W3.1"]
 fn arriving_fast_in_the_air_is_a_bounce_that_knocks_it_out() {
     let mut c = one_dummy();
     let fast = dummy().hit_rule.bounce_speed + 1.0;
@@ -210,7 +203,6 @@ fn arriving_fast_in_the_air_is_a_bounce_that_knocks_it_out() {
 }
 
 #[test]
-#[ignore = "W3.1"]
 fn arriving_slowly_or_on_the_ground_is_a_bump_not_a_hit() {
     let role = dummy();
     let fast = role.hit_rule.bounce_speed + 1.0;
@@ -225,14 +217,15 @@ fn arriving_slowly_or_on_the_ground_is_a_bump_not_a_hit() {
     let out = c.hit_stage(&tar(beside, Vec2::new(fast, 0.0), false), 1, &[]);
     assert_eq!(names(&out.events), ["Hit.Bumped"], "{:?}", out.events);
     assert_eq!(c.enemies[0].condition, Condition::Awake);
-    // Tar is knocked away from it, and the meter pays; nothing ends the run.
-    assert!(out.velocity.x < 0.0, "pushed away: {:?}", out.velocity);
-    assert!((out.velocity.length() - role.touch.knockback).abs() < 0.01);
+    // Tar is knocked away from it at the knockback speed, whatever its own
+    // speed was, and the meter pays; nothing here ends the run.
+    let after = Vec2::new(fast, 0.0) + out.velocity;
+    assert!(after.x < 0.0, "pushed away: {after:?}");
+    assert!((after.x + role.touch.knockback).abs() < 0.01, "{after:?}");
     assert_eq!(out.fuel_drain, role.touch.fuel_drain);
 }
 
 #[test]
-#[ignore = "W3.1"]
 fn the_same_critter_bumps_only_after_its_cooldown() {
     let mut c = one_dummy();
     let beside = Vec2::new(-0.8, 0.7);
@@ -252,7 +245,6 @@ fn the_same_critter_bumps_only_after_its_cooldown() {
 }
 
 #[test]
-#[ignore = "W3.1"]
 fn a_hit_on_an_out_critter_does_nothing_and_does_not_restart_its_clock() {
     let mut c = one_dummy();
     let fast = Vec2::new(0.0, -10.0);
@@ -273,7 +265,6 @@ fn a_hit_on_an_out_critter_does_nothing_and_does_not_restart_its_clock() {
 }
 
 #[test]
-#[ignore = "W3.1"]
 fn only_the_critter_touched_is_hit() {
     let mut c = one_dummy();
     c.spawn("dummy", Vec2::new(10.0, 0.0)).unwrap();
@@ -316,7 +307,6 @@ fn overlapping(sim: &Sim) -> bool {
 }
 
 #[test]
-#[ignore = "W3.1"]
 fn a_bounce_knocks_it_out_in_the_tick_tar_arrives_exactly_once() {
     let mut s = with_stander(Vec2::new(0.0, 6.0));
     let mut knocked_tick = None;

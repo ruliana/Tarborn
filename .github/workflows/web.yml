@@ -6,7 +6,7 @@ name: Web build
 # allowed to fail until it is.
 on:
   push:
-    branches: [main]
+    branches: [main, rebuild]
   pull_request:
     paths:
       - web/**
@@ -61,7 +61,7 @@ jobs:
           path: dist
 
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/rebuild'
     needs: build
     continue-on-error: true
     runs-on: ubuntu-latest

@@ -1,0 +1,6 @@
+(
+    hold_time: 0.35,
+    slide_time: 0.8,
+    droop_time: 0.6,
+    kick_floor: 0.4,
+)

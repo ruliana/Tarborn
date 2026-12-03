@@ -1,0 +1,11 @@
+// Timing offset (seconds either side of contact) to rung. Tightest first.
+(
+    landing: (rungs: [
+        (max_offset: 0.017, gain: 1.6),
+        (max_offset: 0.050, gain: 1.3),
+    ]),
+    wall: (rungs: [
+        (max_offset: 0.017, gain: 1.6),
+        (max_offset: 0.050, gain: 1.3),
+    ]),
+)

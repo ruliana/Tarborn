@@ -16,6 +16,24 @@ pub mod hitbox;
 pub mod level;
 pub mod params;
 
+// The rebuild's contracts (see docs/model.md). They live beside the old
+// simulation until the old one is deleted.
+pub mod chain;
+pub mod cling;
+pub mod critters;
+pub mod event;
+pub mod form;
+pub mod fuel;
+pub mod hazard;
+pub mod hit;
+pub mod intent;
+pub mod ladder;
+pub mod motion;
+pub mod moves;
+pub mod props;
+pub mod sim;
+pub mod testkit;
+
 pub use arena::{Arena, Phase};
 pub use beat::{BeatClock, BeatPosition, BeatSnap};
 pub use blob::{Blob, BlobParams, Rebound, SurfaceTable, SurfaceTraits, TarModes};

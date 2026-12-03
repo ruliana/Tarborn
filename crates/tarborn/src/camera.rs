@@ -907,6 +907,74 @@ mod tests {
         }
         assert!((x - 1.0).abs() < 1e-3);
     }
+
+    // ----- W8: look-ahead and zoom across the speeds the moves reach -----
+
+    /// The speeds a player meets, from the roll cap up through the jump and
+    /// the high jump to a slam, from the shipped move parameters.
+    fn move_speeds() -> [f32; 4] {
+        let m = tarborn_sim::moves::MoveParams::built_in();
+        [
+            m.steer.roll_cap,
+            m.jump_speed,
+            m.jump_speed * m.high_jump.gain,
+            m.slam.speed,
+        ]
+    }
+
+    /// The settled look-ahead lead and zoom at a steady `speed`.
+    fn settled(speed: f32) -> (f32, f32) {
+        // The follow's own lag compensation also leans with speed; leave it
+        // out so the look-ahead is what is measured.
+        let mut p = CameraParams::default();
+        p.follow.lag_compensation = 0.0;
+        let mut rig = CameraRig::at(Vec2::ZERO);
+        let poses = run(
+            &mut rig,
+            subject(Vec2::new(speed, 0.0), false),
+            &p,
+            8.0,
+            FRAME,
+        );
+        let last = poses.last().unwrap();
+        (last.center.x, last.zoom)
+    }
+
+    #[test]
+    #[ignore = "W8.5"]
+    fn the_lead_keeps_growing_through_the_speeds_the_moves_reach() {
+        let speeds = move_speeds();
+        let leads: Vec<f32> = speeds.iter().map(|&s| settled(s).0).collect();
+        assert!(
+            leads.windows(2).all(|w| w[1] > w[0] + 0.05),
+            "lead at {speeds:?} m/s was {leads:?}"
+        );
+    }
+
+    #[test]
+    fn the_view_zooms_out_through_the_speeds_the_moves_reach() {
+        let speeds = move_speeds();
+        let zooms: Vec<f32> = speeds.iter().map(|&s| settled(s).1).collect();
+        assert!(
+            zooms.windows(2).all(|w| w[1] > w[0] + 0.005),
+            "zoom at {speeds:?} m/s was {zooms:?}"
+        );
+    }
+
+    #[test]
+    fn rolling_slowly_barely_leads() {
+        let (lead, zoom) = settled(2.0);
+        assert!(lead < 0.5, "{lead}");
+        assert!((zoom - 1.0).abs() < 0.01, "{zoom}");
+    }
+
+    #[test]
+    fn the_lead_never_passes_its_cap() {
+        let max = CameraParams::default().look_ahead.max_x;
+        for speed in [10.0, 25.0, 60.0] {
+            assert!(settled(speed).0 <= max + 1e-3, "{speed}");
+        }
+    }
 }
 
 #[cfg(test)]

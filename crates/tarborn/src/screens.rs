@@ -208,22 +208,16 @@ fn run_flow(
     let orders = flow.0.update(time.delta_secs(), &incoming);
     for order in orders {
         match order {
-            Order::Load { stage, seed } => {
+            Order::Load { stage, chunk, seed } => {
                 let params = flow.0.params.clone();
-                let id = params.stages[stage].clone();
-                info!("loading stage {} ({id}) of seed {seed}", stage + 1);
-                // Each stage of a run gets its own seed from the run's.
-                let stage_seed = seed
-                    .wrapping_mul(0x9e37_79b9_7f4a_7c15)
-                    .wrapping_add(stage as u64);
+                let path = params.stages[stage][chunk].clone();
+                info!(
+                    "loading chunk {} of stage {} ({path}), seed {seed}",
+                    chunk + 1,
+                    stage + 1
+                );
                 let task = AsyncComputeTaskPool::get().spawn(async move {
-                    let (sim, exit) = rooms::load_stage(
-                        &id,
-                        stage_seed,
-                        params.exit_depth,
-                        params.seal_thickness,
-                    )?;
-                    Ok((sim, Some(exit)))
+                    rooms::load_chunk(&path, params.exit_depth, params.seal_thickness)
                 });
                 loading.0 = Some(task);
             }

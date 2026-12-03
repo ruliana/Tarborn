@@ -92,7 +92,7 @@
     // assets/dressing/*.ron (B cycles sets); these numbers say how the level
     // shape is read.
     dressing: (
-        default_set: "industrial",
+        default_set: "desk",
         seed: 7,
         shape: (
             // Raster cell size.
@@ -208,17 +208,129 @@
         ),
     ),
 
-    // Organic enemy motion, visual only (hitboxes and timings don't change).
-    // The toggle menu (0) cycles the variants in play; `start` is the one shown first.
-    // Speeds are m/s; spring stiffness is per s^2 and damping per s (lower
-    // damping = more overshoot); sizes are fractions of the enemy radius.
+    // The flame: what the Fuel meter looks like. Tar's body stays black and
+    // never changes size; the cracks glow and tongues of flame rise from the
+    // top. Each pair is (empty, full); `curve` bends the way between them
+    // (1 = straight, above 1 = the flame stays low until the meter is high).
+    // Lengths are px, colors sRGB 0..1.
+    flame: (
+        curve: 1.0,
+        // Glow in the cracks and in the halo round the body, 0..1.
+        glow: (0.15, 1.0),
+        // How bright the cracks burn, 0..1.
+        crack: (0.3, 1.0),
+        // How tall the tallest tongue is.
+        tongue: (5.0, 34.0),
+        tongues: 5,
+        // Tongues sway this many times a second, by this share of their height.
+        flicker_hz: 7.0,
+        flicker: 0.25,
+        ember: (0.95, 0.3, 0.06),
+        hot: (1.0, 0.82, 0.4),
+        // The crack pattern: cell size and line width.
+        crack_cell: 20.0,
+        crack_width: 1.6,
+        // A soft halo round the body: radius in body radii, strongest alpha.
+        halo_radius: 2.0,
+        halo_alpha: 0.35,
+    ),
 
-    // The guard's baton: shield and weapon. Poses: grip from the body centre
-    // in body radii (x toward the facing side, y up) and angle in degrees
-    // (0 forward, 90 up). Raised = overhead, blocking hits from above; the
-    // guard does that whenever it sees the player jump.
+    // Flammable props (paper, web, leaf, cloth, rope). `fill` and `edge` are
+    // by material name from materials.ron: one pale, dry, fibrous look.
+    // A burning prop shows flame that ramps up over the first `ramp_in` of
+    // its burn, holds, and dies back over the last `ramp_out`; it never
+    // drops below `floor` while it burns. It chars toward `scorch` as it
+    // burns and is `ash` after.
+    burn: (
+        ramp_in: 0.15,
+        ramp_out: 0.3,
+        floor: 0.3,
+        tongues: 3,
+        // Flame height as a share of the prop's height, at full.
+        tongue_height: 0.9,
+        flicker_hz: 9.0,
+        flicker: 0.2,
+        scorch: (0.14, 0.1, 0.08),
+        ash: (0.4, 0.38, 0.35),
+        flame: (0.98, 0.45, 0.1),
+        flame_hot: (1.0, 0.88, 0.5),
+        materials: {
+            "paper": (fill: (0.95, 0.92, 0.82), edge: (0.62, 0.58, 0.48)),
+            "web": (fill: (0.88, 0.88, 0.85), edge: (0.62, 0.62, 0.6)),
+            "leaf": (fill: (0.78, 0.74, 0.5), edge: (0.5, 0.46, 0.28)),
+            "cloth": (fill: (0.86, 0.78, 0.68), edge: (0.56, 0.48, 0.4)),
+            "rope": (fill: (0.8, 0.7, 0.5), edge: (0.52, 0.44, 0.3)),
+        },
+        // A material that has no row above.
+        fallback: (fill: (0.9, 0.86, 0.78), edge: (0.58, 0.54, 0.46)),
+    ),
 
-    // Tar splats left by hits, on the enemy hit and the nearest surface.
+    // Critters, drawn from their role. Pale bodies on the dark Pitch look.
+    // Out (passed out): X eyes, scorched, smouldering; in the last
+    // `wake_time` seconds before it gets up the eyes open again. Dead:
+    // charred, X eyes, no smoke.
+    critters: (
+        // Eye size and spacing in body widths; offset up from the middle.
+        eyes: (size: (0.2, 0.28), spacing: 0.26, up: 0.2),
+        white: (0.97, 0.94, 0.88),
+        pupil: (0.07, 0.055, 0.05),
+        wake_time: 0.8,
+        // The scorched body at full smoulder, and the charred one.
+        scorched: (0.3, 0.25, 0.22),
+        charred: (0.12, 0.1, 0.09),
+        // Share of the body colour lost to scorch when out, at most.
+        scorch_share: 0.55,
+        // Smoke: wisps, how high they rise (px), how fast they cycle (Hz).
+        wisps: 3,
+        wisp_height: 40.0,
+        wisp_hz: 0.7,
+        smoke: (0.45, 0.42, 0.4),
+        // A little glowing ember on the body while smouldering.
+        ember: (0.95, 0.3, 0.06),
+        roles: {
+            "dummy": (fill: (0.9, 0.86, 0.78)),
+        },
+        fallback: (fill: (0.88, 0.84, 0.76)),
+    ),
+
+    // The slime cling: Tar squashes against the surface by `flatten` of its
+    // depth at full deform and spreads along it to keep its area, at most
+    // `max_spread` times as wide.
+    cling: (
+        flatten: 0.3,
+        max_spread: 1.5,
+    ),
+
+    // Chain feedback: each link of the chain sends a ring out of Tar. Rings
+    // live `life` seconds, grow from the first radius to the second (px)
+    // and are stronger for every link already on the chain (`per_link`, up to
+    // `max_strength`). A full meter sends a bigger flash.
+    chain: (
+        life: 0.6,
+        radius: (24.0, 90.0),
+        per_link: 0.12,
+        base: 0.3,
+        max_strength: 1.0,
+        max_pulses: 12,
+        full_scale: 1.8,
+        width: 3.0,
+        color: (1.0, 0.7, 0.25),
+        // Sparks thrown out with each ring: count, speed (px/s), size (px).
+        sparks: 6,
+        spark_speed: 160.0,
+        spark_size: 3.0,
+    ),
+
+    // Water is a hazard: a cold, translucent pool with a bright surface line.
+    water: (
+        fill: (0.28, 0.5, 0.72),
+        alpha: 0.6,
+        surface: (0.85, 0.94, 1.0),
+        surface_width: 2.5,
+        // The surface ripples this high (px) and this fast (Hz).
+        ripple: 2.0,
+        ripple_hz: 0.8,
+    ),
 
     post: (
         grain: 0.05,

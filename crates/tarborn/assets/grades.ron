@@ -1,0 +1,29 @@
+// Grades: flow first, speed second. A report's flow score (0 to 1) is a
+// weighted mix of its flow measures; the final score is flow_share of it
+// plus the rest from speed. Thresholds are the lowest final score each
+// grade needs. Open question for Ronie: the form of the grade; this is data
+// only, so it changes without code.
+(
+    flow: (
+        // Mean speed as a share of full speed.
+        speed_kept: 0.35,
+        // Stops per minute at or above this earn nothing for the stops part.
+        stops_limit: 6.0,
+        stops: 0.25,
+        // The most fuel the run reached.
+        chain_potential: 0.25,
+        // How varied the moves were.
+        variety: 0.15,
+    ),
+    // A good pace, in metres per second of mean speed.
+    par_speed: 8.0,
+    // Flow is three parts in four of the final score, speed the rest.
+    flow_share: 0.75,
+    thresholds: [
+        (S, 0.85),
+        (A, 0.70),
+        (B, 0.50),
+        (C, 0.30),
+        (D, 0.0),
+    ],
+)

@@ -1,0 +1,147 @@
+// Desk dressing, stage 1 (the house): Tar is about 1 cm tall, so the desk top
+// is the ground and everything on it is huge. Warm wood with a ruler's
+// ticks along the edge, pushpins and brass screws, curling paper scraps,
+// threads hanging off the underside, a desk lamp's cone of light with dust
+// in it, and mugs, books and pencil pots far away in the room.
+// A later stage is a new file like this one; nothing in code names the desk.
+// Distances in world pixels (48 px = 1 m). Colors sRGB 0..1. Re-read while the game runs.
+(
+    name: "Desk",
+    // The wallpaper behind the desk, warm and pale.
+    background: (0.93, 0.88, 0.78),
+    // Music: the wooden modal-jazz band, until the desk has its own.
+    music: Some("forest"),
+    body: (
+        // Dark varnished wood with a lighter bevel on its edge.
+        fill: (0.337, 0.2, 0.114),
+        trim: (0.553, 0.376, 0.208),
+        trim_depth: 10.0,
+        wobble: 1.2,
+        wobble_scale: 14.0,
+        panel: (1000.0, 1000.0),
+        panel_variation: 0.0,
+        grain: 0.1,
+        grain_scale: 3.0,
+        depth_darken: 0.12,
+        depth_range: 100.0,
+    ),
+    // Curved strokes read as the grain of the wood.
+    interior: (
+        style: Roots,
+        color: (0.42, 0.26, 0.15),
+        width: (1.6, 3.4),
+        bend: 10.0,
+        cell: 24.0,
+        margin: 4.0,
+        weights: (empty: 3.0, end: 0.6, straight: 3.5, corner: 1.0, junction: 0.2),
+        dot_chance: 0.12,
+        // Knots in the wood.
+        dot: (radius: (3.0, 6.0), squash: 1.6, color: (0.26, 0.15, 0.08), shadow: (0.0, 0.0, 0.0, 0.0)),
+    ),
+    strips: (
+        floor: [
+            // A ruler's ticks along the edge of the desk.
+            Ribs(spacing: 9.0, from: 1.0, to: 7.0, slant: 0.0, width: 1.6, color: (0.86, 0.74, 0.5)),
+            // Pushpins and the odd screw head.
+            Bolts(spacing: 130.0, depth: 14.0, dot: (radius: (3.5, 3.5), squash: 1.0, color: (0.78, 0.24, 0.2), shadow: (0.1, 0.06, 0.04, 0.6))),
+        ],
+        slope: [
+            Ribs(spacing: 9.0, from: 1.0, to: 6.0, slant: 1.5, width: 1.6, color: (0.86, 0.74, 0.5)),
+        ],
+        wall: [
+            // Brass screws down a drawer side.
+            Bolts(spacing: 30.0, depth: 7.0, dot: (radius: (2.2, 2.2), squash: 1.0, color: (0.85, 0.7, 0.35), shadow: (0.12, 0.07, 0.04, 0.8))),
+        ],
+        ceiling: [
+            // Threads and fluff hanging from the underside of the shelf.
+            Fringe(spacing: 20.0, length: (6.0, 22.0), width: 1.4, sway: 6.0, color: (0.82, 0.78, 0.7), min_down: 0.3),
+        ],
+        arc_concave: [
+            Hoops(depths: [10.0, 18.0], width: 1.6, color: (0.42, 0.26, 0.15)),
+        ],
+        arc_convex: [
+            Hoops(depths: [14.0, 26.0], width: 1.8, color: (0.42, 0.26, 0.15)),
+            // Paper scraps and crumbs along a rounded edge.
+            Leaves(spacing: 46.0, chance: 0.5, size: (5.0, 3.0), colors: [(0.95, 0.92, 0.82), (0.86, 0.78, 0.68)]),
+        ],
+    ),
+    corners: (
+        outer: [
+            Cap(size: 28.0, inset: 4.0, color: (0.7, 0.52, 0.3), bolt_depth: 11.0,
+                bolt: (radius: (2.5, 2.5), squash: 1.0, color: (0.85, 0.7, 0.35), shadow: (0.12, 0.07, 0.04, 0.8))),
+        ],
+        inner: [
+            Bracket(radius: 22.0, spread: 0.9, color: (0.7, 0.52, 0.3), bolts: 2,
+                bolt: (radius: (2.0, 2.0), squash: 1.0, color: (0.85, 0.7, 0.35), shadow: (0.12, 0.07, 0.04, 0.8))),
+        ],
+    ),
+    hanging: (
+        spacing: (80.0, 170.0),
+        min_down: 0.35,
+        floor_gap: 110.0,
+        kinds: [
+            // A cable looping along the ceiling.
+            (Span(reach: 300.0, sag: (24.0, 70.0), width: 2.8, color: (0.16, 0.14, 0.13), leaves: None), 0.35),
+            // A dangling string with a paper clip's links.
+            (Chain(length: (30.0, 110.0), link: 7.0, width: 1.6, color: (0.62, 0.62, 0.6), hook: 6.0), 0.25),
+            // A desk lamp: its shade, bulb and a cone of warm light.
+            (Light(length: (20.0, 70.0), cord: (0.16, 0.14, 0.13), cord_width: 2.2, shade: Some((16.0, (0.2, 0.36, 0.3))),
+                   bulb: (4.5, 4.5, (1.0, 0.9, 0.55)), glow: (1.0, 0.9, 0.6, 0.32), glow_size: 130.0, cone: true, pulse: 0.03), 0.4),
+        ],
+        sway: 0.05,
+        sway_speed: 1.0,
+        // Dust turning in the lamplight.
+        motes: (count: 36, radius: 6.0, color: (1.0, 0.95, 0.75, 0.55), drift: 14.0, twinkle: 2.0),
+    ),
+    // The sign marking a way where fighting through is quicker: a sticky
+    // note on a pin.
+    sign: (
+        post_width: 5.0, post_height: 60.0, post: (0.62, 0.62, 0.6), lean: 0.05,
+        board: (74.0, 46.0), face: (1.0, 0.93, 0.5), rim: (0.82, 0.74, 0.3), rim_width: 3.0, cut: 3.0,
+        fixings: (radius: (2.4, 2.4), squash: 1.0, color: (0.78, 0.24, 0.2), shadow: (0.1, 0.06, 0.04, 0.6)),
+        fixing_inset: 6.0,
+        burst: (0.78, 0.24, 0.2), burst_points: 8, head: (0.95, 0.93, 0.88), picture: 0.78,
+        arrow: (0.2, 0.15, 0.1), arrow_size: 0.5, number_size: 0.4,
+    ),
+    // Far away across the room: pencil pots, mugs and stacks of books.
+    skyline: (
+        layers: [
+            (
+                color: (0.84, 0.78, 0.67),
+                parallax: 0.5,
+                lot: (80.0, 170.0),
+                gap: (16.0, 60.0),
+                structures: [
+                    (Tank(height: (110.0, 190.0), width: (70.0, 120.0), hoop_spacing: 30.0, hoop_width: 3.0, hoop: (0.93, 0.88, 0.78)), 0.3),
+                    (Stack(height: (200.0, 380.0), width: (24.0, 44.0), lip: 8.0), 0.2),
+                    (Tower(height: (160.0, 340.0), width: (60.0, 110.0), line: 3.0), 0.3),
+                    (Gap, 0.2),
+                ],
+                bridge_chance: 0.0,
+                bridge: Truss(depth: 16.0, line: 3.0),
+                spans: (0, 0),
+                span_height: (0.2, 0.4),
+                span_length: (400.0, 900.0),
+                span: Truss(depth: 24.0, line: 4.0),
+                column: Lattice(width: 20.0, line: 4.0),
+            ),
+            (
+                color: (0.78, 0.71, 0.6),
+                parallax: 0.25,
+                lot: (100.0, 200.0),
+                gap: (20.0, 70.0),
+                structures: [
+                    (Tower(height: (240.0, 480.0), width: (90.0, 160.0), line: 3.0), 0.5),
+                    (Gap, 0.5),
+                ],
+                bridge_chance: 0.0,
+                bridge: Truss(depth: 16.0, line: 3.0),
+                spans: (0, 0),
+                span_height: (0.55, 0.8),
+                span_length: (500.0, 1000.0),
+                span: Truss(depth: 28.0, line: 4.0),
+                column: Lattice(width: 20.0, line: 4.0),
+            ),
+        ],
+    ),
+)

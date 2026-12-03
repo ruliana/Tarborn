@@ -7,6 +7,10 @@
 //! cursor, Confirm (Jump) picks the item under it.
 
 use serde::Deserialize;
+use tarborn_sim::event::Event;
+use tarborn_sim::motion::Motion;
+#[allow(unused_imports)] // W8.2
+use tarborn_sim::props::WorldEvent;
 
 /// Built-in run parameters, used when `assets/run.ron` can't be read.
 pub const BUILT_IN: &str = include_str!("../assets/run.ron");
@@ -17,10 +21,12 @@ pub const MAX_SEED: u64 = 999_999_999_999;
 /// Tunables for the run loop, from `assets/run.ron`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct RunParams {
-    /// The stages of a run, in order: stage files in `assets/stages/`
-    /// (assembled from the chunk library) or chunk files in
-    /// `assets/chunks/stages/`.
-    pub stages: Vec<String>,
+    /// The stages of a run, in order. A stage is a line of chunks: the paths
+    /// of chunk files (relative to `assets/chunks/`, no extension), played
+    /// one after the other.
+    pub stages: Vec<Vec<String>>,
+    /// How a finished run is graded.
+    pub grade: GradeParams,
     /// The debug rooms on the start menu: (room id, label).
     pub rooms: Vec<(String, String)>,
     /// How far inside the exit socket the blob must get, in metres.
@@ -124,6 +130,87 @@ pub struct Texts {
     pub again: String,
 }
 
+/// What the player did over a stretch of play, measured from the
+/// simulation's events and Tar's [`Motion`]. A run's grade is computed from
+/// it. (W5's bots measure the same things for generated content.)
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RunReport {
+    /// Seconds played.
+    pub seconds: f32,
+    /// Seconds spent stopped on a surface.
+    pub stopped_seconds: f32,
+    /// Times Tar came to a stop.
+    pub stops: u32,
+    /// The longest chain of linked events.
+    pub best_chain: u32,
+    /// Times a hazard sent Tar back to the chunk start.
+    pub resets: u32,
+    /// Chunks finished.
+    pub chunks: u32,
+    was_stopped: bool,
+}
+
+#[allow(dead_code)] // stubs until W8 PR B
+impl RunReport {
+    /// One tick of play of `dt` seconds: Tar's `motion`, the tick's `events`
+    /// and the current chain length.
+    pub fn observe(&mut self, _motion: Motion, _events: &[Event], _chain: usize, _dt: f32) {
+        // W8.3
+    }
+
+    /// Adds another stretch of play to this one.
+    pub fn add(&mut self, _other: &RunReport) {
+        // W8.3
+    }
+
+    /// The share of the time spent stopped, 0 to 1.
+    pub fn stopped_share(&self) -> f32 {
+        0.0
+    }
+}
+
+/// How a run is graded: flow first, speed second. Everything is data, from
+/// `assets/run.ron`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct GradeParams {
+    /// Weight of flow in the score...
+    pub flow_weight: f32,
+    /// ...and of speed. Flow is the bigger one.
+    pub speed_weight: f32,
+    /// Each reset takes this share off the flow score.
+    pub reset_cost: f32,
+    /// Share of the flow score that comes from the longest chain...
+    pub chain_share: f32,
+    /// ...reaching the full share at this chain length.
+    pub chain_full: u32,
+    /// Seconds a chunk takes at the full speed score.
+    pub par_seconds: f32,
+    /// Letters from best to worst, with the lowest score each one needs.
+    pub letters: Vec<(String, f32)>,
+}
+
+/// A graded run.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Grade {
+    /// 0 to 1.
+    pub score: f32,
+    /// The letter, from [`GradeParams::letters`].
+    pub letter: String,
+}
+
+/// Grades a run.
+#[allow(dead_code)] // stub until W8 PR B
+pub fn grade(_report: &RunReport, params: &GradeParams) -> Grade {
+    Grade {
+        score: 0.0,
+        letter: params
+            .letters
+            .last()
+            .map(|l| l.0.clone())
+            .unwrap_or_default(),
+    }
+}
+
 /// Which screen is up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
@@ -210,13 +297,20 @@ pub enum Signal {
     Playtest(bool),
     /// The longest combo so far in this stage.
     Combo(u32),
+    /// How the chunk just played went, sent with [`Signal::Exit`].
+    #[allow(dead_code)] // sent from W8 PR B
+    Report(RunReport),
 }
 
 /// What the game must do in answer.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Order {
-    /// Build stage `stage` of the run from `seed`.
-    Load { stage: usize, seed: u64 },
+    /// Build chunk `chunk` of stage `stage` of the run from `seed`.
+    Load {
+        stage: usize,
+        chunk: usize,
+        seed: u64,
+    },
     /// Open a debug room, fresh.
     OpenRoom(String),
     /// Build the chunk file at this path (relative to `assets/chunks/`, no
@@ -253,7 +347,13 @@ pub struct Flow {
     pub seed: u64,
     /// The stage being played or loaded, from 0.
     pub stage: usize,
+    /// The chunk of that stage, from 0.
+    pub chunk: usize,
     pub stats: RunStats,
+    /// How the run has gone so far.
+    pub report: RunReport,
+    /// The grade, once the run is finished.
+    pub grade: Option<Grade>,
     /// Seconds on the current screen.
     pub timer: f32,
     /// The menu item under the cursor.
@@ -280,7 +380,10 @@ impl Flow {
             mode: Mode::Run,
             seed,
             stage: 0,
+            chunk: 0,
             stats: RunStats::default(),
+            report: RunReport::default(),
+            grade: None,
             timer: 0.0,
             cursor: 0,
             chunks: Vec::new(),
@@ -406,6 +509,7 @@ impl Flow {
         self.enter(Screen::Loading, orders);
         orders.push(Order::Load {
             stage: self.stage,
+            chunk: self.chunk,
             seed: self.seed,
         });
     }
@@ -413,7 +517,10 @@ impl Flow {
     fn start_run(&mut self, orders: &mut Vec<Order>) {
         self.mode = Mode::Run;
         self.stage = 0;
+        self.chunk = 0;
         self.stats = RunStats::default();
+        self.report = RunReport::default();
+        self.grade = None;
         self.load(orders);
     }
 
@@ -524,6 +631,9 @@ impl Flow {
                     self.quit(orders);
                 }
             }
+            (Screen::Playing, Signal::Report(_)) => {
+                // W8.3
+            }
             (Screen::Playing, Signal::Combo(c)) => {
                 self.stats.best_combo = self.stats.best_combo.max(*c);
             }
@@ -594,7 +704,7 @@ mod tests {
 
     fn flow() -> Flow {
         let params = RunParams {
-            stages: vec!["a".into(), "b".into(), "c".into()],
+            stages: vec![vec!["a".into()], vec!["b".into()], vec!["c".into()]],
             ..RunParams::default()
         };
         Flow::new(params, 42)
@@ -1039,5 +1149,223 @@ mod tests {
         assert_eq!(f.error.as_deref(), Some("socket 1 is blocked"));
         f.update(TICK, &[Signal::Confirm, Signal::Loaded]);
         assert_eq!(f.error, None);
+    }
+
+    // ----- W8: the stage run, its report and its grade -----
+
+    /// A stage of `n` chunks and a one-stage run.
+    fn one_stage_of(n: usize) -> Flow {
+        let chunks = (0..n).map(|i| format!("stages/c{i}")).collect();
+        let params = RunParams {
+            stages: vec![chunks],
+            ..RunParams::default()
+        };
+        Flow::new(params, 7)
+    }
+
+    /// Long enough for a fade out and for the loading screen.
+    const FADE: f32 = 0.5;
+    const LOAD: f32 = 0.5;
+
+    fn load_orders(orders: &[Order]) -> Vec<(usize, usize)> {
+        orders
+            .iter()
+            .filter_map(|o| match o {
+                Order::Load { stage, chunk, .. } => Some((*stage, *chunk)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Starts the run and plays through loading.
+    fn into_play(f: &mut Flow) -> Vec<Order> {
+        let mut orders = f.update(TICK, &[Signal::Confirm]);
+        orders.extend(f.update(TICK, &[Signal::Loaded]));
+        orders.extend(wait(f, LOAD));
+        orders
+    }
+
+    #[test]
+    #[ignore = "W8.1"]
+    fn a_stage_run_advances_from_chunk_to_chunk() {
+        let mut f = one_stage_of(3);
+        let mut orders = into_play(&mut f);
+        for _ in 0..2 {
+            f.update(TICK, &[Signal::Exit]);
+            orders.extend(wait(&mut f, FADE));
+            f.update(TICK, &[Signal::Loaded]);
+            orders.extend(wait(&mut f, LOAD));
+        }
+        assert_eq!(load_orders(&orders), [(0, 0), (0, 1), (0, 2)]);
+        assert_eq!((f.stage, f.chunk), (0, 2));
+        assert_eq!(f.screen, Screen::Playing);
+    }
+
+    #[test]
+    #[ignore = "W8.1"]
+    fn leaving_the_last_chunk_finishes_the_stage_with_a_grade() {
+        let mut f = one_stage_of(2);
+        into_play(&mut f);
+        for last in [false, true] {
+            f.update(TICK, &[Signal::Exit]);
+            wait(&mut f, FADE);
+            if !last {
+                f.update(TICK, &[Signal::Loaded]);
+                wait(&mut f, LOAD);
+            }
+        }
+        assert_eq!(f.screen, Screen::RunOver);
+        assert!(f.stats.won);
+        assert_eq!(f.stats.cleared, 1, "one stage cleared");
+        let grade = f.grade.as_ref().expect("a finished run is graded");
+        assert!(
+            f.params
+                .grade
+                .letters
+                .iter()
+                .any(|(l, _)| *l == grade.letter)
+        );
+    }
+
+    #[test]
+    #[ignore = "W8.2"]
+    fn the_run_adds_up_each_chunks_report() {
+        let mut f = one_stage_of(2);
+        into_play(&mut f);
+        let part = RunReport {
+            seconds: 10.0,
+            stopped_seconds: 1.0,
+            stops: 2,
+            best_chain: 4,
+            resets: 1,
+            ..RunReport::default()
+        };
+        f.update(TICK, &[Signal::Report(part), Signal::Exit]);
+        wait(&mut f, FADE);
+        f.update(TICK, &[Signal::Loaded]);
+        wait(&mut f, LOAD);
+        let part2 = RunReport {
+            seconds: 5.0,
+            best_chain: 6,
+            ..RunReport::default()
+        };
+        f.update(TICK, &[Signal::Report(part2), Signal::Exit]);
+        assert_eq!(f.report.seconds, 15.0);
+        assert_eq!(f.report.stops, 2);
+        assert_eq!(f.report.resets, 1);
+        assert_eq!(f.report.best_chain, 6, "the best chain, not the sum");
+        assert_eq!(f.report.chunks, 2);
+    }
+
+    #[test]
+    #[ignore = "W8.2"]
+    fn the_report_counts_stops_resets_and_the_best_chain_from_play() {
+        use tarborn_sim::hazard::Hazard;
+        let reset = Event::World(WorldEvent::Reset {
+            hazard: Hazard::Spikes,
+        });
+        let mut r = RunReport::default();
+        let dt = 0.5;
+        r.observe(Motion::Rolling, &[], 1, dt);
+        r.observe(Motion::Stopped, &[], 0, dt);
+        r.observe(Motion::Stopped, &[], 0, dt);
+        r.observe(Motion::Airborne, std::slice::from_ref(&reset), 5, dt);
+        r.observe(Motion::Stopped, &[], 2, dt);
+        assert_eq!(r.seconds, 2.5);
+        assert_eq!(r.stopped_seconds, 1.5);
+        assert_eq!(r.stops, 2, "a stop is the moment Tar comes to rest");
+        assert_eq!(r.resets, 1);
+        assert_eq!(r.best_chain, 5);
+        assert!((r.stopped_share() - 0.6).abs() < 1e-6);
+    }
+
+    fn report(seconds: f32, stopped: f32, chain: u32, resets: u32) -> RunReport {
+        RunReport {
+            seconds,
+            stopped_seconds: stopped,
+            best_chain: chain,
+            resets,
+            chunks: 1,
+            ..RunReport::default()
+        }
+    }
+
+    fn graded(r: &RunReport) -> f32 {
+        grade(r, &RunParams::default().grade).score
+    }
+
+    #[test]
+    #[ignore = "W8.3"]
+    fn staying_in_motion_grades_better_than_stopping() {
+        let flowing = graded(&report(30.0, 0.0, 6, 0));
+        let stopping = graded(&report(30.0, 20.0, 6, 0));
+        assert!(flowing > stopping, "{flowing} vs {stopping}");
+    }
+
+    #[test]
+    #[ignore = "W8.3"]
+    fn flow_counts_for_more_than_speed() {
+        // Slow but never stopping, against fast but stopping all the time.
+        let slow_smooth = graded(&report(90.0, 0.0, 8, 0));
+        let fast_halting = graded(&report(20.0, 14.0, 0, 0));
+        assert!(
+            slow_smooth > fast_halting,
+            "{slow_smooth} vs {fast_halting}"
+        );
+    }
+
+    #[test]
+    #[ignore = "W8.3"]
+    fn a_faster_run_never_grades_lower_and_a_reset_never_helps() {
+        let base = report(40.0, 4.0, 4, 0);
+        let faster = report(30.0, 4.0, 4, 0);
+        let reset = report(40.0, 4.0, 4, 2);
+        assert!(graded(&faster) >= graded(&base));
+        assert!(graded(&reset) < graded(&base));
+        let longer_chain = report(40.0, 4.0, 8, 0);
+        assert!(graded(&longer_chain) > graded(&base));
+    }
+
+    #[test]
+    #[ignore = "W8.3"]
+    fn the_letter_follows_the_score_and_the_ladder_is_ordered() {
+        let p = RunParams::default().grade;
+        let scores: Vec<f32> = p.letters.iter().map(|l| l.1).collect();
+        assert!(scores.windows(2).all(|w| w[0] > w[1]), "best to worst");
+        assert_eq!(*scores.last().unwrap(), 0.0, "every run gets a letter");
+        let perfect = grade(&report(10.0, 0.0, p.chain_full, 0), &p);
+        assert_eq!(perfect.letter, p.letters[0].0);
+        let awful = grade(&report(600.0, 590.0, 0, 5), &p);
+        assert_eq!(awful.letter, p.letters.last().unwrap().0);
+        // A grade's letter is the first whose minimum the score reaches.
+        for (letter, min) in &p.letters {
+            let probe = RunReport {
+                seconds: 1.0,
+                chunks: 1,
+                ..RunReport::default()
+            };
+            let g = grade(&probe, &p);
+            if g.score >= *min {
+                assert_eq!(&g.letter, letter);
+                break;
+            }
+        }
+    }
+
+    #[test]
+    fn the_shipped_grade_weights_put_flow_first() {
+        let p = RunParams::default().grade;
+        assert!(p.flow_weight > p.speed_weight);
+        assert!(p.par_seconds > 0.0 && p.chain_full > 0);
+    }
+
+    #[test]
+    #[ignore = "W8.4"]
+    fn the_start_menu_lists_only_rooms_that_exist() {
+        let p = RunParams::default();
+        let files = crate::rooms::room_files();
+        for (id, _) in &p.rooms {
+            assert!(files.contains(id), "no room file for {id}");
+        }
     }
 }

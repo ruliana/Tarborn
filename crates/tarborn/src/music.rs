@@ -728,6 +728,7 @@ fn reload_music(time: Res<Time>, mut music: ResMut<Music>, mut cues: ResMut<Musi
 
 /// The music style a dressing set plays: its name in lower case ("Forest"
 /// plays `styles/forest.ron`).
+#[cfg(test)]
 pub fn style_for_set(set: &str) -> String {
     set.trim().to_lowercase()
 }
@@ -741,7 +742,7 @@ fn follow_stage(
     let Some(dressing) = dressing else {
         return;
     };
-    let name = &style_for_set(&dressing.set().name);
+    let name = &dressing.set().music_style();
     if music.stage_style.as_ref() == Some(name) {
         return;
     }
@@ -1178,7 +1179,12 @@ mod tests {
                 .find_map(|l| l.trim().strip_prefix("name:"))
                 .and_then(|v| v.split('"').nth(1))
                 .unwrap_or_else(|| panic!("{} has no name", path.display()));
-            let style = style_for_set(name);
+            // A set may borrow another band: `music: Some("forest")`.
+            let borrowed = text
+                .lines()
+                .find_map(|l| l.trim().strip_prefix("music: Some("))
+                .and_then(|v| v.split('"').nth(1));
+            let style = borrowed.map_or_else(|| style_for_set(name), str::to_owned);
             let band = Band::new(&file, &style).unwrap_or_else(|e| panic!("set {name}: {e}"));
             assert_eq!(band.director.style().name, style);
             sets += 1;

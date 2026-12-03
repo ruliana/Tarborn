@@ -2,11 +2,17 @@
 //! (see [`dressing`]) and a full-screen finish. V cycles between looks so they can be compared
 //! in play. Every number comes from `visuals.ron` (see [`tuning`]).
 
+mod burn;
+mod cling;
 mod coats;
+mod critters;
 mod dressing;
 mod face;
+mod feedback;
 mod fill;
+mod flame;
 pub mod ink;
+mod scene;
 pub mod tuning;
 pub mod wfc;
 
@@ -48,6 +54,8 @@ const TAR_Z: f32 = 2.0;
 /// Covers everything in the dark room, except the eyes above it.
 const DARK_Z: f32 = 3.0;
 const EYES_Z: f32 = 3.5;
+/// The flame over Tar's body, under the dark.
+const FLAME_Z: f32 = 2.5;
 
 pub struct VisualsPlugin;
 
@@ -63,6 +71,7 @@ impl Plugin for VisualsPlugin {
         .init_resource::<VisualTuning>()
         .init_resource::<Look>()
         .init_resource::<Faces>()
+        .init_resource::<feedback::ChainFeedback>()
         .init_resource::<InkChoice>()
         .add_toggle("look", "Look")
         .add_toggle("ink", "Ink lines")
@@ -78,6 +87,7 @@ impl Plugin for VisualsPlugin {
                 coats::update,
                 observe_events,
                 build_actors,
+                build_flame,
                 update_dark,
                 update_tar,
                 update_post,
@@ -154,6 +164,7 @@ type AnyLayer = Or<(
     With<ActorsLayer>,
     With<TarLayer>,
     With<EyesLayer>,
+    With<FlameLayer>,
 )>;
 
 #[derive(Component)]
@@ -162,6 +173,8 @@ struct ActorsLayer;
 struct TarLayer;
 #[derive(Component)]
 struct EyesLayer;
+#[derive(Component)]
+struct FlameLayer;
 #[derive(Component)]
 struct DarkLayer;
 
@@ -179,8 +192,14 @@ fn spawn_layers(
     commands.spawn((
         EyesLayer,
         Mesh2d(meshes.add(Fill::default().into_mesh())),
-        MeshMaterial2d(blend),
+        MeshMaterial2d(blend.clone()),
         Transform::from_xyz(0.0, 0.0, EYES_Z),
+    ));
+    commands.spawn((
+        FlameLayer,
+        Mesh2d(meshes.add(Fill::default().into_mesh())),
+        MeshMaterial2d(blend.clone()),
+        Transform::from_xyz(0.0, 0.0, FLAME_Z),
     ));
     commands.spawn((
         DarkLayer,
@@ -283,8 +302,15 @@ fn observe_events(
     tuning: Res<VisualTuning>,
     time: Res<Time>,
     mut faces: ResMut<Faces>,
+    mut chain: ResMut<feedback::ChainFeedback>,
 ) {
     let events = std::mem::take(&mut game.visual_events);
+    let points = &game.sim.blob.positions;
+    let at =
+        points.iter().copied().sum::<Vec2>() / points.len().max(1) as f32 * crate::PIXELS_PER_METER;
+    let links = game.sim.chain.len();
+    chain.observe(&events, at, links, &game.sim.params.fuel, &tuning.chain);
+    chain.advance(time.delta_secs(), &tuning.chain);
     let wide = events.iter().any(|e| {
         matches!(
             e,
@@ -301,6 +327,16 @@ fn observe_events(
         faces.wide_left = tuning.face.blob.wide_time;
     }
     faces.wide_left = (faces.wide_left - time.delta_secs()).max(0.0);
+}
+
+/// Tar's outline in px, squashed against the surface it clings to. Fuel
+/// never enters: the flame is light, not size.
+fn tar_outline(game: &Game, alpha: f32, tuning: &VisualTuning) -> Vec<Vec2> {
+    cling::clung_outline(
+        &game.blob_outline(alpha),
+        game.sim.movement.cling.as_ref(),
+        &tuning.cling,
+    )
 }
 
 type CameraOnly = (With<Camera2d>, Without<DarkLayer>);
@@ -352,6 +388,7 @@ fn build_actors(
     fixed: Res<Time<Fixed>>,
     time: Res<Time>,
     ink_choice: Res<InkChoice>,
+    chain: Res<feedback::ChainFeedback>,
     mut faces: ResMut<Faces>,
     actors: Single<&Mesh2d, With<ActorsLayer>>,
     eyes_layer: Single<&Mesh2d, With<EyesLayer>>,
@@ -366,8 +403,25 @@ fn build_actors(
     let sim = &game.sim;
     let dark = darkness(&game, &tuning);
     let lines = Lines::characters(&tuning, &ink_choice);
-    let fill = Fill::default();
+    let mut fill = Fill::default();
     let mut eyes = Fill::default();
+    let secs = time.elapsed_secs();
+    scene::water(
+        &mut fill,
+        sim,
+        &tuning.water,
+        tuning.level.arc_tolerance,
+        secs,
+    );
+    scene::props(&mut fill, sim, &tuning, secs);
+    scene::rings(&mut fill, &chain, &tuning.chain);
+    let outline = tar_outline(&game, alpha, &tuning);
+    let level = flame::flame_look(sim.fuel.level, &tuning.flame);
+    scene::halo(&mut fill, &outline, level, &tuning.flame);
+    let border = lines.weight(Tier::Detail, 8.0);
+    for enemy in &sim.critters.enemies {
+        scene::critter(&mut fill, &mut eyes, enemy, &tuning.critters, secs, border);
+    }
 
     if sim.tick < faces.last_tick {
         *faces = Faces::default();
@@ -410,7 +464,7 @@ fn blob_eyes(
 ) {
     let sim = &game.sim;
     let b = &tuning.face.blob;
-    let outline = game.blob_outline(alpha);
+    let outline = tar_outline(game, alpha, tuning);
     if outline.len() < 3 {
         return;
     }
@@ -521,6 +575,34 @@ fn blob_eyes(
     }
 }
 
+/// The flame over Tar: tongues and halo, from the Fuel level.
+fn build_flame(
+    game: Res<Game>,
+    tuning: Res<VisualTuning>,
+    look: Res<Look>,
+    fixed: Res<Time<Fixed>>,
+    time: Res<Time>,
+    layer: Single<&Mesh2d, With<FlameLayer>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    if !look.filled() {
+        return;
+    }
+    let mut fill = Fill::default();
+    let outline = tar_outline(&game, fixed.overstep_fraction(), &tuning);
+    let level = flame::flame_look(game.sim.fuel.level, &tuning.flame);
+    scene::flame(
+        &mut fill,
+        &outline,
+        level,
+        &tuning.flame,
+        time.elapsed_secs(),
+    );
+    if let Some(mut mesh) = meshes.get_mut(&layer.0) {
+        *mesh = fill.into_mesh();
+    }
+}
+
 // ---------------------------------------------------------------- tar
 
 #[derive(ShaderType, Clone, Debug, Default)]
@@ -544,6 +626,14 @@ pub struct TarUniform {
     gap_width: Vec4,
     /// rgb = halo color, a = halo width in pixels outside the ink.
     halo: Vec4,
+    /// x = glow, y = crack brightness, z = time (s), w = crack cell (px).
+    flame: Vec4,
+    /// rgb = ember color, a = crack width (px).
+    ember: Vec4,
+    /// rgb = hot color, a = unused.
+    hot: Vec4,
+    /// xy = body centre (px).
+    center: Vec4,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug, Default)]
@@ -569,6 +659,7 @@ fn update_tar(
     look: Res<Look>,
     ink_choice: Res<InkChoice>,
     fixed: Res<Time<Fixed>>,
+    time: Res<Time>,
     layer: Single<(&MeshMaterial2d<TarMaterial>, &mut Transform), With<TarLayer>>,
     mut materials: ResMut<Assets<TarMaterial>>,
 ) {
@@ -580,7 +671,7 @@ fn update_tar(
         return;
     };
     let t = &tuning.tar;
-    let outline = game.blob_outline(fixed.overstep_fraction());
+    let outline = tar_outline(&game, fixed.overstep_fraction(), &tuning);
     let count = outline.len().min(MAX_TAR_POINTS);
     let u = &mut material.tar;
     u.points = [Vec4::ZERO; MAX_TAR_POINTS / 2];
@@ -625,6 +716,18 @@ fn update_tar(
         .truncate()
         .extend(t.ink_gap.strength.clamp(0.0, 1.0));
     u.gap_width = Vec4::new(gap, if ink > 0.0 { outside / ink } else { 0.0 }, 0.0, 0.0);
+    let flame = flame::flame_look(game.sim.fuel.level, &tuning.flame);
+    let ember = linear(tuning.flame.ember);
+    let centre = (lo + hi) * 0.5;
+    u.flame = Vec4::new(
+        flame.glow,
+        flame.crack,
+        time.elapsed_secs(),
+        tuning.flame.crack_cell,
+    );
+    u.ember = ember.truncate().extend(tuning.flame.crack_width);
+    u.hot = linear(tuning.flame.hot);
+    u.center = Vec4::new(centre.x, centre.y, 0.0, 0.0);
     u.tint = match crate::tar_state_color(&game) {
         Some(color) => {
             let l = color.to_linear();

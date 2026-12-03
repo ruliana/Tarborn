@@ -6,6 +6,7 @@ mod camera;
 mod editor;
 mod feel;
 mod flow;
+mod input;
 mod magnet;
 mod moment;
 mod music;
@@ -23,14 +24,14 @@ use std::path::PathBuf;
 use bevy::app::RunFixedMainLoopSystems;
 use bevy::prelude::*;
 use camera::{CameraParams, CameraRig, Subject};
+use input::{InputLatch, Sample};
 use tarborn_sim::form::Form;
-use tarborn_sim::{Button, Event, Intent, Sim, TICKS_PER_SECOND};
+use tarborn_sim::{Event, Sim, TICKS_PER_SECOND};
 use toggles::{AddToggle, Toggles};
 use visuals::{Ink, Look, VisualTuning};
 
 const PIXELS_PER_METER: f32 = 48.0;
 const SPAWN: Vec2 = Vec2::new(0.0, 2.0);
-const STICK_DEADZONE: f32 = 0.2;
 
 fn main() {
     App::new()
@@ -172,41 +173,6 @@ impl Game {
     }
 }
 
-/// Input gathered every frame and consumed by the fixed tick. A jump press is
-/// latched until a tick consumes it, so no press is ever lost between ticks.
-#[derive(Resource, Default)]
-struct InputLatch {
-    stick: Vec2,
-    /// Hold to get small.
-    shrink: Button,
-    /// Press to expand.
-    expand: Button,
-}
-
-impl InputLatch {
-    /// Takes this frame's button state: a press or release seen in any frame
-    /// since the last tick is kept until a tick consumes it.
-    fn feed(button: &mut Button, held: bool) {
-        button.pressed |= held && !button.held;
-        button.released |= !held && button.held;
-        button.held = held;
-    }
-
-    /// The intent for one tick, and clears what it consumed.
-    fn take(&mut self) -> Intent {
-        let intent = Intent {
-            stick: self.stick,
-            shrink: self.shrink,
-            expand: self.expand,
-        };
-        for button in [&mut self.shrink, &mut self.expand] {
-            button.pressed = false;
-            button.released = false;
-        }
-        intent
-    }
-}
-
 fn spawn_camera(mut commands: Commands, game: Res<Game>, tuning: Res<CameraTuning>) {
     commands.spawn((
         Camera2d,
@@ -225,54 +191,14 @@ fn read_input(
     mut game: ResMut<Game>,
     flow: Res<screens::RunFlow>,
 ) {
-    let any_key = |codes: &[KeyCode]| keys.any_pressed(codes.iter().copied());
-    let mut stick = Vec2::ZERO;
-    if any_key(&[KeyCode::ArrowLeft, KeyCode::KeyA]) {
-        stick.x -= 1.0;
-    }
-    if any_key(&[KeyCode::ArrowRight, KeyCode::KeyD]) {
-        stick.x += 1.0;
-    }
-    if any_key(&[KeyCode::ArrowUp, KeyCode::KeyW]) {
-        stick.y += 1.0;
-    }
-    if any_key(&[KeyCode::ArrowDown, KeyCode::KeyS]) {
-        stick.y -= 1.0;
-    }
-    // Two verbs: Shrink (hold) and Expand (press).
-    let mut expand = any_key(&[KeyCode::Space, KeyCode::KeyJ]);
-    let mut shrink = any_key(&[KeyCode::KeyK, KeyCode::ShiftLeft]);
-
-    for pad in &gamepads {
-        let axis = pad.left_stick();
-        if axis.length() > STICK_DEADZONE {
-            stick += axis;
-        }
-        for (button, dir) in [
-            (GamepadButton::DPadLeft, Vec2::NEG_X),
-            (GamepadButton::DPadRight, Vec2::X),
-            (GamepadButton::DPadUp, Vec2::Y),
-            (GamepadButton::DPadDown, Vec2::NEG_Y),
-        ] {
-            if pad.pressed(button) {
-                stick += dir;
-            }
-        }
-        expand |= pad.pressed(GamepadButton::South);
-        shrink |= [
-            GamepadButton::RightTrigger2,
-            GamepadButton::RightTrigger,
-            GamepadButton::LeftTrigger2,
-            GamepadButton::LeftTrigger,
-            GamepadButton::West,
-        ]
-        .into_iter()
-        .any(|b| pad.pressed(b));
-    }
-
-    latch.stick = stick.clamp_length_max(1.0);
-    InputLatch::feed(&mut latch.expand, expand);
-    InputLatch::feed(&mut latch.shrink, shrink);
+    latch.feed(
+        Sample::keys(|k| keys.pressed(k)).merge(
+            gamepads
+                .iter()
+                .map(|pad| Sample::pad(pad.left_stick(), |b| pad.pressed(b)))
+                .fold(Sample::default(), Sample::merge),
+        ),
+    );
 
     // Restarting and switching rooms are for the debug rooms only.
     if !screens::in_room(&flow.0) || !flow.0.simulating() {

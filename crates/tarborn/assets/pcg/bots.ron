@@ -1,0 +1,21 @@
+// The two bots. Both are the planner with a different set of moves.
+// The no-chain bot proves a chunk can be finished by anyone: it only rolls,
+// jumps and hops, never aims a press at a timing and never meets an enemy.
+// The chain bot plays the whole vocabulary, timed presses included, and is
+// the measure of how fast a chunk can be played when the player chains.
+(
+    no_chain: (
+        moves: [Roll, Hop, Jump],
+        // Only the plain press (offset 0): no timed rungs.
+        press_offsets: [0],
+        avoid_enemies: true,
+    ),
+    chain: (
+        moves: [
+            Roll, Hop, Jump, HighJump, PinballBounce, TimedBounce,
+            ShrinkBounce, Cling, WallKick, CeilingKick, ShrinkKick, Lunge, Slam,
+        ],
+        press_offsets: [0, 3, 6, 12, 24],
+        avoid_enemies: false,
+    ),
+)

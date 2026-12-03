@@ -26,11 +26,39 @@ const BUILT_IN: [(&str, &str); 3] = [
     ),
 ];
 
-/// The run's stages, built in so the browser (no disk) can play them.
-const BUILT_IN_STAGES: [(&str, &str); 1] = [(
-    "stages/level1",
-    include_str!("../assets/chunks/stages/level1.ron"),
-)];
+/// The run's stages, built in so the browser (no disk) can play them: the
+/// hand-built slice and the chunks of the pilot stage `desk-1`
+/// (`assets/stages/desk-1.stage.ron`).
+const BUILT_IN_STAGES: [(&str, &str); 7] = [
+    (
+        "stages/level1",
+        include_str!("../assets/chunks/stages/level1.ron"),
+    ),
+    (
+        "library/desk-05",
+        include_str!("../assets/chunks/library/desk-05.ron"),
+    ),
+    (
+        "library/desk-07",
+        include_str!("../assets/chunks/library/desk-07.ron"),
+    ),
+    (
+        "library/desk-09",
+        include_str!("../assets/chunks/library/desk-09.ron"),
+    ),
+    (
+        "library/desk-01",
+        include_str!("../assets/chunks/library/desk-01.ron"),
+    ),
+    (
+        "library/desk-03",
+        include_str!("../assets/chunks/library/desk-03.ron"),
+    ),
+    (
+        "library/desk-08",
+        include_str!("../assets/chunks/library/desk-08.ron"),
+    ),
+];
 
 /// The chunk rules, from `assets/pcg/chunk.ron` or the built-in copy.
 pub fn chunk_params() -> ChunkParams {

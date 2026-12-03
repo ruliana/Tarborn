@@ -2,10 +2,15 @@
 //! (see [`dressing`]) and a full-screen finish. V cycles between looks so they can be compared
 //! in play. Every number comes from `visuals.ron` (see [`tuning`]).
 
+mod burn;
+mod cling;
 mod coats;
+mod critters;
 mod dressing;
 mod face;
+mod feedback;
 mod fill;
+mod flame;
 pub mod ink;
 pub mod tuning;
 pub mod wfc;

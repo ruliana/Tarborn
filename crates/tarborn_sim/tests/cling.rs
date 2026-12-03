@@ -49,7 +49,7 @@ fn at_wall() -> (Scenario, u64) {
 /// Tar jumps into a ceiling overhead.
 fn at_ceiling() -> (Scenario, u64) {
     let mut s = Scenario::new(Room::floor().with_ceiling(3.0))
-        .tar_at(v(0.0, 3.0))
+        .tar_at(v(0.0, 1.0))
         .settle();
     s.press(Verb::Expand).run(1);
     let c = run_to_cling(&mut s);
@@ -96,7 +96,6 @@ fn steepness(m: &MoveEvent) -> f32 {
 }
 
 #[test]
-#[ignore = "W1.13"]
 fn touching_a_wall_makes_a_cling_and_tar_slides_down_it() {
     let hold = param("cling.ron", "hold_time");
     let (mut s, c) = at_wall();
@@ -120,13 +119,14 @@ fn touching_a_wall_makes_a_cling_and_tar_slides_down_it() {
 }
 
 #[test]
-#[ignore = "W1.14"]
 fn a_ceiling_holds_then_sags_and_drops_at_its_time() {
     let hold = param("cling.ron", "hold_time");
     let droop = param("cling.ron", "droop_time");
     let (mut s, _) = at_ceiling();
+    // The soft body squashes against the ceiling for a moment first.
+    s.run(ticks(0.1));
     let start = s.sim.blob.center();
-    s.run(ticks(hold) - 4);
+    s.run(ticks(hold) - ticks(0.1) - 4);
     assert!(
         (s.sim.blob.center().y - start.y).abs() < 0.1 && s.sim.motion == Motion::Clinging,
         "the ceiling should hold at first ({:?})",
@@ -145,7 +145,6 @@ fn a_ceiling_holds_then_sags_and_drops_at_its_time() {
 }
 
 #[test]
-#[ignore = "W1.15"]
 fn input_along_a_wall_climbs_and_along_a_ceiling_crawls() {
     let (mut s, _) = at_wall();
     let before = s.sim.blob.center();
@@ -166,7 +165,6 @@ fn input_along_a_wall_climbs_and_along_a_ceiling_crawls() {
 }
 
 #[test]
-#[ignore = "W1.16"]
 fn an_earlier_kick_is_stronger_and_steeper() {
     let hold = param("cling.ron", "hold_time");
     let wall = at_wall();
@@ -217,13 +215,11 @@ fn five_rungs(base: &(Scenario, u64), plain: MoveKind) {
 }
 
 #[test]
-#[ignore = "W1.17"]
 fn the_five_rungs_are_ordered_on_a_wall() {
     five_rungs(&at_wall(), MoveKind::WallKick);
 }
 
 #[test]
-#[ignore = "W1.18"]
 fn the_five_rungs_are_ordered_on_a_ceiling() {
     let mut base = at_ceiling();
     base.0.push(1.0, 0.0, 100_000);
@@ -231,7 +227,6 @@ fn the_five_rungs_are_ordered_on_a_ceiling() {
 }
 
 #[test]
-#[ignore = "W1.19"]
 fn a_kick_off_a_ceiling_goes_down_and_out() {
     for side in [1.0, -1.0] {
         let mut base = at_ceiling();
@@ -247,7 +242,6 @@ fn a_kick_off_a_ceiling_goes_down_and_out() {
 }
 
 #[test]
-#[ignore = "W1.20"]
 fn a_surface_that_does_not_cling_gives_no_cling() {
     // Control: the same wall made of plain stuff does cling.
     let mut plain = Scenario::new(Room::floor().with_wall(3.0, 20.0)).tar_at(v(0.0, 6.0));
@@ -267,7 +261,6 @@ fn a_surface_that_does_not_cling_gives_no_cling() {
 }
 
 #[test]
-#[ignore = "W1.21"]
 fn no_kick_is_available_once_tar_has_left_the_surface() {
     let hold = param("cling.ron", "hold_time");
     let slide = param("cling.ron", "slide_time");

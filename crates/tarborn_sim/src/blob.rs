@@ -9,22 +9,13 @@ use glam::Vec2;
 
 use crate::level::{Level, Solid, SurfaceKind};
 
-/// Which tar properties the player is holding. They can be combined.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct TarModes {
-    /// Grip any surface: walls, ceilings, and (later) enemies and props.
-    pub sticky: bool,
-    /// Springy and nearly frictionless: rebounds off whatever it hits, keeping speed.
-    pub bouncy: bool,
-}
-
 /// What one kind of surface does to the blob, from `blob.surfaces` in
 /// `sim.ron`.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SurfaceTraits {
-    /// Whether sticky tar can hold on. Without it Grip finds nothing here:
-    /// no holding, no climbing, no splatting.
-    pub grip: bool,
+    /// 0..1 how well the slime clings to this surface. Zero: no cling at
+    /// all (oil).
+    pub cling_gain: f32,
     /// 0..1 share of the push the blob gets off the surface: what its
     /// rolling, its steering and its sliding friction can do. Zero is a
     /// surface with nothing to push against and nothing to slow it.
@@ -92,42 +83,20 @@ pub struct BlobParams {
     pub air_accel: f32,
     /// Fraction of a touching point's sliding removed per solver iteration.
     pub friction: f32,
-    pub grip_friction: f32,
     pub bounce_friction: f32,
     /// 0..1 fraction of the impact speed a bouncy blob keeps when it rebounds.
     pub restitution: f32,
     /// A bouncy blob only rebounds from impacts faster than this, so it can rest.
     pub min_bounce_speed: f32,
-    /// While sticky, a point that was touching is pulled back onto the surface
-    /// if it has drifted less than this far off it.
-    pub grip_range: f32,
-    /// 0..1 fraction of that drift undone per solver iteration.
-    pub grip_pull: f32,
-    /// Solver inverse mass of a gripping point (1 is a normal point). Lower
-    /// values let the body hang from its grip more firmly.
-    pub grip_inv_mass: f32,
-    /// How long grip is released after a jump, so sticky jumps can leave.
-    pub unstick_time: f32,
-    /// Contact normals this close (as a dot product) to the surface a jump
-    /// left count as that surface, and don't grip until `unstick_time` ends.
-    pub unstick_same_surface: f32,
     /// Fraction of velocity removed per second, everywhere.
     pub linear_damping: f32,
     pub max_point_speed: f32,
-    /// Contact points further behind the centre than this share of the
-    /// radius, along the way the blob rolls, let go of the surface.
-    pub peel: f32,
     /// Surfaces whose normal points up more than this are floors: the blob
-    /// can always jump off them, not only while sticky.
+    /// can stand and jump off them.
     pub floor_normal_y: f32,
-    /// Rolling input weaker than this doesn't count as rolling.
-    pub roll_deadzone: f32,
-    /// A held contact facing the way the blob rolls by more than this (as a
-    /// dot product, negated) is a corner ahead to transfer onto.
-    pub corner_dot: f32,
-    /// A contact normal (or rolling direction) pointing down more than this
-    /// means the blob is hanging, and doesn't peel.
-    pub hang_normal_y: f32,
+    /// A surface whose normal points down more than this is a ceiling; any
+    /// other surface that is not a floor is a wall.
+    pub ceiling_normal_y: f32,
     /// What each kind of surface does.
     pub surfaces: SurfaceTable,
 }
@@ -147,11 +116,14 @@ pub struct Blob {
     pub contacts: Vec<Option<Vec2>>,
     /// The kind of surface under each touching point, from the last step.
     pub kinds: Vec<SurfaceKind>,
-    /// Multiplies gravity. The controller turns it off during a lunge.
+    /// Multiplies gravity. Fuel's hang bonus lowers it; a cling turns it off.
     pub gravity_scale: f32,
-    /// Multiplies the rolling and air pushes (`roll_accel`, `air_accel`). The
-    /// controller lowers it when speed comes from steering instead.
+    /// Multiplies the rolling and air pushes (`roll_accel`, `air_accel`). Steer
+    /// lowers it when speed comes from steering instead.
     pub drive_scale: f32,
+    /// Multiplies the friction against surfaces. A cling lets go of it so
+    /// the slime can crawl and slide.
+    pub friction_scale: f32,
     /// Size of the rest shape, 1 is normal. Below 1 the blob shrinks (coils).
     pub scale: f32,
     rest_offsets: Vec<Vec2>,
@@ -159,11 +131,6 @@ pub struct Blob {
     rest_area: f32,
     scratch: Vec<Vec2>,
     inv_mass: Vec<f32>,
-    held: Vec<Option<Vec2>>,
-    unstick_left: f32,
-    /// The surface being left by the last unstick. Only it lets go; any other
-    /// surface reached during the unstick time grips right away.
-    unstick_from: Option<Vec2>,
 }
 
 impl Blob {
@@ -185,15 +152,13 @@ impl Blob {
             kinds: vec![SurfaceKind::Plain; n],
             gravity_scale: 1.0,
             drive_scale: 1.0,
+            friction_scale: 1.0,
             scale: 1.0,
             rest_offsets,
             rest_edge,
             rest_area,
             scratch: vec![Vec2::ZERO; n],
             inv_mass: vec![1.0; n],
-            held: vec![None; n],
-            unstick_left: 0.0,
-            unstick_from: None,
             params,
         }
     }
@@ -218,17 +183,28 @@ impl Blob {
         self.contacts.iter().flatten().count()
     }
 
-    /// The averaged normal of the surfaces the blob can jump off right now.
-    /// Floors always count; walls and ceilings only while sticky.
-    pub fn support_normal(&self, modes: TarModes) -> Option<Vec2> {
-        let sum: Vec2 = self
-            .touching()
-            .filter(|&(n, kind)| {
-                n.y > self.params.floor_normal_y || (modes.sticky && self.grips(kind))
-            })
+    /// The averaged normal of the floors the blob stands on right now.
+    pub fn support_normal(&self) -> Option<Vec2> {
+        self.touching()
+            .filter(|&(n, _)| n.y > self.params.floor_normal_y)
             .map(|(n, _)| n)
-            .sum();
-        sum.try_normalize()
+            .sum::<Vec2>()
+            .try_normalize()
+    }
+
+    /// The averaged normal of the walls and ceilings the blob touches, with
+    /// the kind of the surface that clings best, if any cling at all.
+    pub fn wall_contact(&self) -> Option<(Vec2, SurfaceKind)> {
+        let walls: Vec<(Vec2, SurfaceKind)> = self
+            .touching()
+            .filter(|&(n, _)| n.y <= self.params.floor_normal_y)
+            .collect();
+        let normal = walls.iter().map(|w| w.0).sum::<Vec2>().try_normalize()?;
+        let kind = walls.iter().map(|w| w.1).max_by(|a, b| {
+            let gain = |k: &SurfaceKind| self.params.surfaces.of(*k).cling_gain;
+            gain(a).total_cmp(&gain(b))
+        })?;
+        Some((normal, kind))
     }
 
     /// Each touching point's surface normal and kind.
@@ -237,11 +213,6 @@ impl Blob {
             .iter()
             .zip(&self.kinds)
             .filter_map(|(n, &kind)| n.map(|n| (n, kind)))
-    }
-
-    /// Whether sticky tar can hold on to a surface of this kind.
-    fn grips(&self, kind: SurfaceKind) -> bool {
-        self.params.surfaces.of(kind).grip
     }
 
     /// How much the ground gives the blob to push off: the least of what it
@@ -258,44 +229,18 @@ impl Blob {
             .any(|(_, kind)| self.params.surfaces.of(kind).spring_speed > 0.0)
     }
 
-    /// Adds `velocity` to every point and briefly releases the grip on the
-    /// surfaces it is touching, e.g. for a jump.
-    pub fn launch(&mut self, velocity: Vec2) {
+    /// Takes away the speed each point has along `normal`, so a launch off
+    /// the surface facing that way is worth the same however the soft body
+    /// happened to be squashing or springing back.
+    pub fn cancel_along(&mut self, normal: Vec2) {
         for v in &mut self.velocities {
-            *v += velocity;
+            *v -= normal * v.dot(normal);
         }
-        self.unstick();
     }
 
-    /// Briefly releases the grip on the surfaces the blob is touching, without
-    /// changing velocity. A wall or ceiling met meanwhile still grips.
-    pub fn unstick(&mut self) {
-        self.unstick_left = self.params.unstick_time;
-        self.unstick_from = self
-            .contacts
-            .iter()
-            .flatten()
-            .copied()
-            .sum::<Vec2>()
-            .try_normalize();
-    }
-
-    /// The averaged normal of the surfaces a sticky blob is gripping: every
-    /// contact except the surface a jump just left.
-    pub fn grip_normal(&self) -> Option<Vec2> {
-        self.touching()
-            .filter(|&(n, kind)| self.grips(kind) && !self.leaving(n))
-            .map(|(n, _)| n)
-            .sum::<Vec2>()
-            .try_normalize()
-    }
-
-    /// True while `normal` belongs to the surface the blob just let go of.
-    fn leaving(&self, normal: Vec2) -> bool {
-        self.unstick_left > 0.0
-            && self
-                .unstick_from
-                .is_some_and(|from| normal.dot(from) > self.params.unstick_same_surface)
+    /// Adds `velocity` to every point: the one way a move gives Tar speed.
+    pub fn launch(&mut self, velocity: Vec2) {
+        self.add_velocity(velocity);
     }
 
     /// Replaces the blob's overall velocity with `velocity`, keeping its spin
@@ -369,11 +314,12 @@ impl Blob {
         }
     }
 
-    /// Advances the simulation by `dt` seconds. `roll` is -1 (left) to 1 (right).
+    /// Advances the simulation by `dt` seconds. `roll` is -1 (left) to 1
+    /// (right); `bouncy` rebounds off whatever it hits (the pinball bounce).
     ///
     /// Returns the rebound if the blob bounced this step: a bouncy blob off
     /// anything, or any blob off a spring surface.
-    pub fn step(&mut self, level: &Level, dt: f32, roll: f32, modes: TarModes) -> Option<Rebound> {
+    pub fn step(&mut self, level: &Level, dt: f32, roll: f32, bouncy: bool) -> Option<Rebound> {
         let incoming = self.velocity();
         let p = &self.params;
         let n = self.positions.len();
@@ -382,48 +328,7 @@ impl Blob {
         let airborne = self.touching_count() == 0;
         let center = self.center();
         let damping = (1.0 - p.linear_damping * dt).max(0.0);
-        self.unstick_left = (self.unstick_left - dt).max(0.0);
-        let gripping = modes.sticky;
         let traction = self.traction();
-
-        // Points gripping a surface are "heavier" for the solver, so the rest of
-        // the body hangs from them instead of dragging them along.
-        for i in 0..n {
-            self.held[i] = if gripping && self.grips(self.kinds[i]) {
-                self.contacts[i].filter(|normal| !self.leaving(*normal))
-            } else {
-                None
-            };
-            // Rolling into a corner: let go of the surface being rolled off,
-            // so the blob transfers onto the one ahead instead of wedging.
-            if let Some(normal) = self.held[i]
-                && roll.abs() > p.roll_deadzone
-            {
-                let travel = Vec2::new(normal.y, -normal.x) * roll.signum();
-                if self
-                    .contacts
-                    .iter()
-                    .flatten()
-                    .any(|m| m.dot(travel) < -p.corner_dot)
-                {
-                    self.held[i] = None;
-                }
-                // Peel off the trailing edge of the contact patch, so a blob
-                // pressed flat against a surface can still roll along it. Not
-                // when rolling downward or hanging from a ceiling: there the
-                // trailing edge is what holds the blob up.
-                let trailing = (self.positions[i] - center).dot(travel);
-                let hanging = normal.y < -p.hang_normal_y || travel.y < -p.hang_normal_y;
-                if !hanging && trailing < -p.peel * p.radius * self.scale {
-                    self.held[i] = None;
-                }
-            }
-            self.inv_mass[i] = if self.held[i].is_some() {
-                p.grip_inv_mass
-            } else {
-                1.0
-            };
-        }
 
         // 1. Integrate forces and predict new positions.
         for i in 0..n {
@@ -443,18 +348,14 @@ impl Blob {
 
         // 2. Solve constraints on the predicted positions.
         let shape_k = p.shape_stiffness;
-        let friction = if modes.bouncy {
+        let friction = if bouncy {
             p.bounce_friction
-        } else if gripping {
-            p.grip_friction
         } else {
             p.friction
-        };
+        } * self.friction_scale;
         let surface = Surface {
             radius: p.point_radius,
             slop: p.contact_slop,
-            grip_range: p.grip_range,
-            grip_pull: p.grip_pull,
             friction,
             surfaces: &p.surfaces,
         };
@@ -463,7 +364,7 @@ impl Blob {
         let scale = self.scale;
         let offsets: Vec<Vec2> = self.rest_offsets.iter().map(|o| *o * scale).collect();
         // Only the solids near the body can be touched this step.
-        let reach = surface.radius + surface.slop.max(surface.grip_range);
+        let reach = surface.radius + surface.slop;
         let (lo, hi) = self.scratch.iter().fold(
             (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)),
             |(lo, hi), q| (lo.min(*q), hi.max(*q)),
@@ -487,7 +388,6 @@ impl Blob {
             surface.solve(
                 &mut self.scratch,
                 &self.positions,
-                &self.held,
                 &mut self.contacts,
                 &mut self.kinds,
                 &near,
@@ -532,7 +432,7 @@ impl Blob {
                 });
             }
         }
-        if !modes.bouncy {
+        if !bouncy {
             return None;
         }
         let normal = self
@@ -654,12 +554,10 @@ fn solve_shape(points: &mut [Vec2], inv_mass: &[f32], rest_offsets: &[Vec2], k: 
     }
 }
 
-/// Contact handling against the level: push-out, positional friction, and grip.
+/// Contact handling against the level: push-out and positional friction.
 struct Surface<'a> {
     radius: f32,
     slop: f32,
-    grip_range: f32,
-    grip_pull: f32,
     friction: f32,
     surfaces: &'a SurfaceTable,
 }
@@ -669,12 +567,11 @@ impl Surface<'_> {
         &self,
         points: &mut [Vec2],
         start: &[Vec2],
-        held: &[Option<Vec2>],
         contacts: &mut [Option<Vec2>],
         kinds: &mut [SurfaceKind],
         solids: &[&Solid],
     ) {
-        let reach = self.radius + self.slop.max(self.grip_range);
+        let reach = self.radius + self.slop;
         for i in 0..points.len() {
             for solid in solids {
                 let Some((normal, depth)) = solid.penetration(points[i], reach) else {
@@ -682,9 +579,7 @@ impl Surface<'_> {
                 };
                 // depth = reach - distance, so `radius - distance` is:
                 let overlap = depth - (reach - self.radius);
-                let gripping = held[i].is_some();
-                let touching = overlap > -self.slop;
-                if !(touching || gripping) {
+                if overlap <= -self.slop {
                     continue;
                 }
                 contacts[i] = Some(normal);
@@ -692,10 +587,6 @@ impl Surface<'_> {
                 let traits = self.surfaces.of(solid.surface);
                 if overlap > 0.0 {
                     points[i] += normal * overlap;
-                } else if gripping {
-                    // Tar is tacky, not glued: pull back part of the way so a
-                    // strong enough roll can peel the trailing edge off.
-                    points[i] += normal * overlap * self.grip_pull;
                 }
                 // Positional friction: undo part of this step's sliding along the surface.
                 let moved = points[i] - start[i];

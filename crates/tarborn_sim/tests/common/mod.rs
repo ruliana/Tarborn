@@ -90,7 +90,10 @@ impl Landing {
             s.hold(Verb::Shrink, 900);
         }
         if self.held {
-            s.hold(Verb::Expand, 900);
+            // Not at once: a press just after a teleport would still count
+            // as a jump off the floor Tar was last on (coyote time).
+            let from = s.sim.tick + 20;
+            s.hold(Verb::Expand, 5000).at_tick(from);
         }
         s
     }
@@ -126,8 +129,10 @@ impl Landing {
     }
 }
 
-/// Runs to the first landing, then on to where the bounce peaks (the centre
-/// has fallen 0.3 m below its highest). Returns that highest centre height.
+/// Runs to the first landing, then on to where the bounce peaks: the
+/// centre has risen well above its lowest and fallen 0.3 m from its highest.
+/// A landing with no bounce just runs out. Returns that highest centre
+/// height.
 pub fn top_of_first_bounce(s: &mut Scenario) -> f32 {
     for _ in 0..600 {
         if s.contact_tick().is_some() {
@@ -137,11 +142,13 @@ pub fn top_of_first_bounce(s: &mut Scenario) -> f32 {
     }
     assert!(s.contact_tick().is_some(), "Tar never landed");
     let mut top = s.sim.blob.center().y;
-    for _ in 0..600 {
+    let mut low = top;
+    for _ in 0..900 {
         s.run(1);
         let y = s.sim.blob.center().y;
         top = top.max(y);
-        if y < top - 0.3 {
+        low = low.min(y);
+        if top - low > 0.6 && y < top - 0.3 {
             break;
         }
     }

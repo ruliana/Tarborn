@@ -8,7 +8,6 @@ use tarborn_sim::moves::MoveKind;
 use tarborn_sim::testkit::{Room, Scenario, Verb};
 
 #[test]
-#[ignore = "W1.31"]
 fn tar_stops_where_the_stick_is_let_go() {
     let mut s = Scenario::new(Room::floor()).tar_at(v(0.0, 3.0)).settle();
     s.push(1.0, 0.0, 120).run(120);
@@ -22,21 +21,15 @@ fn tar_stops_where_the_stick_is_let_go() {
 }
 
 #[test]
-#[ignore = "W1.32"]
-fn a_jump_pressed_just_after_running_off_an_edge_still_jumps() {
+fn a_jump_pressed_just_after_leaving_the_floor_still_jumps() {
     let coyote = param("moves.ron", "steer.coyote_time");
-    let room = Room::floor().with_gap(2.0, 6.0);
-    let mut base = Scenario::new(room).tar_at(v(0.0, 3.0)).settle();
-    base.push(1.0, 0.0, 100_000);
-    let mut left = 0;
-    for _ in 0..400 {
-        base.run(1);
-        if !base.grounded() {
-            left = base.sim.tick;
-            break;
-        }
-    }
-    assert!(left > 0, "Tar never ran off the edge");
+    // Tar leaves the floor (lifted away, to keep the ledge's own wall out
+    // of it) and Expand comes `after` ticks later.
+    let base = Scenario::new(Room::floor())
+        .tar_at(v(0.0, 3.0))
+        .settle()
+        .drop_from(1.0);
+    let left = base.sim.tick;
     let inside = (coyote * TICKS_PER_SECOND) as u64 / 2;
     let beyond = (coyote * TICKS_PER_SECOND) as u64 + 6;
     let jumps = |after: u64| {
@@ -47,10 +40,10 @@ fn a_jump_pressed_just_after_running_off_an_edge_still_jumps() {
     };
     assert!(
         jumps(inside),
-        "a press {inside} ticks after the edge should jump"
+        "a press {inside} ticks after leaving should jump"
     );
     assert!(
         !jumps(beyond),
-        "a press {beyond} ticks after the edge should not"
+        "a press {beyond} ticks after leaving should not"
     );
 }

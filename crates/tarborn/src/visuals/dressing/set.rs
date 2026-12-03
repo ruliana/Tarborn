@@ -25,6 +25,9 @@ pub struct DressingSet {
     pub hanging: Hanging,
     pub skyline: Skyline,
     pub sign: Sign,
+    /// The scenery items this set can show, by name (see `items.rs`).
+    #[serde(default)]
+    pub items: std::collections::BTreeMap<String, super::items::Recipe>,
 }
 
 /// The sign that marks a way where fighting through is quicker: a board on
@@ -335,6 +338,14 @@ pub struct Skyline {
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct SkyLayer {
     pub color: Rgb,
+    /// How far the colours of items fade toward `color`: 0 keeps them, 1
+    /// draws plain silhouettes.
+    #[serde(default)]
+    pub haze: f32,
+    /// Items on this layer are drawn at this share of their size: far
+    /// things look smaller.
+    #[serde(default = "one")]
+    pub scale: f32,
     /// 0 = fixed to the level, 1 = fixed to the screen.
     pub parallax: f32,
     /// Lot width and gap between lots.
@@ -387,6 +398,10 @@ pub enum Structure {
         branches: usize,
         line: f32,
     },
+    /// A scenery item from the set's `items`, by name.
+    Item {
+        name: String,
+    },
     Gap,
 }
 
@@ -411,12 +426,36 @@ pub enum Column {
 }
 
 impl DressingSet {
+    /// Checks what parsing cannot: every item is drawable and every item a
+    /// skyline names exists.
+    pub fn validate(&self) -> Result<(), String> {
+        for (name, recipe) in &self.items {
+            recipe.validate().map_err(|e| format!("item {name}: {e}"))?;
+        }
+        for layer in &self.skyline.layers {
+            for (structure, _) in &layer.structures {
+                if let Structure::Item { name } = structure
+                    && !self.items.contains_key(name)
+                {
+                    return Err(format!(
+                        "the skyline names item {name}, which is not defined"
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The name of the music style for this set.
     pub fn music_style(&self) -> String {
         self.music
             .clone()
             .unwrap_or_else(|| self.name.trim().to_lowercase())
     }
+}
+
+fn one() -> f32 {
+    1.0
 }
 
 pub const BUILT_IN: [(&str, &str); 3] = [

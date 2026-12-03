@@ -12,6 +12,7 @@
 //! up while the game runs.
 
 mod build;
+mod items;
 pub mod set;
 pub mod shape;
 
@@ -80,7 +81,11 @@ impl Default for Dressing {
         let sets: Vec<DressingSet> = set::BUILT_IN
             .iter()
             .map(|(name, text)| {
-                ron::from_str(text).unwrap_or_else(|err| panic!("built-in dressing {name}: {err}"))
+                let set: DressingSet = ron::from_str(text)
+                    .unwrap_or_else(|err| panic!("built-in dressing {name}: {err}"));
+                set.validate()
+                    .unwrap_or_else(|err| panic!("built-in dressing {name}: {err}"));
+                set
             })
             .collect();
         Self {
@@ -126,7 +131,10 @@ fn reload_sets(
         let Some(text) = dressing.files[i].changed() else {
             continue;
         };
-        match ron::from_str::<DressingSet>(&text) {
+        let parsed = ron::from_str::<DressingSet>(&text)
+            .map_err(|e| e.to_string())
+            .and_then(|set| set.validate().map(|()| set));
+        match parsed {
             Ok(new) if new != dressing.sets[i] => {
                 info!("dressing {name}.ron reloaded");
                 dressing.sets[i] = new;
@@ -372,7 +380,7 @@ fn rebuild(
     let plain = colors.add(ColorMaterial::default());
     for (i, layer) in set.skyline.layers.iter().enumerate() {
         let mut rng = Rng::new(seed.wrapping_add(101 * (i as u64 + 1)));
-        let fill = build::skyline(&shape, layer, &mut rng);
+        let fill = build::skyline(&shape, set, layer, &mut rng);
         commands.spawn((
             SkyLayer {
                 parallax: layer.parallax,
@@ -527,7 +535,7 @@ mod tests {
                 assert!(!hangers.is_empty(), "{}: nothing hangs", set.name);
                 build::draw_hanging(&hangers, &shape, set, 1.0, 1, &mut fill);
                 for layer in &set.skyline.layers {
-                    let _ = build::skyline(&shape, layer, &mut rng);
+                    let _ = build::skyline(&shape, set, layer, &mut rng);
                 }
             }
         }

@@ -1,8 +1,9 @@
 // Desk dressing, stage 1 (the house): Tar is about 1 cm tall, so the desk top
-// is the ground and everything on it is huge. Warm wood with a ruler's
-// ticks along the edge, pushpins and brass screws, curling paper scraps,
-// threads hanging off the underside, a desk lamp's cone of light with dust
-// in it, and mugs, books and pencil pots far away in the room.
+// is the ground and everything on it is huge. A working desk is a mix of
+// kinds of everyday things (electronics, paper, drinks, stationery, light),
+// listed as recipes in `items` and scattered in the distance; the ground is
+// warm wood with a ruler's ticks, pushpins and brass screws, threads under
+// the shelf and a lamp's cone of light with dust in it.
 // A later stage is a new file like this one; nothing in code names the desk.
 // Distances in world pixels (48 px = 1 m). Colors sRGB 0..1. Re-read while the game runs.
 (
@@ -82,8 +83,6 @@
         kinds: [
             // A cable looping along the ceiling.
             (Span(reach: 300.0, sag: (24.0, 70.0), width: 2.8, color: (0.16, 0.14, 0.13), leaves: None), 0.35),
-            // A dangling string with a paper clip's links.
-            (Chain(length: (30.0, 110.0), link: 7.0, width: 1.6, color: (0.62, 0.62, 0.6), hook: 6.0), 0.25),
             // A desk lamp: its shade, bulb and a cone of warm light.
             (Light(length: (20.0, 70.0), cord: (0.16, 0.14, 0.13), cord_width: 2.2, shade: Some((16.0, (0.2, 0.36, 0.3))),
                    bulb: (4.5, 4.5, (1.0, 0.9, 0.55)), glow: (1.0, 0.9, 0.6, 0.32), glow_size: 130.0, cone: true, pulse: 0.03), 0.4),
@@ -103,36 +102,25 @@
         burst: (0.78, 0.24, 0.2), burst_points: 8, head: (0.95, 0.93, 0.88), picture: 0.78,
         arrow: (0.2, 0.15, 0.1), arrow_size: 0.5, number_size: 0.4,
     ),
-    // Far away across the room: pencil pots, mugs and stacks of books.
+    // Far across the desk, big and hazy, then nearer ones: things from a
+    // working day, each a recipe in `items` below.
     skyline: (
         layers: [
             (
                 color: (0.84, 0.78, 0.67),
-                parallax: 0.5,
-                lot: (80.0, 170.0),
-                gap: (16.0, 60.0),
-                structures: [
-                    (Tank(height: (110.0, 190.0), width: (70.0, 120.0), hoop_spacing: 30.0, hoop_width: 3.0, hoop: (0.93, 0.88, 0.78)), 0.3),
-                    (Stack(height: (200.0, 380.0), width: (24.0, 44.0), lip: 8.0), 0.2),
-                    (Tower(height: (160.0, 340.0), width: (60.0, 110.0), line: 3.0), 0.3),
-                    (Gap, 0.2),
-                ],
-                bridge_chance: 0.0,
-                bridge: Truss(depth: 16.0, line: 3.0),
-                spans: (0, 0),
-                span_height: (0.2, 0.4),
-                span_length: (400.0, 900.0),
-                span: Truss(depth: 24.0, line: 4.0),
-                column: Lattice(width: 20.0, line: 4.0),
-            ),
-            (
-                color: (0.78, 0.71, 0.6),
+                haze: 0.5,
+                // Far things look small.
+                scale: 0.55,
                 parallax: 0.25,
-                lot: (100.0, 200.0),
-                gap: (20.0, 70.0),
+                lot: (700.0, 1500.0),
+                gap: (20.0, 200.0),
                 structures: [
-                    (Tower(height: (240.0, 480.0), width: (90.0, 160.0), line: 3.0), 0.5),
-                    (Gap, 0.5),
+                    (Item(name: "monitor"), 0.3),
+                    (Item(name: "desk_lamp"), 0.15),
+                    (Item(name: "books"), 0.2),
+                    (Item(name: "keyboard"), 0.2),
+                    (Item(name: "papers"), 0.1),
+                    (Gap, 0.04),
                 ],
                 bridge_chance: 0.0,
                 bridge: Truss(depth: 16.0, line: 3.0),
@@ -142,6 +130,201 @@
                 span: Truss(depth: 28.0, line: 4.0),
                 column: Lattice(width: 20.0, line: 4.0),
             ),
+            (
+                color: (0.78, 0.71, 0.6),
+                haze: 0.1,
+                scale: 1.0,
+                parallax: 0.5,
+                lot: (450.0, 1300.0),
+                gap: (20.0, 160.0),
+                structures: [
+                    (Item(name: "mug"), 0.14),
+                    (Item(name: "mouse"), 0.1),
+                    (Item(name: "pencil_pot"), 0.1),
+                    (Item(name: "stapler"), 0.08),
+                    (Item(name: "sticky_notes"), 0.1),
+                    (Item(name: "bottle"), 0.08),
+                    (Item(name: "cables"), 0.08),
+                    (Item(name: "paperclip"), 0.08),
+                    (Item(name: "books"), 0.12),
+                    (Gap, 0.04),
+                ],
+                bridge_chance: 0.0,
+                bridge: Truss(depth: 16.0, line: 3.0),
+                spans: (0, 0),
+                span_height: (0.2, 0.4),
+                span_length: (400.0, 900.0),
+                span: Truss(depth: 24.0, line: 4.0),
+                column: Lattice(width: 20.0, line: 4.0),
+            ),
         ],
     ),
+
+    // Scenery items (see items.rs). Parts are in a unit box: x 0 left to 1
+    // right, y 0 bottom to 1 top; each drawn item picks one colour per slot.
+    // Sizes are px (Tar is about 58 px across, about a centimetre, so a mug
+    // is about 500 px tall). A new kind of clutter is a new entry here.
+    items: {
+        "monitor": (
+            category: "electronics", width: (1500.0, 2100.0), height: (1100.0, 1500.0),
+            colors: {
+                "stand": [(0.55, 0.56, 0.58, 1.0)],
+                "bezel": [(0.17, 0.18, 0.2, 1.0), (0.78, 0.79, 0.8, 1.0)],
+                "screen": [(0.16, 0.24, 0.38, 1.0), (0.12, 0.14, 0.18, 1.0)],
+                "text": [(0.62, 0.78, 0.95, 1.0), (0.55, 0.9, 0.6, 1.0)],
+                "panel": [(0.26, 0.34, 0.5, 1.0)],
+            },
+            parts: [
+                Rect(from: (0.32, 0.0), to: (0.68, 0.04), color: "stand", round: 0.5),
+                Rect(from: (0.45, 0.03), to: (0.55, 0.27), color: "stand"),
+                Rect(from: (0.0, 0.24), to: (1.0, 1.0), color: "bezel", round: 0.02),
+                Rect(from: (0.03, 0.28), to: (0.97, 0.96), color: "screen"),
+                Rect(from: (0.56, 0.5), to: (0.92, 0.9), color: "panel", round: 0.03),
+                Repeat(part: Rect(from: (0.08, 0.86), to: (0.4, 0.88), color: "text"),
+                       count: (5, 9), step: (0.0, -0.075), jitter: (0.06, 0.0)),
+            ],
+        ),
+        "keyboard": (
+            category: "electronics", width: (2100.0, 2700.0), height: (160.0, 230.0),
+            colors: {
+                "body": [(0.82, 0.82, 0.8, 1.0), (0.2, 0.2, 0.22, 1.0)],
+                "key": [(0.94, 0.94, 0.91, 1.0), (0.32, 0.32, 0.35, 1.0)],
+            },
+            parts: [
+                Poly(points: [(0.0, 0.0), (1.0, 0.0), (0.985, 0.46), (0.015, 0.46)], color: "body"),
+                Repeat(part: Repeat(part: Rect(from: (0.03, 0.48), to: (0.082, 0.62), color: "key", round: 0.2),
+                                    count: (14, 16), step: (0.062, 0.0)),
+                       count: (2, 3), step: (0.0, 0.17)),
+            ],
+        ),
+        "mouse": (
+            category: "electronics", width: (520.0, 680.0), height: (200.0, 260.0),
+            colors: {
+                "body": [(0.86, 0.86, 0.88, 1.0), (0.22, 0.22, 0.25, 1.0)],
+                "button": [(0.5, 0.5, 0.54, 1.0)],
+            },
+            parts: [
+                Rect(from: (0.0, 0.0), to: (1.0, 1.0), color: "body", round: 0.5),
+                Line(points: [(0.05, 0.58), (0.95, 0.58)], width: 0.012, color: "button"),
+                Line(points: [(0.5, 0.58), (0.5, 0.98)], width: 0.012, color: "button"),
+            ],
+        ),
+        "cables": (
+            category: "electronics", width: (500.0, 900.0), height: (120.0, 220.0),
+            colors: {"cable": [(0.16, 0.15, 0.15, 1.0), (0.85, 0.85, 0.82, 1.0)]},
+            parts: [
+                Line(points: [(0.0, 0.1), (0.2, 0.85), (0.4, 0.2), (0.6, 0.9), (0.8, 0.15), (1.0, 0.6)],
+                     width: 0.03, color: "cable"),
+            ],
+        ),
+        "books": (
+            category: "paper", width: (700.0, 1100.0), height: (300.0, 500.0),
+            colors: {
+                "cover": [(0.6, 0.2, 0.18, 1.0), (0.2, 0.4, 0.3, 1.0), (0.2, 0.3, 0.55, 1.0), (0.8, 0.62, 0.2, 1.0)],
+                "pages": [(0.96, 0.93, 0.84, 1.0)],
+            },
+            parts: [
+                Repeat(part: Rect(from: (0.0, 0.0), to: (1.0, 0.2), color: "cover", round: 0.1),
+                       count: (3, 5), step: (0.0, 0.2), jitter: (0.05, 0.0), recolor: true),
+                Repeat(part: Rect(from: (0.1, 0.04), to: (0.97, 0.16), color: "pages"),
+                       count: (3, 5), step: (0.0, 0.2)),
+            ],
+        ),
+        "papers": (
+            category: "paper", width: (700.0, 1000.0), height: (120.0, 200.0),
+            colors: {"sheet": [(0.97, 0.96, 0.92, 1.0)], "edge": [(0.8, 0.78, 0.72, 1.0)]},
+            parts: [
+                Repeat(part: Rect(from: (0.0, 0.0), to: (1.0, 0.1), color: "sheet"),
+                       count: (6, 9), step: (0.0, 0.1), jitter: (0.03, 0.0)),
+                Line(points: [(0.0, 0.0), (1.0, 0.0)], width: 0.006, color: "edge"),
+            ],
+        ),
+        "sticky_notes": (
+            category: "paper", width: (260.0, 360.0), height: (260.0, 360.0),
+            colors: {
+                "note": [(1.0, 0.93, 0.5, 1.0), (0.98, 0.7, 0.75, 1.0), (0.7, 0.92, 0.8, 1.0)],
+                "ink": [(0.3, 0.25, 0.2, 1.0)],
+                "shade": [(0.0, 0.0, 0.0, 0.12)],
+            },
+            parts: [
+                Rect(from: (0.0, 0.0), to: (1.0, 0.92), color: "note", round: 0.02),
+                Poly(points: [(0.78, 0.0), (1.0, 0.0), (1.0, 0.22)], color: "shade"),
+                Repeat(part: Rect(from: (0.1, 0.72), to: (0.85, 0.75), color: "ink"),
+                       count: (3, 4), step: (0.0, -0.15), jitter: (0.06, 0.0)),
+            ],
+        ),
+        "mug": (
+            category: "drink", width: (380.0, 480.0), height: (420.0, 560.0),
+            colors: {
+                "mug": [(0.95, 0.95, 0.92, 1.0), (0.78, 0.3, 0.25, 1.0), (0.25, 0.4, 0.55, 1.0)],
+                "coffee": [(0.26, 0.15, 0.1, 1.0)],
+                "steam": [(1.0, 1.0, 1.0, 0.7)],
+            },
+            parts: [
+                Line(points: [(0.78, 0.7), (0.98, 0.7), (0.98, 0.22), (0.78, 0.22)], width: 0.1, color: "mug"),
+                Rect(from: (0.0, 0.0), to: (0.8, 0.82), color: "mug", round: 0.08),
+                Rect(from: (0.05, 0.75), to: (0.75, 0.82), color: "coffee"),
+                Repeat(part: Line(points: [(0.25, 0.88), (0.31, 0.93), (0.25, 0.98)], width: 0.025, color: "steam"),
+                       count: (2, 3), step: (0.15, 0.0)),
+            ],
+        ),
+        "bottle": (
+            category: "drink", width: (200.0, 260.0), height: (560.0, 760.0),
+            colors: {
+                "glass": [(0.55, 0.78, 0.85, 1.0), (0.45, 0.6, 0.4, 1.0)],
+                "cap": [(0.2, 0.2, 0.22, 1.0)],
+                "label": [(0.97, 0.96, 0.9, 1.0)],
+            },
+            parts: [
+                Rect(from: (0.05, 0.0), to: (0.95, 0.7), color: "glass", round: 0.2),
+                Rect(from: (0.3, 0.66), to: (0.7, 0.92), color: "glass", round: 0.2),
+                Rect(from: (0.28, 0.92), to: (0.72, 1.0), color: "cap"),
+                Rect(from: (0.05, 0.2), to: (0.95, 0.5), color: "label"),
+            ],
+        ),
+        "pencil_pot": (
+            category: "stationery", width: (260.0, 340.0), height: (380.0, 520.0),
+            colors: {
+                "pencil": [(0.95, 0.75, 0.2, 1.0), (0.8, 0.25, 0.22, 1.0), (0.25, 0.45, 0.7, 1.0), (0.3, 0.3, 0.32, 1.0)],
+                "pot": [(0.45, 0.45, 0.5, 1.0), (0.7, 0.4, 0.3, 1.0)],
+            },
+            parts: [
+                Repeat(part: Line(points: [(0.24, 0.4), (0.24, 0.88)], width: 0.05, color: "pencil"),
+                       count: (4, 6), step: (0.1, 0.0), jitter: (0.0, 0.08), recolor: true),
+                Rect(from: (0.1, 0.0), to: (0.9, 0.52), color: "pot", round: 0.1),
+            ],
+        ),
+        "stapler": (
+            category: "stationery", width: (500.0, 650.0), height: (160.0, 220.0),
+            colors: {
+                "body": [(0.78, 0.22, 0.2, 1.0), (0.2, 0.2, 0.22, 1.0), (0.5, 0.52, 0.56, 1.0)],
+                "base": [(0.15, 0.15, 0.16, 1.0)],
+            },
+            parts: [
+                Poly(points: [(0.0, 0.3), (1.0, 0.3), (0.92, 0.95), (0.05, 0.8)], color: "body"),
+                Rect(from: (0.0, 0.0), to: (1.0, 0.34), color: "base", round: 0.2),
+            ],
+        ),
+        "paperclip": (
+            category: "stationery", width: (100.0, 140.0), height: (240.0, 320.0),
+            colors: {"wire": [(0.62, 0.64, 0.68, 1.0)]},
+            parts: [
+                Line(points: [(0.2, 0.05), (0.2, 0.8), (0.5, 0.98), (0.8, 0.8), (0.8, 0.12), (0.5, 0.12), (0.5, 0.7)],
+                     width: 0.09, color: "wire"),
+            ],
+        ),
+        "desk_lamp": (
+            category: "light", width: (600.0, 800.0), height: (1000.0, 1300.0),
+            colors: {
+                "metal": [(0.2, 0.36, 0.3, 1.0), (0.2, 0.2, 0.22, 1.0)],
+                "bulb": [(1.0, 0.92, 0.6, 1.0)],
+            },
+            parts: [
+                Rect(from: (0.1, 0.0), to: (0.55, 0.05), color: "metal", round: 0.5),
+                Line(points: [(0.32, 0.05), (0.22, 0.5), (0.5, 0.85)], width: 0.035, color: "metal"),
+                Poly(points: [(0.45, 0.96), (0.85, 0.9), (1.0, 0.68), (0.4, 0.78)], color: "metal"),
+                Ellipse(center: (0.7, 0.72), radii: (0.07, 0.04), color: "bulb"),
+            ],
+        ),
+    },
 )

@@ -8,6 +8,7 @@
 
 use bevy::prelude::Vec2;
 use serde::Deserialize;
+use tarborn_sim::critters::CritterEvent;
 use tarborn_sim::{Event, Sim};
 
 /// One thing that happened, by name. The name is `Event::name()` for
@@ -46,13 +47,28 @@ impl Moment {
 }
 
 /// The moment an event is: named by `Event::name()`. A move carries its
-/// launch speed. Events nobody listens for yet fall through unnamed in the
-/// listeners' files, so they are simply silent.
+/// launch speed, and its rung as `power` (0 for a miss, 1 for the best rung
+/// of its ladder), so a listener can make a better timed move stronger. A
+/// critter's event carries where the critter was. Events a listener has no
+/// row for are simply silent there.
 pub fn moment(event: &Event, _sim: &Sim) -> Moment {
     let named = Moment::new(&event.name().0);
     match event {
         Event::Move(m) => Moment {
             speed: Some(m.launch.velocity.length()),
+            power: if m.rung.of == 0 {
+                0.0
+            } else {
+                m.rung.index as f32 / m.rung.of as f32
+            },
+            ..named
+        },
+        Event::Critter(
+            CritterEvent::KnockedOut { at, .. }
+            | CritterEvent::GotUp { at, .. }
+            | CritterEvent::Died { at, .. },
+        ) => Moment {
+            at: Some(*at),
             ..named
         },
         _ => named,
@@ -80,11 +96,6 @@ impl Amount {
             + self.per_damage * moment.damage
     }
 }
-
-/// Every name a listener's file may use: the events with a row so far (W7
-/// extends the list as the other workstreams add theirs) and the game's own.
-#[cfg(test)]
-pub const NAMES: &[&str] = &["Move.Jump", "death"];
 
 /// One event of every kind, for tests that must cover the whole vocabulary.
 #[cfg(test)]
@@ -177,14 +188,21 @@ pub mod samples {
 
 #[cfg(test)]
 mod tests {
-    use super::NAMES;
+    use super::samples::every_event;
 
-    fn known<'a>(file: &str, names: impl IntoIterator<Item = &'a String>) {
-        for name in names {
-            assert!(
-                NAMES.contains(&name.as_str()),
-                "{file}: no moment is called {name:?}"
-            );
+    /// Every name a listener's file may use: the simulation's events and
+    /// the game's own.
+    fn names() -> Vec<String> {
+        let sim = Sim::new(Level::default(), bevy::prelude::Vec2::ZERO);
+        let mut names: Vec<String> = every_event().iter().map(|e| moment(e, &sim).name).collect();
+        names.push("death".into());
+        names
+    }
+
+    fn known<'a>(file: &str, rows: impl IntoIterator<Item = &'a String>) {
+        let names = names();
+        for name in rows {
+            assert!(names.contains(name), "{file}: no moment is called {name:?}");
         }
     }
 
@@ -202,14 +220,6 @@ mod tests {
     }
 
     #[test]
-    fn every_moment_makes_a_sound() {
-        let sfx = crate::audio::CueParams::from_ron(crate::audio::BUILT_IN).unwrap();
-        for name in NAMES {
-            assert!(sfx.moments.contains_key(*name), "sfx.ron: {name} is silent");
-        }
-    }
-
-    #[test]
     fn the_camera_file_matches_the_built_in_camera() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../camera.ron");
         let text = std::fs::read_to_string(path).unwrap();
@@ -219,7 +229,7 @@ mod tests {
 
     // ---- W7: every event is a moment with a sound, or an explicit silence ----
 
-    use super::samples::{KINDS, a_move, every_event, position};
+    use super::samples::{KINDS, a_move, position};
     use super::{Moment, moment};
     use tarborn_sfx::Library;
     use tarborn_sim::ladder::Rung;
@@ -238,7 +248,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W7.1"]
     fn every_event_has_a_sound_or_an_explicit_silence() {
         let sfx = crate::audio::CueParams::from_ron(crate::audio::BUILT_IN).unwrap();
         let library = Library::from_ron(crate::audio::BUILT_IN).unwrap();
@@ -259,7 +268,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W7.2"]
     fn a_better_rung_is_a_stronger_moment() {
         let sim = the_sim();
         for kind in [
@@ -280,7 +288,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W7.3"]
     fn ignite_knockout_cling_and_kick_make_a_sound() {
         let sfx = crate::audio::CueParams::from_ron(crate::audio::BUILT_IN).unwrap();
         for name in [
@@ -300,7 +307,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W7.4"]
     fn a_critter_moment_knows_where_it_happened() {
         let sim = the_sim();
         let events = every_event();

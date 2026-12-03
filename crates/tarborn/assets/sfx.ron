@@ -66,9 +66,48 @@
         // it sounds where it happens, quieter far from the blob. landing: it
         // is the blob touching down, so no landing sound plays too.
         moments: {
+            // Every event the simulation announces has a row: a sound, or
+            // sound: "" for an explicit silence. A move's rung (0 a miss,
+            // 1 the best its ladder has) is its charge, so a better timed
+            // move sounds bigger.
+
+            // Moves.
+            "Move.Roll": (sound: "", intensity: (), heard_at: false, landing: false),
+            "Move.Hop": (sound: "hop", intensity: (base: 0.4, per_speed: 0.03), heard_at: false, landing: false),
             "Move.Jump": (sound: "jump", intensity: (base: 1.0), heard_at: false, landing: false),
+            "Move.HighJump": (sound: "launch", intensity: (base: 0.7, per_power: 0.3), heard_at: false, landing: false),
+            "Move.PinballBounce": (sound: "pogo", intensity: (base: 1.0), heard_at: false, landing: true),
+            "Move.TimedBounce": (sound: "bounce", intensity: (base: 0.5, per_power: 0.5), heard_at: false, landing: true),
+            "Move.ShrinkBounce": (sound: "launch", intensity: (base: 0.6, per_power: 0.4), heard_at: false, landing: true),
+            "Move.Cling": (sound: "cling", intensity: (base: 0.4, per_speed: 0.04), heard_at: false, landing: true),
+            "Move.WallKick": (sound: "kick", intensity: (base: 0.3, per_power: 0.7), heard_at: false, landing: false),
+            "Move.CeilingKick": (sound: "kick", intensity: (base: 0.3, per_power: 0.7), heard_at: false, landing: false),
+            "Move.ShrinkKick": (sound: "kick", intensity: (base: 0.6, per_power: 0.4), heard_at: false, landing: false),
+            "Move.Lunge": (sound: "lunge", intensity: (base: 1.0), heard_at: false, landing: false),
+            "Move.Slam": (sound: "slam", intensity: (per_speed: 0.04), heard_at: false, landing: true),
+
+            // Hits.
+            "Hit.Landed": (sound: "impact", intensity: (base: 0.9), heard_at: false, landing: false),
+            "Hit.Shrugged": (sound: "block", intensity: (base: 1.0), heard_at: false, landing: false),
+            "Hit.Bumped": (sound: "impact", intensity: (base: 0.3), heard_at: false, landing: false),
+
+            // Critters, heard where they are.
+            "Critter.KnockedOut": (sound: "knockout", intensity: (base: 1.0), heard_at: true, landing: false),
+            "Critter.GotUp": (sound: "", intensity: (), heard_at: false, landing: false),
+            "Critter.Died": (sound: "kill", intensity: (base: 1.0), heard_at: true, landing: false),
+
+            // The world and the flame.
+            "World.Ignited": (sound: "ignite", intensity: (base: 1.0), heard_at: false, landing: false),
+            "World.BurnedOut": (sound: "", intensity: (), heard_at: false, landing: false),
+            "World.Reset": (sound: "death", intensity: (base: 1.0), heard_at: false, landing: false),
+            "Fuel.Full": (sound: "fuel_full", intensity: (base: 1.0), heard_at: false, landing: false),
+
+            // The game's own.
             "death": (sound: "death", intensity: (base: 1.0), heard_at: false, landing: false),
         },
+
+        // The sound each link of the chain adds, climbing with the chain.
+        chain_sound: "chain_link",
     ),
 
     sounds: {
@@ -145,19 +184,6 @@
             ],
         ),
 
-        // Shrink: Grip goes down; the tar tightens. Quiet, short.
-        "shrink": (
-            volume: 0.3,
-            pitch_jitter: 0.8,
-            cooldown: 0.05,
-            layers: [
-                (wave: Sine, freq: 420, freq_end: 190, decay: 0.07, decay_curve: 1.5),
-                (wave: Noise, freq: 6000, gain: 0.3,
-                 lowpass: 1800, lowpass_end: 600, resonance: 0.7,
-                 decay: 0.05, seed: 8),
-            ],
-        ),
-
         // Lunge: a quick whoosh toward the target.
         "lunge": (
             volume: 0.75,
@@ -168,16 +194,6 @@
                  attack: 0.03, decay: 0.16, decay_curve: 1.4, seed: 9),
                 (wave: Sine, freq: 300, freq_end: 600, gain: 0.25,
                  attack: 0.01, decay: 0.1),
-            ],
-        ),
-
-        "slam_start": (
-            volume: 0.45,
-            layers: [
-                (wave: Noise, freq: 12000,
-                 lowpass: 3000, lowpass_end: 600, resonance: 0.5,
-                 attack: 0.02, hold: 0.05, decay: 0.15, seed: 10),
-                (wave: Sine, freq: 500, freq_end: 160, gain: 0.3, decay: 0.15),
             ],
         ),
 
@@ -235,25 +251,6 @@
             ],
         ),
 
-        // A slam landing right on an enemy: the impact, bigger and lower.
-        "impact_heavy": (
-            volume: 0.7,
-            pitch_jitter: 0.8,
-            intensity_volume: (0.7, 1.0),
-            intensity_pitch: (1.0, 0.8),
-            layers: [
-                (wave: Noise, freq: 22000, gain: 0.7, highpass: 1500,
-                 decay: 0.02, seed: 15),
-                (wave: Sine, freq: 150, freq_end: 40, slide_time: 0.12,
-                 decay: 0.3, decay_curve: 2.0, punch: 1.2, drive: 2.5),
-                (wave: Saw, freq: 70, freq_end: 45, gain: 0.25,
-                 lowpass: 600, lowpass_end: 150, decay: 0.25, decay_curve: 1.5),
-                (wave: Noise, freq: 5000, gain: 0.6,
-                 lowpass: 2500, lowpass_end: 250, resonance: 0.4,
-                 decay: 0.22, decay_curve: 1.6, seed: 16),
-            ],
-        ),
-
         // Pogo: bouncing off an enemy. A light hit plus a springy rise.
         "pogo": (
             volume: 0.7,
@@ -298,192 +295,119 @@
             ],
         ),
 
-        // Grab: sticking onto an enemy. Thicker than "stick".
-        "grab": (
+        // ---- Hopping, clinging, kicking ---------------------------------
+
+        // Hop: a small bloop, lighter than a jump. Speed = intensity.
+        "hop": (
             volume: 0.4,
-            pitch_jitter: 1.0,
-            layers: [
-                (wave: Noise, freq: 9000,
-                 lowpass: 2500, lowpass_end: 250, resonance: 0.88,
-                 attack: 0.003, decay: 0.2, decay_curve: 1.2, seed: 20),
-                (wave: Sine, freq: 200, freq_end: 85, gain: 0.7,
-                 decay: 0.12, decay_curve: 1.6, punch: 0.6),
-            ],
-        ),
-
-        "throw": (
-            volume: 0.85,
+            pitch_jitter: 1.2,
+            volume_jitter: 0.1,
             intensity_volume: (0.6, 1.0),
-            intensity_pitch: (0.9, 1.15),
+            intensity_pitch: (0.9, 1.2),
+            cooldown: 0.03,
             layers: [
-                (wave: Noise, freq: 14000,
-                 lowpass: 600, lowpass_end: 4500, highpass: 250, resonance: 0.6,
-                 attack: 0.02, decay: 0.22, decay_curve: 1.3, seed: 21),
-                (wave: Sine, freq: 160, freq_end: 380, gain: 0.35, decay: 0.12),
+                (wave: Sine, freq: 220, freq_end: 420, slide_time: 0.05,
+                 attack: 0.003, decay: 0.07, decay_curve: 1.8, punch: 0.3),
+                (wave: Noise, freq: 9000, gain: 0.25,
+                 lowpass: 2400, lowpass_end: 800, resonance: 0.5,
+                 decay: 0.03, decay_curve: 2.0, seed: 21),
             ],
         ),
 
-        "drop": (
-            volume: 0.35,
-            layers: [
-                (wave: Noise, freq: 6000,
-                 lowpass: 1500, lowpass_end: 400, resonance: 0.6,
-                 decay: 0.08, seed: 22),
-            ],
-        ),
-
-        // An attack passing through the shrunk blob.
-        "dodge": (
-            volume: 0.7,
-            pitch_jitter: 1.0,
-            layers: [
-                (wave: Noise, freq: 16000, highpass: 1200, highpass_end: 3500,
-                 lowpass: 6000, attack: 0.02, decay: 0.12, seed: 23),
-                (wave: Sine, freq: 900, freq_end: 1400, gain: 0.2, decay: 0.08),
-            ],
-        ),
-
-        // ---- Enemies ---------------------------------------------------
-        // Telegraphs are timed to each enemy's windup (see enemy.rs) and are
-        // cut short if the windup is interrupted. Keep each length (attack +
-        // hold + decay) close to the windup it announces.
-
-        // Guard windup (0.45 s): a rising metallic scrape, then the swing.
-        "guard_windup": (
-            volume: 0.5,
-            layers: [
-                (wave: Saw, freq: 260, freq_end: 640, slide_time: 0.42,
-                 lowpass: 900, lowpass_end: 3000, highpass: 200, resonance: 0.7,
-                 attack: 0.3, hold: 0.1, decay: 0.05),
-                (wave: Noise, freq: 3000, gain: 0.25, lowpass: 1500, lowpass_end: 4000,
-                 attack: 0.35, decay: 0.1, seed: 24),
-            ],
-        ),
-        "guard_strike": (
-            volume: 0.7,
-            pitch_jitter: 0.8,
-            layers: [
-                (wave: Noise, freq: 14000,
-                 lowpass: 4000, lowpass_end: 800, highpass: 300, resonance: 0.5,
-                 attack: 0.01, decay: 0.15, seed: 25),
-            ],
-        ),
-
-        // Grub windup: a tiny squeak. Grubs barely fight.
-        "grub_windup": (
-            volume: 0.3,
-            layers: [
-                (wave: Square, freq: 900, freq_end: 1400, duty: 0.25,
-                 lowpass: 3000, attack: 0.02, decay: 0.1),
-            ],
-        ),
-
-        // Spitter windup (0.6 s): a gurgle building in its throat.
-        "spitter_windup": (
-            volume: 0.5,
-            layers: [
-                (wave: Sine, freq: 140, freq_end: 320, slide_time: 0.55,
-                 vibrato_depth: 3.0, vibrato_rate: 13,
-                 attack: 0.45, hold: 0.1, decay: 0.05, drive: 1.0),
-                (wave: Noise, freq: 500, freq_end: 1500, gain: 0.5,
-                 lowpass: 400, lowpass_end: 2200, resonance: 0.8,
-                 attack: 0.4, hold: 0.15, decay: 0.05, seed: 26),
-            ],
-        ),
-        // The spit leaving: a wet "ptoo".
-        "spitter_strike": (
-            volume: 0.6,
-            pitch_jitter: 1.0,
+        // Cling: tar meeting a wall or ceiling and holding. A wet, sucking
+        // squelch. Arrival speed = intensity.
+        "cling": (
+            volume: 0.42,
+            pitch_jitter: 1.5,
+            volume_jitter: 0.15,
+            intensity_volume: (0.5, 1.0),
+            intensity_pitch: (1.2, 0.9),
+            cooldown: 0.08,
             layers: [
                 (wave: Noise, freq: 10000,
-                 lowpass: 3500, lowpass_end: 600, resonance: 0.8,
-                 decay: 0.1, decay_curve: 1.5, seed: 27),
-                (wave: Sine, freq: 420, freq_end: 180, gain: 0.5, decay: 0.08, punch: 0.5),
+                 lowpass: 2800, lowpass_end: 450, resonance: 0.85,
+                 attack: 0.003, decay: 0.2, decay_curve: 1.2, seed: 22),
+                (wave: Triangle, freq: 200, freq_end: 360, delay: 0.04,
+                 gain: 0.3, attack: 0.03, decay: 0.12, lowpass: 900),
             ],
         ),
 
-        // Skitter windup (0.25 s): a fast insect chitter.
-        "skitter_windup": (
-            volume: 0.4,
+        // Kick: the tar peeling off and shoving away. A snap, then a rising
+        // pop. The better the timing, the higher and louder.
+        "kick": (
+            volume: 0.65,
+            pitch_jitter: 0.6,
+            intensity_volume: (0.55, 1.1),
+            intensity_pitch: (0.85, 1.35),
+            cooldown: 0.05,
             layers: [
-                (wave: Square, freq: 1700, freq_end: 2300, duty: 0.3,
-                 vibrato_depth: 5.0, vibrato_rate: 38, lowpass: 5000, highpass: 600,
-                 attack: 0.02, hold: 0.18, decay: 0.05),
+                (wave: Noise, freq: 16000, gain: 0.6, highpass: 1500,
+                 decay: 0.02, decay_curve: 2.0, seed: 23),
+                (wave: Sine, freq: 150, freq_end: 560, slide_time: 0.08,
+                 attack: 0.002, decay: 0.16, decay_curve: 1.6, punch: 0.7, drive: 0.6),
+                (wave: Triangle, freq: 400, freq_end: 900, delay: 0.03,
+                 gain: 0.25, decay: 0.1, lowpass: 3000),
             ],
         ),
-        "skitter_strike": (
-            volume: 0.8,
+
+        // ---- Flame and the chain -----------------------------------------
+
+        // Ignite: something catches. A soft whoomph over crackle.
+        "ignite": (
+            volume: 0.55,
+            pitch_jitter: 1.0,
             layers: [
-                (wave: Noise, freq: 18000, highpass: 1500, lowpass: 7000, lowpass_end: 2500,
-                 attack: 0.005, decay: 0.12, seed: 28),
+                (wave: Noise, freq: 6000, lowpass: 400, lowpass_end: 2600,
+                 resonance: 0.3, attack: 0.04, decay: 0.28, decay_curve: 1.3, seed: 24),
+                (wave: Noise, freq: 20000, gain: 0.4, highpass: 4000,
+                 delay: 0.05, attack: 0.01, decay: 0.2, decay_curve: 3.0, seed: 25),
+                (wave: Sine, freq: 90, freq_end: 150, gain: 0.5, decay: 0.18),
             ],
         ),
-        // A skitter hopping out of a lunge.
-        "evade": (
+
+        // Chain link: a bright blip that climbs a whole octave as the chain
+        // fills, like a fighting game's combo counter. Fullness = intensity.
+        "chain_link": (
             volume: 0.35,
-            pitch_jitter: 1.5,
+            max_voices: 3,
+            intensity_volume: (0.7, 1.0),
+            intensity_pitch: (0.8, 2.0),
             layers: [
-                (wave: Square, freq: 1500, freq_end: 2600, duty: 0.3,
-                 lowpass: 5000, decay: 0.07),
+                (wave: Square, freq: 660, duty: 0.25, gain: 0.5,
+                 attack: 0.002, decay: 0.09, decay_curve: 2.0),
+                (wave: Triangle, freq: 1320, gain: 0.35, delay: 0.035,
+                 attack: 0.002, decay: 0.12, decay_curve: 1.8),
             ],
         ),
 
-        // Brute windup (0.9 s): a low growl rising into the slam.
-        "brute_windup": (
-            volume: 0.5,
+        // The meter just reached full: a short rising chime.
+        "fuel_full": (
+            volume: 0.45,
             layers: [
-                (wave: Saw, freq: 48, freq_end: 92, slide_time: 0.85,
-                 lowpass: 250, lowpass_end: 1100, resonance: 0.6,
-                 attack: 0.6, hold: 0.25, decay: 0.05, drive: 2.0),
-                (wave: Noise, freq: 400, gain: 0.35, lowpass: 300, lowpass_end: 900,
-                 attack: 0.7, hold: 0.15, decay: 0.05, seed: 29),
+                (wave: Triangle, freq: 523, gain: 0.6, decay: 0.25, decay_curve: 1.4),
+                (wave: Triangle, freq: 784, gain: 0.5, delay: 0.08, decay: 0.3, decay_curve: 1.4),
+                (wave: Triangle, freq: 1046, gain: 0.45, delay: 0.16, decay: 0.45, decay_curve: 1.4),
             ],
         ),
-        // The brute's ground slam going off.
-        "quake": (
-            volume: 0.75,
-            layers: [
-                (wave: Sine, freq: 90, freq_end: 28, slide_time: 0.3,
-                 decay: 0.6, decay_curve: 1.6, punch: 1.0, drive: 2.0),
-                (wave: Noise, freq: 3000, gain: 0.7,
-                 lowpass: 1200, lowpass_end: 90, decay: 0.55, decay_curve: 1.4, seed: 30),
-                (wave: Noise, freq: 20000, gain: 0.4, highpass: 2000, decay: 0.03, seed: 31),
-            ],
-        ),
-        // A brute eating a grub.
-        "eaten": (
+
+        // ---- Critters ------------------------------------------------------
+
+        // Knockout: a dull thump and a dizzy wobble. Quiet next to a kill:
+        // the critter will get up.
+        "knockout": (
             volume: 0.6,
+            pitch_jitter: 1.0,
             layers: [
-                (wave: Sine, freq: 260, freq_end: 70, decay: 0.25, vibrato_depth: 2.0,
-                 vibrato_rate: 9, drive: 1.0),
-                (wave: Noise, freq: 2000, gain: 0.4, lowpass: 900, lowpass_end: 200,
-                 resonance: 0.8, decay: 0.3, seed: 32),
+                (wave: Sine, freq: 200, freq_end: 60, slide_time: 0.1,
+                 decay: 0.18, decay_curve: 2.0, punch: 0.9, drive: 1.2),
+                (wave: Triangle, freq: 480, freq_end: 300, delay: 0.08,
+                 gain: 0.3, decay: 0.3, vibrato_depth: 1.5, vibrato_rate: 9,
+                 lowpass: 1800),
             ],
         ),
 
-        // Any enemy startled: a short alert blip.
-        "surprised": (
-            volume: 0.35,
-            pitch_jitter: 0.5,
-            cooldown: 0.1,
-            layers: [
-                (wave: Square, freq: 660, duty: 0.25, lowpass: 3500, decay: 0.05),
-                (wave: Square, freq: 990, duty: 0.25, lowpass: 3500, delay: 0.05,
-                 decay: 0.08),
-            ],
-        ),
+        // ---- Tar ------------------------------------------------------------
 
-        // ---- The player's state and the arena --------------------------
-
-        "hurt": (
-            volume: 0.6,
-            layers: [
-                (wave: Square, freq: 330, freq_end: 110, duty: 0.4, duty_end: 0.15,
-                 lowpass: 2200, decay: 0.25, punch: 0.5, drive: 0.8),
-                (wave: Noise, freq: 8000, gain: 0.4, lowpass: 3000, lowpass_end: 500,
-                 decay: 0.15, seed: 33),
-            ],
-        ),
         "death": (
             volume: 0.6,
             layers: [
@@ -491,31 +415,6 @@
                  resonance: 0.5, hold: 0.1, decay: 0.7, drive: 1.0),
                 (wave: Noise, freq: 5000, gain: 0.5, lowpass: 2500, lowpass_end: 150,
                  resonance: 0.8, decay: 0.6, seed: 34),
-            ],
-        ),
-        "heal": (
-            volume: 0.45,
-            layers: [
-                (wave: Triangle, freq: 523, arp_time: 0.06, arp_ratio: 1.5,
-                 hold: 0.12, decay: 0.12),
-            ],
-        ),
-        "wave": (
-            volume: 0.5,
-            layers: [
-                (wave: Saw, freq: 110, lowpass: 500, lowpass_end: 1200,
-                 attack: 0.08, hold: 0.25, decay: 0.3),
-                (wave: Saw, freq: 165, gain: 0.6, lowpass: 600, lowpass_end: 1400,
-                 attack: 0.1, hold: 0.25, decay: 0.3),
-            ],
-        ),
-        "cleared": (
-            volume: 0.5,
-            layers: [
-                (wave: Square, freq: 392, duty: 0.25, lowpass: 3000,
-                 arp_time: 0.1, arp_ratio: 1.26, hold: 0.2, decay: 0.1),
-                (wave: Square, freq: 784, duty: 0.25, lowpass: 3000, delay: 0.3,
-                 hold: 0.15, decay: 0.4),
             ],
         ),
     },

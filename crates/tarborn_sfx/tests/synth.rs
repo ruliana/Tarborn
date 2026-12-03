@@ -175,7 +175,7 @@ fn typos_in_a_layer_are_errors() {
 #[test]
 fn the_game_sound_file_parses_and_every_sound_is_audible() {
     let lib = Library::from_ron(include_str!("../../tarborn/assets/sfx.ron")).unwrap();
-    assert!(lib.sounds.len() > 20);
+    assert!(lib.sounds.len() > 10);
     for (name, sfx) in &lib.sounds {
         let s = sfx.render(RATE);
         assert!(!s.is_empty(), "{name} is empty");

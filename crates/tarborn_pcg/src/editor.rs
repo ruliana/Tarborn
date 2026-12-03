@@ -663,6 +663,18 @@ impl Editor {
         false
     }
 
+    /// Moves the solid under `at` `by` steps in depth among the ground:
+    /// positive is forward (in front of what it overlaps), negative back.
+    /// The order the ground is placed in is its depth order, so this moves
+    /// the feature in the list, passing over spikes, water and the like.
+    /// Refused where there is no ground under `at` or when it can go no
+    /// further. One undo step.
+    pub fn move_solid(&mut self, at: Vec2, by: i32) -> bool {
+        // W9.9 PR B
+        let _ = (self, at, by);
+        false
+    }
+
     /// Takes the paint off the ground under `at`, so it is dressed again: every
     /// paint of exactly that solid's shape goes. Refused where there is no
     /// ground or nothing painted on it.

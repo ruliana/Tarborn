@@ -736,3 +736,61 @@ fn unpainting_ground_takes_every_paint_of_its_shape_off_and_leaves_free_boxes() 
     assert!(!e.unpaint_solid(V(6.0, 2.5)), "nothing left to take off");
     assert!(!e.unpaint_solid(V(12.0, 6.0)), "no ground there");
 }
+
+// ----- depth -----
+
+/// The ground boxes in depth order, back to front.
+fn boxes(e: &Editor) -> Vec<Shape> {
+    e.chunk.solids.iter().skip(2).cloned().collect()
+}
+
+fn two_overlapping() -> (Editor, Shape, Shape) {
+    let mut e = blank();
+    e.paint_box(V(5.0, 2.0), V(9.0, 4.0));
+    e.paint_box(V(7.0, 3.0), V(11.0, 5.0));
+    let (a, b) = (
+        Shape::Rect(V(5.0, 2.0), V(9.0, 4.0)),
+        Shape::Rect(V(7.0, 3.0), V(11.0, 5.0)),
+    );
+    assert_eq!(boxes(&e), vec![a.clone(), b.clone()]);
+    (e, a, b)
+}
+
+#[test]
+#[ignore = "W9.9"]
+fn the_front_solid_can_be_sent_back_and_brought_forward_again() {
+    let (mut e, a, b) = two_overlapping();
+    // Where they overlap the front one is picked.
+    assert!(e.move_solid(V(8.0, 3.5), -1));
+    assert_eq!(boxes(&e), vec![b.clone(), a.clone()]);
+    assert!(e.move_solid(V(8.0, 3.5), 1));
+    assert_eq!(boxes(&e), vec![a, b]);
+}
+
+#[test]
+#[ignore = "W9.9"]
+fn a_solid_cannot_go_past_the_ends_and_undo_puts_it_back() {
+    let (mut e, a, b) = two_overlapping();
+    assert!(!e.move_solid(V(8.0, 3.5), 1), "already in front");
+    assert!(e.move_solid(V(8.0, 3.5), -1));
+    assert!(e.undo());
+    assert_eq!(boxes(&e), vec![a, b]);
+}
+
+#[test]
+#[ignore = "W9.9"]
+fn depth_ignores_what_is_not_ground_and_air_moves_nothing() {
+    let mut e = blank();
+    e.paint_box(V(5.0, 2.0), V(9.0, 4.0));
+    e.add_water(V(14.0, 2.0), V(16.0, 3.0));
+    e.paint_box(V(7.0, 3.0), V(11.0, 5.0));
+    assert!(e.move_solid(V(8.0, 3.5), -1));
+    assert_eq!(
+        boxes(&e),
+        vec![
+            Shape::Rect(V(7.0, 3.0), V(11.0, 5.0)),
+            Shape::Rect(V(5.0, 2.0), V(9.0, 4.0)),
+        ]
+    );
+    assert!(!e.move_solid(V(20.0, 8.0), 1), "no ground there");
+}

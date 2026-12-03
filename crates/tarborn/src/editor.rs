@@ -855,6 +855,16 @@ fn editor_input(
                 s.gate = cycle(s.gate, s.ui.gates.len(), back);
             }
         }
+        // Depth: PageUp brings the solid under the pointer forward, PageDown
+        // sends it back, past whatever it overlaps.
+        for (key, by) in [(KeyCode::PageUp, 1), (KeyCode::PageDown, -1)] {
+            if keys.just_pressed(key)
+                && let Some(p) = s.cursor
+                && !s.editor.move_solid(p, by)
+            {
+                s.status = "No solid there to move any further".to_string();
+            }
+        }
         if keys.just_pressed(KeyCode::KeyF) || keys.just_pressed(KeyCode::Home) {
             s.frame(size);
         }

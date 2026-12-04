@@ -25,16 +25,17 @@ pub const MAX_SEED: u64 = 999_999_999_999;
 /// Tunables for the run loop, from `assets/run.ron`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct RunParams {
-    /// The stages of a run, in order. A stage is a line of chunks: the paths
-    /// of chunk files (relative to `assets/chunks/`, no extension), played
-    /// one after the other.
+    /// The stages of a run, in order, by id: each is a stage file
+    /// (`assets/stages/<id>.stage.ron`), the one place that lists its chunks.
+    #[serde(rename = "stages")]
+    pub stage_ids: Vec<String>,
+    /// The chunks of each stage, in order: the paths of chunk files
+    /// (relative to `assets/chunks/`, no extension), played one after the
+    /// other. Read from the stage files, never from `run.ron`.
+    #[serde(skip)]
     pub stages: Vec<Vec<String>>,
     /// The debug rooms on the start menu: (room id, label).
     pub rooms: Vec<(String, String)>,
-    /// How far inside the exit socket the blob must get, in metres.
-    pub exit_depth: f32,
-    /// How thick the walls that close a stage's other openings are, in metres.
-    pub seal_thickness: f32,
     /// Seconds to fade out after reaching a stage's exit, and to fade in.
     pub fade_out: f32,
     pub fade_in: f32,
@@ -56,9 +57,33 @@ pub struct RunParams {
     pub texts: Texts,
 }
 
+impl RunParams {
+    /// Reads each stage id's chunk list with `read`, which gives the text
+    /// of the stage file or an error.
+    pub fn resolved(
+        mut self,
+        read: impl Fn(&str) -> Result<String, String>,
+    ) -> Result<Self, String> {
+        self.stages = self
+            .stage_ids
+            .iter()
+            .map(|id| {
+                let text = read(id).map_err(|e| format!("stage {id}: {e}"))?;
+                let stage = tarborn_pcg::stage::Stage::from_ron(&text)
+                    .map_err(|e| format!("stage {id}: {e}"))?;
+                Ok(stage.chunks)
+            })
+            .collect::<Result<_, String>>()?;
+        Ok(self)
+    }
+}
+
 impl Default for RunParams {
     fn default() -> Self {
-        ron::from_str(BUILT_IN).expect("built-in assets/run.ron is valid")
+        let params: RunParams = ron::from_str(BUILT_IN).expect("built-in assets/run.ron is valid");
+        params
+            .resolved(|id| crate::rooms::built_in_stage(id).map(str::to_string))
+            .expect("built-in stage files are valid")
     }
 }
 

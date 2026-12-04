@@ -1093,7 +1093,7 @@ fn editor_sync(
     s.built = Some(now);
     s.refresh();
     let sim = if playtest {
-        s.editor.chunk.sealed(flow.0.params.seal_thickness).sim()
+        s.editor.chunk.standalone(&rooms::chunk_params()).sim()
     } else {
         s.editor.chunk.sim()
     };
@@ -1106,7 +1106,7 @@ fn editor_sync(
         .map(|(i, n)| (i + 1, n.clone()))
         .collect();
     let exit = rooms::Exit {
-        doors: Vec::new(),
+        door: None,
         notices,
     };
     *game = Game::with(Room::Edit, sim, Some(exit));

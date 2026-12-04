@@ -6,7 +6,7 @@ use tarborn_pcg::check::{CheckParams, Checker};
 use tarborn_pcg::flow::{Grade, GradeTable};
 use tarborn_pcg::planner::{PlannerParams, was_reset};
 use tarborn_pcg::tape::play_until;
-use tarborn_pcg::verify::{Verifier, VerifyParams, exit_goal};
+use tarborn_pcg::verify::{Verifier, VerifyParams};
 use tarborn_pcg::{Chunk, Gate};
 use tarborn_sim::Event;
 
@@ -28,8 +28,9 @@ fn impatient() -> Verifier {
 #[test]
 fn the_goal_is_inside_the_exit_opening() {
     let chunk = common::flat();
-    let depth = VerifyParams::default().exit_depth;
-    let goal = exit_goal(&chunk, depth).expect("the hall has an exit");
+    let params = tarborn_pcg::ChunkParams::default();
+    let depth = params.exit_depth;
+    let goal = chunk.exit_goal(&params).expect("the hall has an exit");
     assert!((goal.at.x - (30.0 - depth / 2.0)).abs() < 1e-3, "{goal:?}");
     assert!((goal.half.x - depth / 2.0).abs() < 1e-3, "{goal:?}");
     assert!(
@@ -42,9 +43,17 @@ fn the_goal_is_inside_the_exit_opening() {
 #[test]
 fn a_chunk_without_an_exit_has_no_goal() {
     let mut chunk = common::flat();
-    assert!(exit_goal(&chunk, 1.5).is_some());
+    assert!(
+        chunk
+            .exit_goal(&tarborn_pcg::ChunkParams::default())
+            .is_some()
+    );
     chunk.sockets.retain(|s| s.gate != Gate::Exit);
-    assert!(exit_goal(&chunk, 1.5).is_none());
+    assert!(
+        chunk
+            .exit_goal(&tarborn_pcg::ChunkParams::default())
+            .is_none()
+    );
 }
 
 #[test]
@@ -54,7 +63,7 @@ fn a_flat_hall_is_proven_and_the_tapes_replay_from_its_start() {
     let verdict = v.verify(&chunk);
     assert_eq!(verdict.id, "hall");
     assert!(verdict.proven(&v.params));
-    let goal = exit_goal(&chunk, v.params.exit_depth).unwrap();
+    let goal = chunk.exit_goal(&v.chunk).unwrap();
     for finish in [&verdict.safe, &verdict.fast] {
         let tape = finish.tape.as_ref().expect("a tape");
         let mut sim = chunk.sim();
@@ -71,7 +80,7 @@ fn a_hall_with_a_pit_is_crossed_without_touching_the_water() {
     let v = Verifier::standard();
     let verdict = v.verify(&chunk);
     assert!(verdict.proven(&v.params), "{:?}", verdict.safe.closest);
-    let goal = exit_goal(&chunk, v.params.exit_depth).unwrap();
+    let goal = chunk.exit_goal(&v.chunk).unwrap();
     let tape = verdict.safe.tape.as_ref().unwrap();
     let mut sim = chunk.sim();
     let run = play_until(&mut sim, tape, verdict.safe.ticks().unwrap() + 100, |s| {

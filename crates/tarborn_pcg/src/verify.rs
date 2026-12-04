@@ -17,7 +17,7 @@ use tarborn_sim::Sim;
 
 use crate::ChunkError;
 use crate::bots::Bot;
-use crate::chunk::{Chunk, Gate};
+use crate::chunk::{Chunk, ChunkParams};
 use crate::metrics::{Measured, Metrics};
 use crate::planner::Goal;
 use crate::tape::Tape;
@@ -27,8 +27,6 @@ const BUILT_IN_PARAMS: &str = include_str!("../../tarborn/assets/pcg/verify.ron"
 /// Tunables for verification, from `assets/pcg/verify.ron`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct VerifyParams {
-    /// The exit counts as reached once Tar's centre is this deep inside it.
-    pub exit_depth: f32,
     /// Share of enemy variations the no-chain bot's route must hold on.
     pub pass_target: f32,
 }
@@ -44,14 +42,6 @@ impl VerifyParams {
         let text = std::fs::read_to_string(path).map_err(|e| ChunkError::Io(e.to_string()))?;
         ron::from_str(&text).map_err(|e| ChunkError::Parse(e.to_string()))
     }
-}
-
-/// The goal for leaving `chunk` through its exit: Tar's centre inside the
-/// opening, `depth` metres deep. `None` if the chunk has no exit.
-pub fn exit_goal(chunk: &Chunk, depth: f32) -> Option<Goal> {
-    let exit = chunk.sockets.iter().find(|s| s.gate == Gate::Exit)?;
-    let (at, half) = exit.region(chunk.bounds, depth);
-    Some(Goal::region(at, half))
 }
 
 /// What one bot made of a chunk.
@@ -102,6 +92,8 @@ impl Verdict {
 #[derive(Clone)]
 pub struct Verifier {
     pub params: VerifyParams,
+    /// What a chunk is: where its exit is and how deep Tar must go.
+    pub chunk: ChunkParams,
     pub no_chain: Bot,
     pub chain: Bot,
     pub metrics: Metrics,
@@ -112,6 +104,7 @@ impl Verifier {
     pub fn standard() -> Self {
         Self {
             params: VerifyParams::default(),
+            chunk: ChunkParams::default(),
             no_chain: Bot::no_chain(),
             chain: Bot::chain(),
             metrics: Metrics::default(),
@@ -121,7 +114,7 @@ impl Verifier {
     /// Both bots on `chunk`, from its start to its exit.
     pub fn verify(&self, chunk: &Chunk) -> Verdict {
         let start = chunk.sim();
-        let goal = exit_goal(chunk, self.params.exit_depth);
+        let goal = chunk.exit_goal(&self.chunk);
         Verdict {
             id: chunk.id.clone(),
             safe: self.finish(&self.no_chain, &start, goal),

@@ -369,11 +369,8 @@ fn the_no_chain_bot_finishes_every_situation_at_the_easiest_and_the_hardest() {
     for name in EIGHT {
         for difficulty in [0.0, 1.0] {
             let c = chunk_of(&single(name, difficulty));
-            let finish = verifier.finish(
-                &verifier.no_chain,
-                &c.sim(),
-                tarborn_pcg::verify::exit_goal(&c, verifier.params.exit_depth),
-            );
+            let finish =
+                verifier.finish(&verifier.no_chain, &c.sim(), c.exit_goal(&verifier.chunk));
             assert!(
                 finish.finished(),
                 "{name} at {difficulty}: got within {} m",

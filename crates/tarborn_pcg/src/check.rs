@@ -124,7 +124,8 @@ impl Checker {
     /// and extra ticks, in proportion to the distance from its start to
     /// its exit.
     pub fn extra_search(&self, chunk: &Chunk) -> (usize, u64) {
-        let metres = crate::verify::exit_goal(chunk, self.verifier.params.exit_depth)
+        let metres = chunk
+            .exit_goal(&self.verifier.chunk)
             .map_or(0.0, |g| g.at.distance(chunk.start_point()));
         (
             (self.params.iterations_per_metre * metres) as usize,

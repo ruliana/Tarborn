@@ -30,4 +30,6 @@
     surface_probe: 0.05,
     // How thick the walls are that close a chunk played on its own.
     plug: 1.0,
+    // A chunk is finished once Tar's centre is this deep inside its exit.
+    exit_depth: 1.5,
 )

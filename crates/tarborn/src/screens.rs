@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
 use tarborn_sim::Sim;
 
-use crate::flow::{BUILT_IN, Flow, MAX_SEED, Mode, Order, RunParams, Screen, Signal};
+use crate::flow::{Flow, MAX_SEED, Mode, Order, RunParams, Screen, Signal};
 use crate::rooms::{self, Exit};
 use crate::{Game, Room};
 
@@ -93,10 +93,11 @@ fn load_params() -> RunParams {
 fn read_params() -> RunParams {
     std::fs::read_to_string(PATH)
         .map_err(|e| e.to_string())
-        .and_then(|text| ron::from_str(&text).map_err(|e| e.to_string()))
+        .and_then(|text| ron::from_str::<RunParams>(&text).map_err(|e| e.to_string()))
+        .and_then(|params| params.resolved(rooms::stage_file))
         .unwrap_or_else(|e| {
             warn!("{PATH}: {e}; using the built-in run parameters");
-            ron::from_str(BUILT_IN).expect("built-in run.ron is valid")
+            RunParams::default()
         })
 }
 
@@ -230,17 +231,14 @@ fn run_flow(
                     chunk + 1,
                     stage + 1
                 );
-                let task = AsyncComputeTaskPool::get().spawn(async move {
-                    rooms::load_chunk(&path, params.exit_depth, params.seal_thickness)
-                });
+                let task =
+                    AsyncComputeTaskPool::get().spawn(async move { rooms::load_chunk(&path) });
                 loading.0 = Some(task);
             }
             Order::LoadChunk(path) => {
-                let params = flow.0.params.clone();
                 info!("loading chunk {path}");
-                let task = AsyncComputeTaskPool::get().spawn(async move {
-                    rooms::load_chunk(&path, params.exit_depth, params.seal_thickness)
-                });
+                let task =
+                    AsyncComputeTaskPool::get().spawn(async move { rooms::load_chunk(&path) });
                 loading.0 = Some(task);
             }
             Order::ScanChunks => flow.0.chunks = rooms::chunk_files(),

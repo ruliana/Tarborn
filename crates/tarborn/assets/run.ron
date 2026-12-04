@@ -1,19 +1,12 @@
 // The run loop: start menu, loading, stages, pause menu, transitions, run
 // over. Times are seconds.
 (
-    // The stages of a run, in order. A stage is a line of chunks, named by
-    // their paths under assets/chunks/ (no extension), played one after the
-    // other. W10 generates them: this is the pilot stage desk-1 (see
-    // assets/stages/desk-1.stage.ron). Chunks played from here must also be
-    // listed in BUILT_IN_STAGES in rooms.rs so the web build has them.
-    stages: [[
-        "library/desk-06",
-        "library/desk-08",
-        "library/desk-09",
-        "library/desk-01",
-        "library/desk-03",
-        "library/desk-07",
-    ]],
+    // The stages of a run, in order, by id. Each is a stage file,
+    // assets/stages/<id>.stage.ron, which lists its chunks (W10 generates
+    // them). Stage files and the chunks they list must also be built into
+    // rooms.rs (BUILT_IN_STAGE_FILES, BUILT_IN_STAGES) so the web build has
+    // them; a test checks that.
+    stages: ["desk-1"],
     // A finished run is graded by grades.ron, with the flow measures the
     // generator's bots use (pcg/metrics.ron).
     // The debug rooms on the start menu: (room id, label).
@@ -23,12 +16,8 @@
         ("dressing", "Dressing room"),
         ("surfaces", "Surfaces room"),
     ],
-    // A stage ends when the blob's centre is this far (metres) inside its
-    // exit socket, the last socket of the stage chunk.
-    exit_depth: 1.0,
-    // A stage's other openings (its entrance) are closed by walls this
-    // thick, so the blob can't wander off the level.
-    seal_thickness: 1.0,
+    // Where a chunk ends and how thick the walls closing its other
+    // openings are: pcg/chunk.ron (exit_depth, plug), shared with the bots.
     // Fade out after reaching a stage's exit, and back in on the next.
     fade_out: 0.4,
     fade_in: 0.4,

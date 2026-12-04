@@ -448,7 +448,12 @@ impl Flow {
 
     /// The most links the chain had at any moment of the run.
     pub fn best_chain(&self) -> usize {
-        self.played.samples.iter().map(|s| s.chain).max().unwrap_or(0)
+        self.played
+            .samples
+            .iter()
+            .map(|s| s.chain)
+            .max()
+            .unwrap_or(0)
     }
 
     fn start_run(&mut self, orders: &mut Vec<Order>) {

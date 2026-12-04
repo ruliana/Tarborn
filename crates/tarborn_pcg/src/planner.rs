@@ -17,6 +17,7 @@ use std::path::Path;
 
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
+use tarborn_sim::critters::CritterEvent;
 use tarborn_sim::moves::MoveKind;
 use tarborn_sim::props::WorldEvent;
 use tarborn_sim::{Event, EventName, Sim};
@@ -395,9 +396,10 @@ pub fn vary_enemies(sim: &mut Sim, seed: u64, jitter: f32) {
 /// Whether Tar met a critter this tick: hit one, was bumped by one, or
 /// lunged at one. A bot that never uses an enemy treats this as a dead end.
 pub fn met_enemy(events: &[Event]) -> bool {
-    events.iter().any(|e| {
-        let name = e.name().0;
-        matches!(e, Event::Hit(_)) || name == "Critter.KnockedOut" || name == "Move.Lunge"
+    events.iter().any(|e| match e {
+        Event::Hit(_) | Event::Critter(CritterEvent::KnockedOut { .. }) => true,
+        Event::Move(m) => m.kind == MoveKind::Lunge,
+        _ => false,
     })
 }
 

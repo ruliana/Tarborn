@@ -7,6 +7,7 @@
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
+use crate::event::EventName;
 use crate::hazard::Hazard;
 
 /// What the hit rule decided.
@@ -20,21 +21,20 @@ pub enum HitEvent {
     Bumped,
 }
 
-/// How Tar hit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum HitMeans {
-    /// A lunge, in the moments after it.
-    Lunge,
-    /// A slam, in the moments after it.
-    Slam,
+/// How Tar hit: with a move (by its event name, `Move.Lunge`), or by
+/// arriving on the critter fast enough from the air.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TarHit {
+    /// A move, in the moments after it, by `Event::name()`.
+    Move(EventName),
     /// Tar arriving in the air, fast enough.
-    Bounce,
+    Stomp,
 }
 
 /// Who or what hit.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Hitter {
-    Tar(HitMeans),
+    Tar(TarHit),
     /// Another critter, by index. Enemies knocking each other out comes
     /// with the rest of the roster; the rule already knows the answer.
     Enemy(usize),
@@ -42,7 +42,7 @@ pub enum Hitter {
 }
 
 /// One hit.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Hit {
     pub by: Hitter,
     /// Unit vector from the one hit towards the one hitting.
@@ -62,23 +62,25 @@ pub enum HitOutcome {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HitRule {
-    /// The ways Tar can knock it out. A way not listed is shrugged off.
-    pub by: Vec<HitMeans>,
-    /// Arriving in the air at this speed (m/s, along the way in) or more is
-    /// a bounce.
-    pub bounce_speed: f32,
-    /// Seconds after a lunge or a slam that it still counts.
+    /// The moves that knock it out, by event name (`Move.Lunge`). A move not
+    /// listed is shrugged off. Any move can be listed: no code per move.
+    pub by: Vec<EventName>,
+    /// Arriving in the air at this speed (m/s, along the way in) or more
+    /// knocks it out; none means it shrugs stomps off (armour from above).
+    pub stomp_speed: Option<f32>,
+    /// Seconds after a listed move that it still counts.
     pub move_window: f32,
 }
 
 impl HitRule {
     /// What `hit` does under this rule.
     pub fn resolve(&self, hit: &Hit) -> HitOutcome {
-        match hit.by {
+        match &hit.by {
             // Nothing shrugs off a hazard: this is the one thing that kills.
             Hitter::Hazard(_) => HitOutcome::Killed,
             Hitter::Enemy(_) => HitOutcome::KnockedOut,
-            Hitter::Tar(means) if self.by.contains(&means) => HitOutcome::KnockedOut,
+            Hitter::Tar(TarHit::Move(name)) if self.by.contains(name) => HitOutcome::KnockedOut,
+            Hitter::Tar(TarHit::Stomp) if self.stomp_speed.is_some() => HitOutcome::KnockedOut,
             Hitter::Tar(_) => HitOutcome::Shrugged,
         }
     }

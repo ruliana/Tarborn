@@ -11,7 +11,7 @@ use crate::beat::BeatClock;
 use crate::blob::Blob;
 use crate::chain::Chain;
 use crate::cling::ClingParams;
-use crate::critters::{Critters, TarBody};
+use crate::critters::{CritterEvent, Critters, TarBody};
 use crate::event::Event;
 use crate::form::Form;
 use crate::fuel::{Fuel, FuelParams};
@@ -277,7 +277,7 @@ impl Sim {
                     if out
                         .events
                         .iter()
-                        .any(|e| e.name().0 == "Critter.KnockedOut")
+                        .any(|e| matches!(e, Event::Critter(CritterEvent::KnockedOut { .. })))
                     {
                         moves::lunge::hit(
                             &mut self.movement,

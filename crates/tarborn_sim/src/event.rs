@@ -20,6 +20,7 @@ use crate::props::WorldEvent;
 /// The shared key for an event: `fuel.ron`, `sfx.ron`, `camera.ron` and
 /// `music.ron` all name events this way, for example `Move.TimedBounce`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct EventName(pub String);
 
 impl fmt::Display for EventName {

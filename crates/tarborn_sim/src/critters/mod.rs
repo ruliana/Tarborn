@@ -16,10 +16,10 @@ pub use role::{Foothold, Locomotion, Role, RoleBook, RoleError, Touch};
 
 use crate::DT;
 use crate::event::Event;
+use crate::event::EventName;
 use crate::hazard::HazardZone;
-use crate::hit::{Hit, HitEvent, HitMeans, HitOutcome, HitRule, Hitter};
+use crate::hit::{Hit, HitEvent, HitOutcome, HitRule, Hitter, TarHit};
 use crate::level::Level;
-use crate::moves::MoveKind;
 
 /// What happened to a critter.
 ///
@@ -62,8 +62,8 @@ pub struct Outcome {
 pub struct Critters {
     pub roles: RoleBook,
     pub enemies: Vec<Enemy>,
-    /// The latest lunge or slam Tar made, and its tick.
-    recent: Option<(u64, HitMeans)>,
+    /// The moves Tar made lately, by event name and tick.
+    recent: Vec<(u64, EventName)>,
 }
 
 impl Default for Critters {
@@ -71,7 +71,7 @@ impl Default for Critters {
         Self {
             roles: RoleBook::built_in(),
             enemies: Vec::new(),
-            recent: None,
+            recent: Vec::new(),
         }
     }
 }
@@ -98,15 +98,19 @@ impl Critters {
     /// bumps, and solid bodies. Call once per tick, after Tar has moved;
     /// `events` are this tick's events so far.
     pub fn hit_stage(&mut self, tar: &TarBody, tick: u64, events: &[Event]) -> Outcome {
-        for event in events {
-            if let Event::Move(m) = event {
-                match m.kind {
-                    MoveKind::Lunge => self.recent = Some((tick, HitMeans::Lunge)),
-                    MoveKind::Slam => self.recent = Some((tick, HitMeans::Slam)),
-                    _ => {}
-                }
-            }
-        }
+        let window = self
+            .enemies
+            .iter()
+            .map(|e| e.role.hit_rule.move_window)
+            .fold(0.0, f32::max);
+        self.recent
+            .retain(|(at, _)| (tick - at) as f32 * DT <= window);
+        self.recent.extend(
+            events
+                .iter()
+                .filter(|e| matches!(e, Event::Move(_)))
+                .map(|e| (tick, e.name())),
+        );
         let mut out = Outcome::default();
         let (mut center, mut velocity) = (tar.center, tar.velocity);
         for enemy in &mut self.enemies {
@@ -116,7 +120,7 @@ impl Critters {
             };
             let role = enemy.role.clone();
             if !enemy.condition.is_body() {
-                match means(self.recent, tick, &role.hit_rule, tar, normal) {
+                match means(&self.recent, tick, &role.hit_rule, tar, normal) {
                     Some(means) => {
                         let hit = Hit {
                             by: Hitter::Tar(means),
@@ -230,20 +234,23 @@ impl Critters {
     }
 }
 
-/// How Tar hit, if it did: a lunge or slam made a moment ago, else arriving
-/// in the air fast enough.
+/// How Tar hit, if it did: a move the rule lists made a moment ago, else
+/// arriving in the air fast enough.
 fn means(
-    recent: Option<(u64, HitMeans)>,
+    recent: &[(u64, EventName)],
     tick: u64,
     rule: &HitRule,
     tar: &TarBody,
     normal: Vec2,
-) -> Option<HitMeans> {
-    if let Some((at, means)) = recent
-        && (tick - at) as f32 * DT <= rule.move_window
-    {
-        return Some(means);
+) -> Option<TarHit> {
+    let listed = recent
+        .iter()
+        .rev()
+        .find(|(at, name)| (tick - at) as f32 * DT <= rule.move_window && rule.by.contains(name));
+    if let Some((_, name)) = listed {
+        return Some(TarHit::Move(name.clone()));
     }
     let arriving = -tar.velocity.dot(normal);
-    (tar.airborne && arriving >= rule.bounce_speed).then_some(HitMeans::Bounce)
+    (tar.airborne && rule.stomp_speed.is_some_and(|speed| arriving >= speed))
+        .then_some(TarHit::Stomp)
 }

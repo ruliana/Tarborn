@@ -23,11 +23,7 @@ pub fn steer(
     state.steer_pause = (state.steer_pause - DT).max(0.0);
     let dial = p.momentum.clamp(0.0, 1.0);
     let authority = 1.0 - dial;
-    let stick = if intent.stick.x.abs() > p.deadzone {
-        intent.stick.x.clamp(-1.0, 1.0)
-    } else {
-        0.0
-    };
+    let stick = intent.push(p.deadzone).clamp(-1.0, 1.0);
     let vx = blob.velocity().x;
     // The rolling push keeps the body turning as it runs, whatever the dial
     // says, but never pushes Tar past the cap.

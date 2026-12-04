@@ -296,8 +296,8 @@ fn decide(
     if state.expand_ticks == 0 {
         state.pinball_pressed = false;
     }
-    if intent.stick.x.abs() > mp.steer.deadzone {
-        state.facing = intent.stick.x.signum();
+    if intent.side(mp.steer.deadzone) != 0.0 {
+        state.facing = intent.side(mp.steer.deadzone);
     }
     if intent.expand.pressed {
         state.press = Some(Press {
@@ -319,9 +319,14 @@ fn decide(
     // Clinging, and kicking off it.
     cling::tick_recling(state);
     let mut started = false;
-    if let Some((cling, launch)) =
-        cling::begin(state, blob, grounded, wants_pinball(state, mp), ladders)
-    {
+    if let Some((cling, launch)) = cling::begin(
+        state,
+        blob,
+        grounded,
+        wants_pinball(state, mp),
+        ladders,
+        &params.materials,
+    ) {
         state.cling = Some(cling);
         state.lunge_spent = false;
         out.events.push(Event::Move(MoveEvent {
@@ -356,7 +361,14 @@ fn decide(
         cling::end(state, &held, params.cling.recling_time);
     }
     if state.cling.is_some() {
-        cling::hold(state, blob, grounded, &params.cling, started);
+        cling::hold(
+            state,
+            blob,
+            grounded,
+            &params.cling,
+            &params.materials,
+            started,
+        );
         if state.cling.is_some() {
             return out;
         }
@@ -407,13 +419,9 @@ fn decide(
             state.pinball_pressed = true;
         } else if floor_ok {
             let offset = state.contact.map(|c| press.tick as i64 - c as i64);
-            let rung = offset.map_or(
-                Rung {
-                    index: 0,
-                    of: ladders.landing.rungs.len(),
-                },
-                |o| ladders.landing.rung_for(o as f32 * DT),
-            );
+            let rung = offset.map_or(ladders.landing.miss(), |o| {
+                ladders.landing.rung_for(o as f32 * DT)
+            });
             let launch = if rung.index > 0 {
                 bounce::timed(press, rung, normal, state.impact, mp)
             } else {
@@ -433,15 +441,7 @@ fn decide(
             state.hop_buffer = None;
         } else if floor_ok {
             let vx = blob.velocity().x;
-            let launch = ground::hop(
-                state,
-                intent.stick.x,
-                vx,
-                tick,
-                mp.steer.deadzone,
-                mp,
-                ladders,
-            );
+            let launch = ground::hop(state, intent.side(mp.steer.deadzone), vx, tick, mp, ladders);
             blob.cancel_along(normal);
             out.emit(launch, &ladders.landing, bonus);
             state.hop_buffer = None;

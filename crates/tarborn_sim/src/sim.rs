@@ -11,7 +11,7 @@ use crate::beat::BeatClock;
 use crate::blob::Blob;
 use crate::chain::Chain;
 use crate::cling::ClingParams;
-use crate::critters::{CritterEvent, Critters, TarBody};
+use crate::critters::{CritterEvent, Critters, RoleBook, TarBody};
 use crate::event::Event;
 use crate::form::Form;
 use crate::fuel::{Fuel, FuelParams};
@@ -22,6 +22,7 @@ use crate::level::Level;
 use crate::motion::{self, Motion};
 use crate::moves::state::MoveState;
 use crate::moves::{self, MoveParams, form as form_step, steer};
+use crate::props::MaterialSet;
 
 /// One step of the pipeline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +60,10 @@ pub struct Params {
     pub ladders: SkillLadderSet,
     pub cling: ClingParams,
     pub fuel: FuelParams,
+    /// What things are made of (`materials.ron`).
+    pub materials: MaterialSet,
+    /// Every enemy role (`roles/*.ron`).
+    pub roles: RoleBook,
 }
 
 impl Params {
@@ -69,6 +74,8 @@ impl Params {
             ladders: SkillLadderSet::built_in().clone(),
             cling: ClingParams::built_in().clone(),
             fuel: FuelParams::built_in().clone(),
+            materials: MaterialSet::built_in().clone(),
+            roles: RoleBook::built_in(),
         }
     }
 }
@@ -209,10 +216,10 @@ impl Sim {
                     let bouncy = moves::is_bouncy(&self.movement, &self.blob, &self.params.moves);
                     self.movement.pinball = bouncy;
                     self.blob.drag_scale = if bouncy { 0.0 } else { 1.0 };
-                    let roll = if held.is_some() || intent.stick.x.abs() <= steer_params.deadzone {
+                    let roll = if held.is_some() {
                         0.0
                     } else {
-                        intent.stick.x
+                        intent.push(steer_params.deadzone)
                     };
                     if held.is_some() {
                         self.blob.drive_scale = 0.0;
@@ -299,6 +306,7 @@ impl Sim {
                 }
                 Stage::World => {
                     let out = crate::props::step(
+                        &self.params.materials,
                         &mut self.level,
                         self.blob.center(),
                         self.blob.params.radius,

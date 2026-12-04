@@ -54,9 +54,6 @@ pub fn pinball(
             // up or down, lifts nothing.
             + Vec2::Y * p.wall_lift * normal.x.abs(),
         kind: MoveKind::PinballBounce,
-        rung: Rung {
-            index: 0,
-            of: ladders.landing.rungs.len(),
-        },
+        rung: ladders.landing.miss(),
     }
 }

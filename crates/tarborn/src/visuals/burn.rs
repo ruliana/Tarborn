@@ -192,12 +192,17 @@ mod tests {
         let far = Vec2::new(20.0, 20.0);
         let look = |level: &Level| prop_look(level.props[0].burn, burn_time, &t);
         assert_eq!(look(&level).fire, 0.0);
-        let lit = step(&mut level, Vec2::new(0.0, 0.5), 0.5);
+        let lit = step(
+            MaterialSet::built_in(),
+            &mut level,
+            Vec2::new(0.0, 0.5),
+            0.5,
+        );
         assert!(matches!(lit.events[0], WorldEvent::Ignited { .. }));
         assert!(look(&level).fire > 0.0);
         let mut ended = false;
         for _ in 0..1000 {
-            let out = step(&mut level, far, 0.5);
+            let out = step(MaterialSet::built_in(), &mut level, far, 0.5);
             ended |= out
                 .events
                 .iter()

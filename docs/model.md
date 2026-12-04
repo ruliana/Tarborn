@@ -48,6 +48,8 @@ Source of truth for the design is the vision doc; the plan this implements is th
 
 Planned by later workstreams, named here so nothing collides: `Role`, `Enemy { role, behaviour, condition }`, `Condition { Awake, Out, Dead }`, `Chunk`, `Stage`, `FlowReport`, `Bot`.
 
+`Params` carries every file the sim reads, materials and roles included. The sim reads no global table: it reads `sim.params`, so hot reload and the gym reach all of it. (`MaterialSet::built_in()` and `RoleBook::built_in()` are only loaders for the shipped files.)
+
 ## Parameter files (`crates/tarborn/assets/`)
 
 `moves.ron`, `skill_ladders.ron`, `cling.ron`, `fuel.ron` (W0 skeletons; owners grow them), `materials.ron` (W4), `sim.ron` (blob and world). Each is read through a `built_in()` loader and hot-reloaded by the game.

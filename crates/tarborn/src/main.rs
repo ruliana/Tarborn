@@ -237,12 +237,13 @@ fn tick(
     mut music: ResMut<music::MusicCues>,
     flow: Res<screens::RunFlow>,
     mut signals: ResMut<screens::Signals>,
-    (tuning, moves, ladders, cling, fuel): (
+    (tuning, moves, ladders, cling, fuel, materials): (
         Res<feel::SimTuning>,
         Res<feel::MovesTuning>,
         Res<feel::LaddersTuning>,
         Res<feel::ClingTuning>,
         Res<feel::FuelTuning>,
+        Res<feel::MaterialsTuning>,
     ),
 ) {
     // The world is frozen on the run screens and during transitions, and
@@ -256,7 +257,7 @@ fn tick(
     if game.reported {
         return;
     }
-    game.sim.params = feel::rules(&moves, &ladders, &cling, &fuel);
+    game.sim.params = feel::rules(&moves, &ladders, &cling, &fuel, &materials);
     game.sim.apply(&tuning.params);
     game.previous.clone_from(&game.sim.blob.positions);
     music.conduct(&mut game.sim);

@@ -5,7 +5,7 @@ use glam::Vec2;
 use super::state::{MoveState, Press};
 use super::{Launch, MoveKind, MoveParams};
 use crate::DT;
-use crate::ladder::{Rung, SkillLadderSet};
+use crate::ladder::SkillLadderSet;
 
 /// The direction a launch off the floor takes: up, leaning a little toward
 /// the floor's normal so slopes push Tar along them.
@@ -22,10 +22,7 @@ pub fn jump(
     params: &MoveParams,
     ladders: &SkillLadderSet,
 ) -> Launch {
-    let miss = Rung {
-        index: 0,
-        of: ladders.landing.rungs.len(),
-    };
+    let miss = ladders.landing.miss();
     if !press.shrunk {
         return Launch {
             velocity: lift(floor_normal) * params.jump_speed,
@@ -48,23 +45,15 @@ pub fn jump(
 /// or a turn starts again from the base.
 pub fn hop(
     state: &mut MoveState,
-    stick_x: f32,
+    side: f32,
     vx: f32,
     tick: u64,
-    deadzone: f32,
     params: &MoveParams,
     ladders: &SkillLadderSet,
 ) -> Launch {
     let h = &params.hop;
-    let rung = Rung {
-        index: 0,
-        of: ladders.landing.rungs.len(),
-    };
-    let dir = if stick_x.abs() > deadzone {
-        stick_x.signum()
-    } else {
-        0.0
-    };
+    let rung = ladders.landing.miss();
+    let dir = side;
     let mut horizontal = 0.0;
     if dir == 0.0 {
         state.hop = Default::default();

@@ -89,7 +89,7 @@ fn a_way_the_rule_does_not_list_is_shrugged_off() {
 /// One dummy at the origin: box x -0.45..0.45, y 0..1.4.
 fn one_dummy() -> Critters {
     let mut c = Critters::default();
-    c.spawn("dummy", Vec2::ZERO).unwrap();
+    c.spawn(&RoleBook::built_in(), "dummy", Vec2::ZERO).unwrap();
     c
 }
 
@@ -280,7 +280,8 @@ fn a_hit_on_an_out_critter_does_nothing_and_does_not_restart_its_clock() {
 #[test]
 fn only_the_critter_touched_is_hit() {
     let mut c = one_dummy();
-    c.spawn("dummy", Vec2::new(10.0, 0.0)).unwrap();
+    c.spawn(&RoleBook::built_in(), "dummy", Vec2::new(10.0, 0.0))
+        .unwrap();
     c.hit_stage(&tar(ON_TOP, Vec2::new(0.0, -10.0), true), 1, &[]);
     assert!(matches!(c.enemies[0].condition, Condition::Out { .. }));
     assert_eq!(c.enemies[1].condition, Condition::Awake);
@@ -307,8 +308,11 @@ fn stander() -> Role {
 
 fn with_stander(tar_at: Vec2) -> Scenario {
     let mut s = Scenario::new(Room::floor()).tar_at(tar_at);
-    s.sim.critters.roles.insert(stander());
-    s.sim.critters.spawn("stander", Vec2::ZERO).unwrap();
+    s.sim.params.roles.insert(stander());
+    s.sim
+        .critters
+        .spawn(&s.sim.params.roles, "stander", Vec2::ZERO)
+        .unwrap();
     s
 }
 

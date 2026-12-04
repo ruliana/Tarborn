@@ -9,7 +9,7 @@ use crate::DT;
 use crate::blob::Blob;
 use crate::cling::{Cling, ClingParams, ClingPhase};
 use crate::intent::Intent;
-use crate::ladder::{Rung, SkillLadderSet};
+use crate::ladder::SkillLadderSet;
 use crate::level::SurfaceKind;
 use crate::props::MaterialSet;
 
@@ -34,13 +34,14 @@ pub fn begin(
     grounded: bool,
     pinball: bool,
     ladders: &SkillLadderSet,
+    materials: &MaterialSet,
 ) -> Option<(Cling, Launch)> {
     // In pinball mode walls bounce Tar, they do not hold it.
     if grounded || pinball || state.cling.is_some() {
         return None;
     }
-    let (normal, kind) = blob.wall_contact()?;
-    if MaterialSet::built_in().surface(kind).cling_gain <= 0.0 {
+    let (normal, kind) = blob.wall_contact(materials)?;
+    if materials.surface(kind).cling_gain <= 0.0 {
         return None;
     }
     if state.recling.is_some_and(|(n, _)| n.dot(normal) > 0.0) {
@@ -53,10 +54,7 @@ pub fn begin(
         deform: 0.0,
         phase: ClingPhase::Hold,
     };
-    let rung = Rung {
-        index: 0,
-        of: ladders.wall.rungs.len(),
-    };
+    let rung = ladders.wall.miss();
     let launch = Launch {
         velocity: Vec2::ZERO,
         kind: MoveKind::Cling,
@@ -76,6 +74,7 @@ pub fn hold(
     blob: &mut Blob,
     grounded: bool,
     p: &ClingParams,
+    materials: &MaterialSet,
     started_now: bool,
 ) -> bool {
     let Some(mut cling) = state.cling.take() else {
@@ -98,7 +97,7 @@ pub fn hold(
     cling.deform = (cling.elapsed / p.hold_time).min(1.0);
     // Sagging pulls Tar off the ceiling, so only a wall (or a ceiling that
     // has not begun to sag) can lose its contact.
-    let touching = blob.wall_contact().is_some();
+    let touching = blob.wall_contact(materials).is_some();
     state.cling_lost = if touching || phase == ClingPhase::Droop {
         0
     } else {

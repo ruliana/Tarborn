@@ -10,7 +10,10 @@ use tarborn_sim::testkit::{Anchor, Room, Scenario, Verb};
 /// right. Tar has been falling long enough that it is not a coyote jump.
 fn in_the_air(dummy_x: f32) -> Scenario {
     let mut s = Scenario::new(Room::floor()).tar_at(v(0.0, 2.6));
-    s.sim.critters.spawn("dummy", v(dummy_x, 0.0)).unwrap();
+    s.sim
+        .critters
+        .spawn(&s.sim.params.roles, "dummy", v(dummy_x, 0.0))
+        .unwrap();
     s.run(20);
     s
 }
@@ -99,7 +102,10 @@ fn a_press_at_landing_next_to_an_enemy_is_still_a_timed_bounce() {
         .tar_at(v(0.0, 3.0))
         .settle()
         .drop_from(3.0);
-    s.sim.critters.spawn("dummy", v(2.5, 0.0)).unwrap();
+    s.sim
+        .critters
+        .spawn(&s.sim.params.roles, "dummy", v(2.5, 0.0))
+        .unwrap();
     let mut probe = s.clone();
     for _ in 0..600 {
         if probe.contact_tick().is_some() {

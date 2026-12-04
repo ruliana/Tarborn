@@ -2,9 +2,9 @@
 //! intensity input, and a danger level.
 //!
 //! The game describes the moment as a [`Scene`] (engine-free: enemy states
-//! by name, windups, the combo). [`Mood`] turns it into:
+//! by name, windups, the chain). [`Mood`] turns it into:
 //! - **intensity** (0..1): the strongest engaged enemy's state weight, plus
-//!   a little per extra engaged enemy, at least `combo_floor` while a combo
+//!   a little per extra engaged enemy, at least `chain_floor` while a chain
 //!   runs, at least `fuel_weight` times the fuel meter, plus some of the danger.
 //!   It rises fast and falls slowly.
 //! - **danger** (0..1): enemies winding up an attack.
@@ -23,8 +23,8 @@ pub struct MoodParams {
     /// `crowd_max` in all.
     pub crowd: f32,
     pub crowd_max: f32,
-    /// Intensity kept while the player's combo runs.
-    pub combo_floor: f32,
+    /// Intensity kept while the player's chain runs.
+    pub chain_floor: f32,
     /// Intensity per unit of fuel (0..1): the meter's floor under the rest.
     pub fuel_weight: f32,
     /// Danger per enemy winding up an attack, up to 1 in all.
@@ -56,7 +56,7 @@ impl Default for MoodParams {
             states: states.iter().map(|&(k, v)| (k.to_string(), v)).collect(),
             crowd: 0.1,
             crowd_max: 0.3,
-            combo_floor: 0.75,
+            chain_floor: 0.75,
             fuel_weight: 1.0,
             windup_weight: 0.3,
             danger_mix: 0.3,
@@ -73,8 +73,8 @@ pub struct Scene {
     pub enemies: Vec<&'static str>,
     /// Enemies near enough winding up an attack.
     pub windups: u32,
-    /// Hits in the running combo.
-    pub combo: u32,
+    /// Hits in the running chain.
+    pub chain: u32,
     /// How full the fuel meter is, 0..1.
     pub fuel: f32,
 }
@@ -102,8 +102,8 @@ impl Mood {
         let crowd = (engaged.len().saturating_sub(1) as f32 * p.crowd).min(p.crowd_max);
         let danger = (p.windup_weight * scene.windups as f32).clamp(0.0, 1.0);
         let mut intensity = strongest + if strongest > 0.0 { crowd } else { 0.0 };
-        if scene.combo > 0 {
-            intensity = intensity.max(p.combo_floor);
+        if scene.chain > 0 {
+            intensity = intensity.max(p.chain_floor);
         }
         intensity = intensity.max(p.fuel_weight * scene.fuel.clamp(0.0, 1.0));
         intensity += p.danger_mix * danger;
@@ -132,11 +132,11 @@ mod tests {
     #[test]
     fn the_fuel_meter_sets_a_floor_under_everything_else() {
         let p = MoodParams::default();
-        let at = |fuel: f32, combo: u32| {
+        let at = |fuel: f32, chain: u32| {
             Mood::judge(
                 &Scene {
                     fuel,
-                    combo,
+                    chain,
                     ..Scene::default()
                 },
                 &p,
@@ -151,10 +151,10 @@ mod tests {
         assert!(at(0.5, 0) < at(1.0, 0));
         assert_eq!(
             at(0.2, 3),
-            p.combo_floor,
-            "a combo's floor holds above a low meter"
+            p.chain_floor,
+            "a chain's floor holds above a low meter"
         );
-        assert_eq!(at(1.0, 3), 1.0, "a full meter beats the combo floor");
+        assert_eq!(at(1.0, 3), 1.0, "a full meter beats the chain floor");
         assert_eq!(at(7.0, 0), at(1.0, 0), "the meter is clamped to 0..1");
     }
 }

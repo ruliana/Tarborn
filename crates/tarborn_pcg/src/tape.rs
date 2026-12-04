@@ -190,6 +190,27 @@ pub struct Run {
 }
 
 impl Run {
+    /// Notes one tick the simulation just ran, with the events it returned.
+    pub fn record(&mut self, sim: &Sim, events: &[Event]) {
+        let tick = self.ticks;
+        self.events.extend(events.iter().cloned().map(|e| (tick, e)));
+        self.samples.push(Sample::of(sim));
+        self.ticks += 1;
+    }
+
+    /// Adds `other`, played after this, to the end of this run: its ticks
+    /// and events carry on from where this one stopped.
+    pub fn append(&mut self, other: Run) {
+        let shift = self.ticks;
+        self.events
+            .extend(other.events.into_iter().map(|(t, e)| (t + shift, e)));
+        self.samples.extend(other.samples.into_iter().map(|s| Sample {
+            tick: s.tick + shift,
+            ..s
+        }));
+        self.ticks += other.ticks;
+    }
+
     /// The names of the moves performed, in order.
     pub fn moves(&self) -> Vec<tarborn_sim::EventName> {
         self.events

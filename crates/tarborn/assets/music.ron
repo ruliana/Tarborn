@@ -159,11 +159,11 @@
         // Added per engaged enemy past the first, up to crowd_max.
         crowd: 0.1,
         crowd_max: 0.3,
-        // Intensity kept while a combo runs.
-        combo_floor: 0.75,
+        // Intensity kept while a chain runs.
+        chain_floor: 0.75,
         // The fuel meter (0..1) sets a floor of fuel * fuel_weight: an empty
         // meter is the calm band, half brings the second layer, full the
-        // whole band. Enemies and combos can lift it higher.
+        // whole band. Enemies and chains can lift it higher.
         fuel_weight: 1.0,
         // Danger: windup_weight per windup.
         windup_weight: 0.3,

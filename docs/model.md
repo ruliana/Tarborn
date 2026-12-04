@@ -84,3 +84,19 @@ The sticky-era code is gone from `rebuild`; recover anything from the tag `old-s
 ## Defaults taken (unconfirmed by Ronie)
 
 Integration branch `rebuild`, with main tagged `old-sticky`. What hurts Tar: enemy touch is knockback plus a fuel drain, a hazard resets Tar to the chunk start. Both are parameters, not structure, so they change cheaply.
+
+## The gym and the tuning panel (W11)
+
+`assets/chunks/rooms/gym.ron` is a hand-built room of thirteen lessons in a
+row, one per move; `assets/gym.ron` holds their words, where each starts, the
+tuning values each is about, and how the panel looks. Start menu: "Movement
+gym". F2 opens the panel, F5 saves.
+
+The panel (`crates/tarborn/src/gym.rs`, `knobs.rs`) has no per-parameter code:
+`Knobs` serialises a params struct to a RON value, lists every number and flag
+in it as a knob named by its path, and turns edited knobs back into the real
+type. Saving writes each changed number into the tuning file's own text, so
+comments and layout stay. A value added to `FeelParams`-style structs in
+`sim.ron`, `moves.ron`, `skill_ladders.ron`, `cling.ron` or `fuel.ron` is on the
+panel with no further change. `materials.ron` is not hot-reloaded and is not
+on the panel yet.

@@ -49,10 +49,6 @@ pub struct ClingParams {
     pub slide_speed: f32,
     /// How fast a ceiling's sag lowers Tar.
     pub sag_speed: f32,
-    /// Climbing a wall, in metres per second.
-    pub climb_speed: f32,
-    /// Crawling along a ceiling, in metres per second.
-    pub crawl_speed: f32,
     /// The small push into the surface that keeps the contact.
     pub press_speed: f32,
     /// After a cling ends, the same surface cannot be clung to for this long.

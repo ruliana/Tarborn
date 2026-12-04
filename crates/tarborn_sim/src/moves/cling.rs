@@ -72,7 +72,6 @@ fn material_name(kind: SurfaceKind) -> String {
 pub fn hold(
     state: &mut MoveState,
     blob: &mut Blob,
-    intent: &Intent,
     grounded: bool,
     p: &ClingParams,
     started_now: bool,
@@ -107,28 +106,19 @@ pub fn hold(
         end(state, &cling, p.recling_time);
         return false;
     }
-    let stick = if intent.stick.length() > 0.0 {
-        intent.stick
-    } else {
-        Vec2::ZERO
-    };
+    // The stick has no say: a cling is held by the slime, not steered.
     let into = -cling.normal * p.press_speed;
     let velocity = if ceiling {
         // Sagging pulls Tar off the ceiling: no pressing into it then.
         if phase == ClingPhase::Droop {
-            Vec2::new(stick.x * p.crawl_speed, -p.sag_speed)
+            Vec2::new(0.0, -p.sag_speed)
         } else {
-            Vec2::new(stick.x * p.crawl_speed, 0.0) + into
+            into
         }
+    } else if phase == ClingPhase::Slide {
+        Vec2::new(0.0, -p.slide_speed) + into
     } else {
-        let along = if stick.y != 0.0 {
-            stick.y * p.climb_speed
-        } else if phase == ClingPhase::Slide {
-            -p.slide_speed
-        } else {
-            0.0
-        };
-        Vec2::new(0.0, along) + into
+        into
     };
     blob.set_velocity(velocity);
     state.cling = Some(cling);

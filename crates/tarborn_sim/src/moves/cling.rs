@@ -3,7 +3,7 @@
 
 use glam::Vec2;
 
-use super::state::{MoveState, Press};
+use super::state::{Hold, MoveState, Press};
 use super::{Launch, MoveKind, MoveParams};
 use crate::DT;
 use crate::blob::Blob;
@@ -122,7 +122,10 @@ pub fn hold(
     } else {
         into
     };
-    blob.set_velocity(velocity);
+    state.held = Some(Hold {
+        velocity: Some(velocity),
+        friction_scale: 0.0,
+    });
     state.cling = Some(cling);
     true
 }

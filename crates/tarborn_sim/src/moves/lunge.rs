@@ -4,7 +4,7 @@
 
 use glam::Vec2;
 
-use super::state::MoveState;
+use super::state::{Hold, MoveState};
 use super::{Launch, LungeParams, MoveKind};
 use crate::DT;
 use crate::blob::Blob;
@@ -53,7 +53,10 @@ pub fn drive(state: &mut MoveState, blob: &mut Blob, p: &LungeParams) -> bool {
         blob.set_velocity(lunge.velocity * p.exit_keep);
         return false;
     }
-    blob.set_velocity(lunge.velocity);
+    state.held = Some(Hold {
+        velocity: Some(lunge.velocity),
+        friction_scale: 1.0,
+    });
     state.lunge = Some(lunge);
     true
 }

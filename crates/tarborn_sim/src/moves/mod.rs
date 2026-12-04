@@ -23,7 +23,7 @@ use crate::fuel::FuelBonus;
 use crate::intent::Intent;
 use crate::ladder::{Rung, SkillLadder};
 use crate::sim::Params;
-use state::{MoveState, Press};
+use state::{Hold, MoveState, Press};
 
 const BUILT_IN: &str = include_str!("../../../tarborn/assets/moves.ron");
 
@@ -233,6 +233,27 @@ pub fn tick(
     tick: u64,
     around: &Surroundings,
 ) -> Outcome {
+    state.held = None;
+    let out = decide(state, blob, intent, params, bonus, tick, around);
+    // Held moves carry Tar here and nowhere else.
+    if let Some(Hold {
+        velocity: Some(v), ..
+    }) = state.held
+    {
+        blob.set_velocity(v);
+    }
+    out
+}
+
+fn decide(
+    state: &mut MoveState,
+    blob: &mut Blob,
+    intent: &Intent,
+    params: &Params,
+    bonus: FuelBonus,
+    tick: u64,
+    around: &Surroundings,
+) -> Outcome {
     let mp = &params.moves;
     let ladders = &params.ladders;
     let mut out = Outcome::default();
@@ -368,6 +389,10 @@ pub fn tick(
             out.emit(launch, &ladders.landing, bonus);
             let velocity = out.launches.last().map_or(launch.velocity, |l| l.velocity);
             state.lunge = Some(state::Lunging { left, velocity });
+            state.held = Some(Hold {
+                velocity: None,
+                friction_scale: 1.0,
+            });
             state.lunge_spent = true;
             state.press = None;
             launched = true;

@@ -56,9 +56,14 @@ jobs:
         run: npm install --no-save --prefix web playwright@1.57.0
       - name: Play the web build
         run: SMOKE_CHROME="$(command -v google-chrome || command -v chromium)" node web/smoke.mjs dist
-      - uses: actions/upload-pages-artifact@v3
+      # Each branch keeps its own copy of the built site; the deploy job
+      # puts main at the site root and rebuild under /rebuild/.
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request' && (github.ref_name == 'main' || github.ref_name == 'rebuild')
         with:
+          name: site-${{ github.ref_name }}
           path: dist
+          retention-days: 90
 
   deploy:
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/rebuild'
@@ -68,9 +73,42 @@ jobs:
     permissions:
       pages: write
       id-token: write
+      actions: read
+      contents: read
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site-${{ github.ref_name }}
+          path: mine
+      # The other branch's half is the newest successful build of it. If it
+      # has none yet, that half is simply left out.
+      - name: Fetch the other branch's site
+        run: |
+          other=$([ "$GITHUB_REF_NAME" = main ] && echo rebuild || echo main)
+          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow web.yml --branch "$other" \
+            --status success --limit 10 --json databaseId,event --jq '[.[] | select(.event != "pull_request")][0].databaseId // empty')
+          mkdir other
+          if [ -n "$run" ]; then
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "site-$other" --dir other || echo "no site-$other artifact"
+          fi
+      - name: Assemble the site
+        run: |
+          mkdir site
+          if [ "$GITHUB_REF_NAME" = main ]; then
+            cp -r mine/. site/
+            [ -f other/index.html ] && mkdir site/rebuild && cp -r other/. site/rebuild/ || true
+          else
+            mkdir site/rebuild && cp -r mine/. site/rebuild/
+            [ -f other/index.html ] && cp -r other/. site/ || true
+          fi
+          find site -maxdepth 2 | head -20
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
       - id: deploy
         uses: actions/deploy-pages@v4

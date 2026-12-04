@@ -10,9 +10,6 @@
     slide_speed: 2.0,
     // How fast a ceiling's sag lowers Tar.
     sag_speed: 0.8,
-    // Climbing a wall and crawling along a ceiling.
-    climb_speed: 3.5,
-    crawl_speed: 3.0,
     // The small push into the surface that keeps the contact.
     press_speed: 1.0,
     // After a cling ends, the same surface cannot be clung to for this long.

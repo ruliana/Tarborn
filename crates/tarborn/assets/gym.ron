@@ -134,7 +134,6 @@
                 "cling.slide_time",
                 "cling.slide_speed",
                 "cling.recling_time",
-                "cling.climb_speed",
                 "cling.press_speed",
             ],
         ),
@@ -164,7 +163,6 @@
             pinned: [
                 "cling.droop_time",
                 "cling.sag_speed",
-                "cling.crawl_speed",
                 "moves.kick.angle_slide",
                 "moves.kick.angle_instant",
             ],

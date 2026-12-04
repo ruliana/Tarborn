@@ -145,22 +145,28 @@ fn a_ceiling_holds_then_sags_and_drops_at_its_time() {
 }
 
 #[test]
-fn input_along_a_wall_climbs_and_along_a_ceiling_crawls() {
+fn input_along_a_wall_or_ceiling_never_moves_tar_along_it() {
+    // Same run with and without the stick: the cling holds Tar the same.
     let (mut s, _) = at_wall();
-    let before = s.sim.blob.center();
+    let (mut quiet, _) = at_wall();
+    quiet.release_stick();
     s.push(1.0, 1.0, 100_000).run(ticks(0.25));
+    quiet.push(1.0, 0.0, 100_000).run(ticks(0.25));
     assert!(
-        s.sim.blob.center().y > before.y + 0.2,
-        "up should climb: {before} then {}",
-        s.sim.blob.center()
+        (s.sim.blob.center().y - quiet.sim.blob.center().y).abs() < 0.01,
+        "up must not climb: {} vs {}",
+        s.sim.blob.center(),
+        quiet.sim.blob.center()
     );
     let (mut s, _) = at_ceiling();
-    let before = s.sim.blob.center();
+    let (mut quiet, _) = at_ceiling();
     s.push(1.0, 0.0, 100_000).run(ticks(0.25));
+    quiet.push(0.0, 0.0, 100_000).run(ticks(0.25));
     assert!(
-        s.sim.blob.center().x > before.x + 0.2,
-        "sideways should crawl: {before} then {}",
-        s.sim.blob.center()
+        (s.sim.blob.center().x - quiet.sim.blob.center().x).abs() < 0.01,
+        "sideways must not crawl: {} vs {}",
+        s.sim.blob.center(),
+        quiet.sim.blob.center()
     );
 }
 

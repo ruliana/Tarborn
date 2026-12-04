@@ -209,8 +209,8 @@
     ),
 
     // The flame: what the Fuel meter looks like. Tar's body stays black and
-    // never changes size; the cracks glow and tongues of flame rise from the
-    // top. Each pair is (empty, full); `curve` bends the way between them
+    // never changes size; the cracks glow and embers stream from behind it.
+    // Each pair is (empty, full); `curve` bends the way between them
     // (1 = straight, above 1 = the flame stays low until the meter is high).
     // Lengths are px, colors sRGB 0..1.
     flame: (
@@ -219,12 +219,9 @@
         glow: (0.15, 1.0),
         // How bright the cracks burn, 0..1.
         crack: (0.3, 1.0),
-        // How tall the tallest tongue is.
-        tongue: (5.0, 34.0),
-        tongues: 5,
-        // Tongues sway this many times a second, by this share of their height.
-        flicker_hz: 7.0,
-        flicker: 0.25,
+        // Embers born per second, and their mean radius in px.
+        rate: (14.0, 90.0),
+        size: (2.5, 6.5),
         ember: (0.95, 0.3, 0.06),
         hot: (1.0, 0.82, 0.4),
         // The crack pattern: cell size and line width.
@@ -233,6 +230,27 @@
         // A soft halo round the body: radius in body radii, strongest alpha.
         halo_radius: 2.0,
         halo_alpha: 0.35,
+        // The fire is particles. They are born at an emitter *behind* Tar (against
+        // its motion), keep a share of its speed, rise and fade. Lengths are px,
+        // times seconds, radii in body radii.
+        embers: (
+            max: 400,
+            life: (0.35, 0.8),
+            // Still: the emitter sits this far above the middle. Moving: it slides
+            // behind, `behind` radii at `full_speed` px/s.
+            rest_top: 0.7,
+            behind: 0.9,
+            full_speed: 300.0,
+            spread: 0.45,
+            inherit: 0.25,
+            rise: 160.0,
+            jitter: 40.0,
+            drag: 2.0,
+            hot_share: 0.35,
+            shrink: 0.8,
+            alpha: 0.9,
+            max_dt: 0.05,
+        ),
     ),
 
     // Flammable props (paper, web, leaf, cloth, rope). `fill` and `edge` are

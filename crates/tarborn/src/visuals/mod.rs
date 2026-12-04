@@ -7,6 +7,7 @@ mod cling;
 mod coats;
 mod critters;
 pub(crate) mod dressing;
+mod embers;
 mod face;
 mod feedback;
 mod fill;
@@ -71,6 +72,7 @@ impl Plugin for VisualsPlugin {
         .init_resource::<VisualTuning>()
         .init_resource::<Look>()
         .init_resource::<Faces>()
+        .init_resource::<embers::Embers>()
         .init_resource::<feedback::ChainFeedback>()
         .init_resource::<InkChoice>()
         .add_toggle("look", "Look")
@@ -575,29 +577,38 @@ fn blob_eyes(
     }
 }
 
-/// The flame over Tar: tongues and halo, from the Fuel level.
+/// The flame over Tar: embers born behind it, from the Fuel level.
+#[allow(clippy::too_many_arguments)]
 fn build_flame(
     game: Res<Game>,
     tuning: Res<VisualTuning>,
     look: Res<Look>,
     fixed: Res<Time<Fixed>>,
     time: Res<Time>,
+    mut embers: ResMut<embers::Embers>,
     layer: Single<&Mesh2d, With<FlameLayer>>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     if !look.filled() {
+        embers.clear();
         return;
     }
-    let mut fill = Fill::default();
     let outline = tar_outline(&game, fixed.overstep_fraction(), &tuning);
+    if outline.len() < 3 {
+        return;
+    }
+    let (lo, hi) = outline.iter().fold((Vec2::MAX, Vec2::MIN), |(lo, hi), p| {
+        (lo.min(*p), hi.max(*p))
+    });
+    let source = embers::Source {
+        center: (lo + hi) * 0.5,
+        radius: (hi - lo).min_element() * 0.5,
+        velocity: game.sim.blob.velocity() * crate::PIXELS_PER_METER,
+    };
     let level = flame::flame_look(game.sim.fuel.level, &tuning.flame);
-    scene::flame(
-        &mut fill,
-        &outline,
-        level,
-        &tuning.flame,
-        time.elapsed_secs(),
-    );
+    embers.step(time.delta_secs(), source, level, &tuning.flame.embers);
+    let mut fill = Fill::default();
+    scene::embers(&mut fill, &embers, &tuning.flame);
     if let Some(mut mesh) = meshes.get_mut(&layer.0) {
         *mesh = fill.into_mesh();
     }

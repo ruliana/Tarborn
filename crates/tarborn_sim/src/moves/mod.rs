@@ -327,7 +327,7 @@ pub fn tick(
         return out;
     }
     if state.cling.is_some() {
-        cling::hold(state, blob, intent, grounded, &params.cling, started);
+        cling::hold(state, blob, grounded, &params.cling, started);
         if state.cling.is_some() {
             return out;
         }

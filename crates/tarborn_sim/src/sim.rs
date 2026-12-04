@@ -193,28 +193,28 @@ impl Sim {
                     for launch in launches.drain(..) {
                         self.blob.launch(launch.velocity);
                     }
+                    let held = self.movement.held;
                     let clinging = self.movement.clinging();
-                    let lunging = self.movement.lunging();
                     // Fuel's hang bonus is the only thing that scales
-                    // gravity, and a cling takes gravity away altogether.
-                    self.blob.gravity_scale = if clinging || lunging {
+                    // gravity; a held move takes gravity away altogether
+                    // and says what the ground's friction does.
+                    self.blob.gravity_scale = if held.is_some() {
                         0.0
                     } else {
                         1.0 / bonus.hang
                     };
-                    self.blob.friction_scale = if clinging { 0.0 } else { 1.0 };
+                    self.blob.friction_scale = held.map_or(1.0, |h| h.friction_scale);
                     let steer_params = &self.params.moves.steer;
                     let grounded = self.blob.support_normal().is_some();
                     let bouncy = moves::is_bouncy(&self.movement, &self.blob, &self.params.moves);
                     self.movement.pinball = bouncy;
                     self.blob.drag_scale = if bouncy { 0.0 } else { 1.0 };
-                    let roll =
-                        if clinging || lunging || intent.stick.x.abs() <= steer_params.deadzone {
-                            0.0
-                        } else {
-                            intent.stick.x
-                        };
-                    if clinging || lunging {
+                    let roll = if held.is_some() || intent.stick.x.abs() <= steer_params.deadzone {
+                        0.0
+                    } else {
+                        intent.stick.x
+                    };
+                    if held.is_some() {
                         self.blob.drive_scale = 0.0;
                     } else {
                         steer::steer(

@@ -35,6 +35,17 @@ pub struct Lunging {
     pub velocity: Vec2,
 }
 
+/// What a held move (a cling, a lunge) asks of the body this tick: the
+/// one place that says how Tar is carried. While a move holds, gravity is
+/// off and the stick does not steer; the body is driven by the hold alone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hold {
+    /// Velocity to set this tick; `None` leaves it as the move left it.
+    pub velocity: Option<Vec2>,
+    /// Scale on the ground's friction (a cling slides: 0).
+    pub friction_scale: f32,
+}
+
 /// Everything the movement stages carry from one tick to the next.
 #[derive(Clone, Debug, Default)]
 pub struct MoveState {
@@ -70,6 +81,8 @@ pub struct MoveState {
     pub pinball_pressed: bool,
     pub cling: Option<Cling>,
     pub lunge: Option<Lunging>,
+    /// Set by the moves stage each tick while a move holds Tar.
+    pub held: Option<Hold>,
     /// A lunge since the surface (or the last hit) is spent.
     pub lunge_spent: bool,
     /// Ticks the cling has had no surface under it.

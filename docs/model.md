@@ -34,6 +34,7 @@ Source of truth for the design is the vision doc; the plan this implements is th
 | Move | `MoveKind`, `MoveEvent { kind, rung, launch }` | `Event::Move` is emitted when one happens. |
 | Skill ladder | `SkillLadder { rungs }`, `Rung { index, of }`, `SkillLadderSet { landing, wall }` | Rung 0 is a miss (gain 1.0: never worse than no input). The tightest window is the best rung (`index == rungs.len()`). Early and late count the same. |
 | Launch | `Launch { velocity, kind, rung }`, `resolve_launch(base, ladder, FuelBonus)` | Ladder gain first, then `FuelBonus.jump`. |
+| Hold | `Hold { velocity, friction_scale }`, `MoveState.held` | A held move (cling, lunge) says here how it carries Tar. Set once per tick by `moves::tick`, the only place that applies it. While `held` is set gravity is off and the stick does not steer. `sim.rs` reads `held`, never the individual moves. |
 | Cling | `Cling { normal, material, elapsed, deform, phase }`, `ClingParams` | Replaces sticking. Behaviour is W1's. |
 | Chain | `Chain { trail: VecDeque<(Tick, EventName)> }` | A fold over the event stream, not a second vocabulary. Links and worth in `fuel.ron`. W2's. |
 | Fuel | `Fuel { level }`, `FuelParams`, `FuelBonus { hang, jump }`, `FuelEvent::Full` | One meter, shown as the flame. `FuelParams::bonus(0)` is exactly `FuelBonus::NONE`. Never changes body size. W2's. |

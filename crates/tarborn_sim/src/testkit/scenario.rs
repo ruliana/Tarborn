@@ -114,6 +114,8 @@ impl Scenario {
         self.peak = self.baseline;
         self.airborne_seen = false;
         self.contact = None;
+        // What happened while settling (the landing) is not part of the test.
+        self.log.clear();
         self
     }
 

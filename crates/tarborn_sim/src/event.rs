@@ -14,6 +14,7 @@ use crate::critters::CritterEvent;
 use crate::fuel::FuelEvent;
 use crate::hit::HitEvent;
 use crate::moves::MoveEvent;
+use crate::motion::MotionEvent;
 use crate::props::WorldEvent;
 
 /// The shared key for an event: `fuel.ron`, `sfx.ron`, `camera.ron` and
@@ -37,6 +38,7 @@ impl From<&str> for EventName {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Event {
     Move(MoveEvent),
+    Motion(MotionEvent),
     Hit(HitEvent),
     Critter(CritterEvent),
     World(WorldEvent),
@@ -50,6 +52,7 @@ impl Event {
     pub fn name(&self) -> EventName {
         let (category, name) = match self {
             Event::Move(e) => ("Move", format!("{:?}", e.kind)),
+            Event::Motion(e) => ("Motion", variant(e)),
             Event::Hit(e) => ("Hit", variant(e)),
             Event::Critter(e) => ("Critter", variant(e)),
             Event::World(e) => ("World", variant(e)),

@@ -94,6 +94,8 @@ pub struct LandingParams {
     pub buffer_time: f32,
     /// A landing counts after this long in the air.
     pub min_air_time: f32,
+    /// A touchdown is a landing event at this impact speed (m/s) or more.
+    pub min_impact: f32,
     /// A timed bounce leaves at least this share of the impact speed.
     pub impact_share: f32,
     /// A shrink-expand is this much stronger than an expand.

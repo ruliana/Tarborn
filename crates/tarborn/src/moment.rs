@@ -9,6 +9,7 @@
 use bevy::prelude::Vec2;
 use serde::Deserialize;
 use tarborn_sim::critters::CritterEvent;
+use tarborn_sim::motion::MotionEvent;
 use tarborn_sim::{Event, Sim};
 
 /// One thing that happened, by name. The name is `Event::name()` for
@@ -63,6 +64,10 @@ pub fn moment(event: &Event, _sim: &Sim) -> Moment {
             },
             ..named
         },
+        Event::Motion(MotionEvent::Landed { speed }) => Moment {
+            speed: Some(*speed),
+            ..named
+        },
         Event::Critter(
             CritterEvent::KnockedOut { at, .. }
             | CritterEvent::GotUp { at, .. }
@@ -103,6 +108,7 @@ pub mod samples {
     use bevy::prelude::Vec2;
     use tarborn_sim::Event;
     use tarborn_sim::critters::CritterEvent;
+    use tarborn_sim::motion::MotionEvent;
     use tarborn_sim::fuel::FuelEvent;
     use tarborn_sim::hazard::Hazard;
     use tarborn_sim::hit::HitEvent;
@@ -166,6 +172,7 @@ pub mod samples {
             .map(|&kind| a_move(kind, Rung { index: 0, of: 2 }))
             .collect();
         events.extend([
+            Event::Motion(MotionEvent::Landed { speed: 8.0 }),
             Event::Hit(HitEvent::Landed),
             Event::Hit(HitEvent::Shrugged),
             Event::Hit(HitEvent::Bumped),

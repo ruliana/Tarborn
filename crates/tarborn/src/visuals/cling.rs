@@ -67,7 +67,6 @@ mod tests {
     fn cling(normal: Vec2, deform: f32) -> Cling {
         Cling {
             normal,
-            material: "stone".into(),
             elapsed: 0.0,
             deform,
             phase: ClingPhase::Hold,

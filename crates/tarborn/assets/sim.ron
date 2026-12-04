@@ -52,7 +52,7 @@
             // Oil: nothing holds, nothing pushes off, nothing slows.
             slippery: (traction: 0.0, spring_speed: 0.0, spring_restitution: 0.0),
             // A cushion: always throws back, hard. Pinball chains build on
-            // it (feel.ron), so cushions in a row ping Tar along.
+            // it (moves.ron), so cushions in a row ping Tar along.
             bouncy: (traction: 0.2, spring_speed: 17.0, spring_restitution: 1.0),
         ),
     ),

@@ -12,4 +12,6 @@
     press_speed: 1.0,
     // After a cling ends, the same surface cannot be clung to for this long.
     recling_time: 0.2,
+    // Ticks a cling may lose contact with its surface before it lets go.
+    lost_ticks: 3,
 )

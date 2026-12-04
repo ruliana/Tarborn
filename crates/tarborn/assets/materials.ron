@@ -1,21 +1,21 @@
 // What things are made of. Names are the keys props and surfaces use.
 //   flammable:  whether Tar's fire takes it
 //   burn_time:  seconds it burns before it is ash (ash feeds nothing)
-//   fuel_gain:  what igniting it is worth to the fuel, before the chain's weight
+//   (what igniting is worth to the fuel is World.Ignited in fuel.ron)
 //   cling_gain: how well Tar's slime holds and kicks off it (1 = plain wall, 0 = oil)
 // A new material is a new row here; no code changes.
 (
     materials: {
         // Level surfaces.
-        "stone": (flammable: false, burn_time: 0.0, fuel_gain: 0.0, cling_gain: 1.0),
-        "oil": (flammable: false, burn_time: 0.0, fuel_gain: 0.0, cling_gain: 0.0),
-        "cushion": (flammable: false, burn_time: 0.0, fuel_gain: 0.0, cling_gain: 0.3),
+        "stone": (flammable: false, burn_time: 0.0, cling_gain: 1.0),
+        "oil": (flammable: false, burn_time: 0.0, cling_gain: 0.0),
+        "cushion": (flammable: false, burn_time: 0.0, cling_gain: 0.3),
         // Flammable props.
-        "paper": (flammable: true, burn_time: 0.8, fuel_gain: 0.15, cling_gain: 0.6),
-        "web": (flammable: true, burn_time: 0.5, fuel_gain: 0.1, cling_gain: 0.9),
-        "leaf": (flammable: true, burn_time: 1.2, fuel_gain: 0.2, cling_gain: 0.5),
-        "cloth": (flammable: true, burn_time: 1.6, fuel_gain: 0.3, cling_gain: 0.7),
-        "rope": (flammable: true, burn_time: 2.0, fuel_gain: 0.35, cling_gain: 0.8),
+        "paper": (flammable: true, burn_time: 0.8, cling_gain: 0.6),
+        "web": (flammable: true, burn_time: 0.5, cling_gain: 0.9),
+        "leaf": (flammable: true, burn_time: 1.2, cling_gain: 0.5),
+        "cloth": (flammable: true, burn_time: 1.6, cling_gain: 0.7),
+        "rope": (flammable: true, burn_time: 2.0, cling_gain: 0.8),
     },
     // Which material each kind of level surface is made of.
     surfaces: (plain: "stone", slippery: "oil", bouncy: "cushion"),

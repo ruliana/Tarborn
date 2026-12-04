@@ -2,9 +2,10 @@
 
 use glam::Vec2;
 use tarborn_sim::Sim;
+use tarborn_sim::Solid;
 use tarborn_sim::critters::{Condition, CritterEvent, Role, RoleBook};
 use tarborn_sim::event::Event;
-use tarborn_sim::hazard::{Hazard, HazardZone};
+use tarborn_sim::hazard::{Hazard, HazardRegion};
 use tarborn_sim::intent::Intent;
 use tarborn_sim::testkit::Room;
 
@@ -146,18 +147,17 @@ fn two_runs_of_the_same_world_walk_the_same() {
     assert_eq!(a.critters.enemies[0].facing, b.critters.enemies[0].facing);
 }
 
-fn spikes(x0: f32, x1: f32) -> HazardZone {
-    HazardZone {
+fn spikes(x0: f32, x1: f32) -> HazardRegion {
+    HazardRegion {
         hazard: Hazard::Spikes,
-        min: Vec2::new(x0, 0.0),
-        max: Vec2::new(x1, 0.3),
+        shape: Solid::rect(Vec2::new(x0, 0.0), Vec2::new(x1, 0.3)),
     }
 }
 
 #[test]
 fn spikes_kill_a_dummy_for_good() {
     let mut sim = platform();
-    sim.hazards.push(spikes(2.0, 3.0));
+    sim.level.hazards.push(spikes(2.0, 3.0));
     let log = run(&mut sim, 600);
     assert_eq!(count(&log, "Critter.Died"), 1, "{log:?}");
     assert_eq!(sim.critters.enemies[0].condition, Condition::Dead);
@@ -169,7 +169,7 @@ fn spikes_kill_a_dummy_for_good() {
 #[test]
 fn a_dummy_that_is_out_still_dies_on_spikes() {
     let mut sim = platform();
-    sim.hazards.push(spikes(-1.0, 1.0));
+    sim.level.hazards.push(spikes(-1.0, 1.0));
     sim.critters.enemies[0].condition = Condition::Out { left: 5.0 };
     let log = run(&mut sim, 5);
     assert!(
@@ -184,7 +184,7 @@ fn a_dummy_that_is_out_still_dies_on_spikes() {
 #[test]
 fn a_water_zone_kills_too() {
     let mut sim = platform();
-    sim.hazards.push(HazardZone {
+    sim.level.hazards.push(HazardRegion {
         hazard: Hazard::Water,
         ..spikes(-1.0, 1.0)
     });
@@ -200,7 +200,7 @@ fn critter_events_say_which_critter_and_where() {
         .expect("a second dummy");
     sim.critters.enemies[0].condition = Condition::Out { left: 0.05 };
     sim.critters.enemies[1].condition = Condition::Out { left: 5.0 };
-    sim.hazards.push(spikes(1.0, 2.0));
+    sim.level.hazards.push(spikes(1.0, 2.0));
     let log = run(&mut sim, 20);
     let died = log.iter().find_map(|(_, e)| match e {
         Event::Critter(CritterEvent::Died { id, at }) => Some((*id, *at)),

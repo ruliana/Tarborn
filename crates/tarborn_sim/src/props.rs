@@ -25,8 +25,6 @@ pub struct Material {
     pub flammable: bool,
     /// Seconds it burns before it is ash.
     pub burn_time: f32,
-    /// What igniting it is worth to the fuel, before the chain's weight.
-    pub fuel_gain: f32,
     /// How well Tar's slime holds and kicks off it: 1 is a plain wall, 0 is
     /// oil.
     pub cling_gain: f32,

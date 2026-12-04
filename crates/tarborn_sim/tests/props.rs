@@ -40,14 +40,13 @@ fn the_starter_materials_exist_and_burn() {
             .unwrap_or_else(|| panic!("no material {name}"));
         assert!(m.flammable, "{name} should be flammable");
         assert!(m.burn_time > 0.0, "{name} needs a burn time");
-        assert!(m.fuel_gain > 0.0, "{name} should feed the fuel");
     }
 }
 
 #[test]
 fn unknown_keys_in_a_material_file_are_refused() {
     let text = r#"(
-        materials: { "stone": (flammable: false, burn_time: 0.0, fuel_gain: 0.0, cling_gain: 1.0, shiny: true) },
+        materials: { "stone": (flammable: false, burn_time: 0.0, cling_gain: 1.0, shiny: true) },
         surfaces: (plain: "stone", slippery: "stone", bouncy: "stone"),
     )"#;
     assert!(MaterialSet::parse(text).is_err());
@@ -56,7 +55,7 @@ fn unknown_keys_in_a_material_file_are_refused() {
 #[test]
 fn a_surface_naming_a_missing_material_is_refused() {
     let text = r#"(
-        materials: { "stone": (flammable: false, burn_time: 0.0, fuel_gain: 0.0, cling_gain: 1.0) },
+        materials: { "stone": (flammable: false, burn_time: 0.0, cling_gain: 1.0) },
         surfaces: (plain: "stone", slippery: "oil", bouncy: "stone"),
     )"#;
     assert!(MaterialSet::parse(text).is_err());

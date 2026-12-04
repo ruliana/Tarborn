@@ -24,7 +24,6 @@ pub struct Moment {
     pub power: f32,
     /// Metres per second, when the event says (a launch's speed).
     pub speed: Option<f32>,
-    pub damage: f32,
 }
 
 impl Moment {
@@ -34,7 +33,6 @@ impl Moment {
             at: None,
             power: 0.0,
             speed: None,
-            damage: 0.0,
         }
     }
 
@@ -81,24 +79,20 @@ pub fn moment(event: &Event, _sim: &Sim) -> Moment {
 }
 
 /// How strong a moment is, as a listener reads it: `base`, plus so much per
-/// unit of charge, speed and damage.
+/// unit of charge and speed.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Amount {
     pub base: f32,
     pub per_power: f32,
     pub per_speed: f32,
-    pub per_damage: f32,
 }
 
 impl Amount {
     /// `speed` stands in when the moment doesn't report one (a bounce: the
     /// listener knows how fast the blob was going).
     pub fn of(&self, moment: &Moment, speed: f32) -> f32 {
-        self.base
-            + self.per_power * moment.power
-            + self.per_speed * moment.speed.unwrap_or(speed)
-            + self.per_damage * moment.damage
+        self.base + self.per_power * moment.power + self.per_speed * moment.speed.unwrap_or(speed)
     }
 }
 
@@ -228,7 +222,7 @@ mod tests {
 
     #[test]
     fn the_camera_file_matches_the_built_in_camera() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../camera.ron");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/camera.ron");
         let text = std::fs::read_to_string(path).unwrap();
         let file: crate::camera::CameraParams = ron::from_str(&text).unwrap();
         assert_eq!(file.trauma, crate::camera::CameraParams::default().trauma);

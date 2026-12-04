@@ -45,8 +45,8 @@
         reload_interval: 0.5,
 
         // The sound each moment of play makes (names in src/moment.rs).
-        // intensity (0..1) = base + per_power * charge + per_speed * m/s
-        // + per_damage * damage; a bounce reads the blob's speed. heard_at:
+        // intensity (0..1) = base + per_power * charge + per_speed * m/s;
+        // a bounce reads the blob's speed. heard_at:
         // it sounds where it happens, quieter far from the blob.
         moments: {
             // Every event the simulation announces has a row: a sound, or

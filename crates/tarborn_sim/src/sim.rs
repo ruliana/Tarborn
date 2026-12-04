@@ -94,8 +94,6 @@ pub struct Sim {
     pub fuel: Fuel,
     /// The critters (W3).
     pub critters: Critters,
-    /// Hazard regions, until W4 moves them into the level.
-    pub hazards: Vec<HazardZone>,
     /// Half the screen around Tar, in metres: what the camera frames.
     pub view: Vec2,
     pub tick: u64,
@@ -120,7 +118,6 @@ impl Sim {
             chain: Chain::default(),
             fuel: Fuel::default(),
             critters: Critters::default(),
-            hazards: Vec::new(),
             view: sim_params.world.default_view,
             tick: 0,
             clock: BeatClock::default(),
@@ -295,13 +292,8 @@ impl Sim {
                     events.extend(out.events);
                 }
                 Stage::Critters => {
-                    // The sim's own zones and the level's hazard regions.
-                    let zones: Vec<HazardZone> = self
-                        .hazards
-                        .iter()
-                        .copied()
-                        .chain(self.level.hazards.iter().map(HazardRegion::zone))
-                        .collect();
+                    let zones: Vec<HazardZone> =
+                        self.level.hazards.iter().map(HazardRegion::zone).collect();
                     events.extend(self.critters.critter_stage(&self.level, &zones));
                 }
                 Stage::World => {

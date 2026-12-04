@@ -15,6 +15,10 @@ on:
       - crates/tarborn/Cargo.toml
       - .github/workflows/web.yml
   workflow_dispatch:
+    inputs:
+      rebuild_run:
+        description: Run id whose site-rebuild artifact to publish (set by pushes to rebuild)
+        required: false
 
 # Auto-merge starts this with workflow_dispatch after each merge. When merges
 # land close together, only the newest main build carries on to deploy.
@@ -56,21 +60,68 @@ jobs:
         run: npm install --no-save --prefix web playwright@1.57.0
       - name: Play the web build
         run: SMOKE_CHROME="$(command -v google-chrome || command -v chromium)" node web/smoke.mjs dist
-      - uses: actions/upload-pages-artifact@v3
+      # Each branch keeps its own copy of the built site; the deploy job
+      # puts main at the site root and rebuild under /rebuild/.
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request' && (github.ref_name == 'main' || github.ref_name == 'rebuild')
         with:
+          name: site-${{ github.ref_name }}
           path: dist
+          retention-days: 90
+
+  # The github-pages environment only accepts main, so a push to rebuild asks
+  # main's run of this workflow to publish (it picks up this run's site).
+  publish-rebuild:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/rebuild'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run web.yml --repo "$GITHUB_REPOSITORY" --ref main -f rebuild_run=${{ github.run_id }}
 
   deploy:
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/rebuild'
+    if: github.ref == 'refs/heads/main'
     needs: build
     continue-on-error: true
     runs-on: ubuntu-latest
     permissions:
       pages: write
       id-token: write
+      actions: read
+      contents: read
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site-${{ github.ref_name }}
+          path: mine
+      # The other branch's half is the newest successful build of it. If it
+      # has none yet, that half is simply left out.
+      - name: Fetch the other branch's site
+        run: |
+          other=rebuild
+          run='${{ inputs.rebuild_run }}'
+          [ -n "$run" ] || run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow web.yml --branch "$other" \
+            --status success --limit 10 --json databaseId,event --jq '[.[] | select(.event != "pull_request")][0].databaseId // empty')
+          mkdir other
+          if [ -n "$run" ]; then
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "site-$other" --dir other || echo "no site-$other artifact"
+          fi
+      - name: Assemble the site
+        run: |
+          mkdir site
+          cp -r mine/. site/
+          if [ -f other/index.html ]; then mkdir site/rebuild && cp -r other/. site/rebuild/; fi
+          find site -maxdepth 2 | head -20
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
       - id: deploy
         uses: actions/deploy-pages@v4

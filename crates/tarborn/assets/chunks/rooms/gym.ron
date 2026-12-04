@@ -1,0 +1,91 @@
+// The movement gym: thirteen lessons in a row, one per move (see gym.ron for
+// their words and the tuning values each is about). Left to right: roll, hop,
+// jump, high jump, pinball, timed bounce, shrink bounce, wall slide, wall
+// kick, ceiling, lunge, slam, ignite and fuel. Written with features, so the
+// chunk editor opens it as it stands.
+(
+    format: 2,
+    id: "gym",
+    meta: (generator: "hand-built"),
+    bounds: ((-1.0, -3.0), (366.0, 30.0)),
+    features: [
+        Rect((-1, -3), (366, 0)),
+        Rect((-1, 3), (0, 29)),
+        Rect((365, 3), (366, 29)),
+        Rect((-1, 29), (366, 30)),
+        Rect((34, 0), (36, 0.3)),
+        Rect((42, 0), (44, 0.5)),
+        Rect((50, 0), (52, 0.5)),
+        Rect((62, 0), (66, 1.0)),
+        Rect((70, 0), (74, 1.6)),
+        Rect((78, 0), (82, 0.8)),
+        Rect((90, 0), (94, 3.0)),
+        Rect((98, 0), (102, 3.5)),
+        Rect((112, 7.5), (140, 29)),
+        Rect((140, 0), (146, 6)),
+        Rect((150, 0), (158, 7.0)),
+        Rect((168, 0), (174, 8)),
+        Rect((178, 0), (186, 17.0)),
+        Rect((206, 0), (207, 20)),
+        Rect((230, 3), (231, 20)),
+        Rect((237, 0), (238, 20)),
+        Rect((238, 19), (248, 20)),
+        Rect((252, 6), (280, 29)),
+        Rect((308, 0), (311, 2)),
+        Rect((311, 0), (314, 4)),
+        Rect((314, 0), (318, 6)),
+        Rect((296, 0), (302, 5)),
+        Surface(property: Bouncy, path: [(334, 0.0), (324, 0.0)]),
+    ],
+    props: [
+        (
+            shape: Rect((340, 0), (340.6, 1.3)),
+            material: "paper",
+        ),
+        (
+            shape: Rect((345, 0), (345.6, 2.0)),
+            material: "cloth",
+        ),
+        (
+            shape: Rect((350, 1.6), (350.6, 2.9000000000000004)),
+            material: "leaf",
+        ),
+        (
+            shape: Rect((354, 0), (354.6, 1.3)),
+            material: "paper",
+        ),
+        (
+            shape: Rect((358, 2.5), (358.4, 6.0)),
+            material: "rope",
+        ),
+        (
+            shape: Rect((362, 0), (362.6, 1.3)),
+            material: "paper",
+        ),
+    ],
+    enemies: [
+        (
+            kind: Dummy,
+            at: (286, 0.0),
+            facing: -1.0,
+            state: Unaware,
+        ),
+        (
+            kind: Dummy,
+            at: (292, 0.0),
+            facing: -1.0,
+            state: Unaware,
+        ),
+        (
+            kind: Dummy,
+            at: (299, 5.0),
+            facing: -1.0,
+            state: Unaware,
+        ),
+    ],
+    sockets: [
+        (side: Left, at: 1.5, width: 3.0, kind: Walk, gate: Entry),
+        (side: Right, at: 1.5, width: 3.0, kind: Walk, gate: Exit),
+    ],
+    spawn: Some((2.0, 1.0)),
+)

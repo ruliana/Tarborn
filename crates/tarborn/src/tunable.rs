@@ -77,6 +77,11 @@ impl Watched {
 #[derive(Resource)]
 pub struct Tunable<T> {
     pub params: T,
+    /// The text `params` was last read from: the file, or the built-in copy.
+    text: String,
+    /// Counts the times a file's text replaced `params`, so anything that
+    /// edits `params` (the calibration panel) knows to start over from it.
+    generation: u32,
     file: Watched,
     parse: fn(&str) -> Result<T, String>,
 }
@@ -88,6 +93,8 @@ impl<T: Send + Sync + 'static> Tunable<T> {
         let params = parse(built_in).unwrap_or_else(|e| panic!("built-in {name}: {e}"));
         let mut tunable = Self {
             params,
+            text: built_in.to_string(),
+            generation: 0,
             file: Watched::asset(name),
             parse,
         };
@@ -106,6 +113,8 @@ impl<T: Send + Sync + 'static> Tunable<T> {
         match (self.parse)(text) {
             Ok(params) => {
                 self.params = params;
+                self.text = text.to_string();
+                self.generation += 1;
                 info!("{} loaded", self.file.path.display());
             }
             Err(e) => warn!(
@@ -113,6 +122,29 @@ impl<T: Send + Sync + 'static> Tunable<T> {
                 self.file.path.display()
             ),
         }
+    }
+
+    /// The text the parameters were last read from.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// How many times a file's text has replaced the parameters.
+    pub fn generation(&self) -> u32 {
+        self.generation
+    }
+
+    /// Writes `text` to the file on disk; the next poll reads it back.
+    pub fn save(&self, text: &str) -> Result<(), String> {
+        std::fs::write(&self.file.path, text)
+            .map_err(|e| format!("{}: {e}", self.file.path.display()))
+    }
+
+    /// Reads `text` as if the file had changed (tests, and loading a file
+    /// from somewhere else).
+    #[cfg(test)]
+    pub fn reread(&mut self, text: &str) {
+        self.take(text);
     }
 
     /// The system that keeps it fresh.

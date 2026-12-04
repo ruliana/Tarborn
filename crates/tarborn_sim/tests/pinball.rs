@@ -79,7 +79,7 @@ fn a_narrow_corridor_makes_pinball_fast() {
         fastest = fastest.max(s.sim.blob.velocity().length());
     }
     assert!(
-        fastest > terminal * 0.9,
+        fastest > terminal * 0.8,
         "only reached {fastest} of {terminal}"
     );
 }

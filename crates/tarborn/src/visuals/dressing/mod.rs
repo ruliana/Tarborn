@@ -13,6 +13,7 @@
 
 mod build;
 mod items;
+mod paint;
 pub mod set;
 pub mod shape;
 
@@ -45,6 +46,8 @@ const SKY_Z: f32 = -30.0;
 const BODY_Z: f32 = -12.0;
 const DETAIL_Z: f32 = -11.0;
 const HANGING_Z: f32 = -9.0;
+/// Flat paint lies over the dressing and under what lies on the ground.
+const PAINT_Z: f32 = -8.9;
 
 pub struct DressingPlugin;
 
@@ -160,6 +163,7 @@ type AnyDressing = Or<(
     With<BodyLayer>,
     With<DetailLayer>,
     With<HangingLayer>,
+    With<PaintLayer>,
     With<SkyLayer>,
 )>;
 
@@ -169,6 +173,14 @@ struct BodyLayer;
 struct DetailLayer;
 #[derive(Component)]
 struct HangingLayer;
+
+/// The two flat meshes: the details and the paint (told apart by `Has`).
+type FlatLayers<'w, 's> =
+    Query<'w, 's, (&'static Mesh2d, Has<PaintLayer>), Or<(With<DetailLayer>, With<PaintLayer>)>>;
+
+/// The flat-colour patches.
+#[derive(Component)]
+struct PaintLayer;
 /// One skyline layer; it follows the camera by this fraction.
 #[derive(Component)]
 struct SkyLayer {
@@ -201,8 +213,14 @@ fn spawn(
     commands.spawn((
         HangingLayer,
         Mesh2d(meshes.add(Fill::default().into_mesh())),
-        MeshMaterial2d(plain),
+        MeshMaterial2d(plain.clone()),
         Transform::from_xyz(0.0, 0.0, HANGING_Z),
+    ));
+    commands.spawn((
+        PaintLayer,
+        Mesh2d(meshes.add(Fill::default().into_mesh())),
+        MeshMaterial2d(plain),
+        Transform::from_xyz(0.0, 0.0, PAINT_Z),
     ));
 }
 
@@ -211,6 +229,7 @@ fn spawn(
 type BuiltFrom = (
     Vec<Vec<Vec2>>,
     Vec<(usize, Notice)>,
+    Vec<tarborn_sim::Paint>,
     DressingSet,
     VisualTuning,
     Lines,
@@ -224,16 +243,20 @@ struct Built {
     hangers: Vec<build::Hanger>,
 }
 
-/// The level's solids as convex pixel polygons, arcs drawn within
+/// The level's dressed solids (not the ones painted a flat colour) as convex
+/// pixel polygons, arcs drawn within
 /// `tolerance` metres of true. A solid with a concave edge (the underside
 /// of a bowl's band) is cut into convex parts, because everything the
 /// dressing does with them (fan fills, clipping, the raster) assumes convex.
-fn solids_px(game: &Game, tolerance: f32) -> Vec<Vec<Vec2>> {
-    game.sim
-        .level
+fn solids_px(game: &Game, set: &DressingSet, tolerance: f32) -> Vec<Vec<Vec2>> {
+    let level = &game.sim.level;
+    let dressed = paint::dressed(&level.solids, &level.paints, set);
+    level
         .solids
         .iter()
-        .flat_map(|s| s.convex_parts(tolerance))
+        .zip(dressed)
+        .filter(|(_, dressed)| *dressed)
+        .flat_map(|(s, _)| s.convex_parts(tolerance))
         .map(|part| part.iter().map(|v| *v * PIXELS_PER_METER).collect())
         .collect()
 }
@@ -253,7 +276,7 @@ fn rebuild(
     mut bodies: ResMut<Assets<BodyMaterial>>,
     mut images: ResMut<Assets<Image>>,
     body: Single<(&Mesh2d, &MeshMaterial2d<BodyMaterial>), With<BodyLayer>>,
-    detail: Single<&Mesh2d, (With<DetailLayer>, Without<BodyLayer>)>,
+    flat_layers: FlatLayers,
     sky: Query<Entity, With<SkyLayer>>,
     mut layers: Query<&mut Visibility, AnyDressing>,
     mut built: ResMut<Built>,
@@ -275,15 +298,16 @@ fn rebuild(
     if look.is_changed() || dressing.is_changed() {
         clear.0 = srgb(set.background);
     }
-    let solids = solids_px(&game, tuning.level.arc_tolerance);
+    let solids = solids_px(&game, set, tuning.level.arc_tolerance);
     let notices: Vec<(usize, Notice)> = game
         .exit
         .as_ref()
         .map(|e| e.notices.clone())
         .unwrap_or_default();
     let lines = Lines::dressing(&tuning, &ink_choice);
-    let unchanged = built.key.as_ref().is_some_and(|(s, n, d, t, l)| {
-        *s == solids && *n == notices && d == set && *t == *tuning && *l == lines
+    let paints = game.sim.level.paints.clone();
+    let unchanged = built.key.as_ref().is_some_and(|(s, n, p, d, t, l)| {
+        *s == solids && *n == notices && *p == paints && d == set && *t == *tuning && *l == lines
     });
     if unchanged {
         return;
@@ -299,12 +323,14 @@ fn rebuild(
         fill.polygon(poly, Color::WHITE);
     }
     // Everything outside the level is solid too, out past any zoom.
-    let (lo, hi) = solids
+    let (lo, hi) = game
+        .sim
+        .level
+        .solids
         .iter()
-        .flatten()
-        .fold((Vec2::MAX, Vec2::MIN), |(lo, hi), v| {
-            (lo.min(*v), hi.max(*v))
-        });
+        .flat_map(|s| s.vertices.iter())
+        .map(|v| *v * PIXELS_PER_METER)
+        .fold((Vec2::MAX, Vec2::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)));
     let far = d.surround;
     for (a, b) in [
         (
@@ -369,8 +395,29 @@ fn rebuild(
             &set.sign,
         );
     }
-    if let Some(mut mesh) = meshes.get_mut(&detail.0) {
+    let mesh_of = |paint: bool| {
+        flat_layers
+            .iter()
+            .find(|(_, is_paint)| *is_paint == paint)
+            .map(|(mesh, _)| mesh.0.clone())
+    };
+    if let Some(mut mesh) = mesh_of(false).and_then(|h| meshes.get_mut(&h)) {
         *mesh = fill.into_mesh();
+    }
+    // Flat paint: its own layer over the dressing.
+    let mut flat = Fill::default();
+    paint::draw(
+        &paint::patches(
+            &game.sim.level.solids,
+            &paints,
+            set,
+            tuning.level.arc_tolerance,
+        ),
+        &lines,
+        &mut flat,
+    );
+    if let Some(mut mesh) = mesh_of(true).and_then(|h| meshes.get_mut(&h)) {
+        *mesh = flat.into_mesh();
     }
 
     // Skyline: one entity per layer, back to front.
@@ -394,7 +441,7 @@ fn rebuild(
     let mut rng = Rng::new(seed ^ 0x4a4e);
     built.hangers = build::plan_hanging(&shape, set, &mut rng);
     built.shape = Some(shape);
-    built.key = Some((solids, notices, set.clone(), tuning.clone(), lines));
+    built.key = Some((solids, notices, paints, set.clone(), tuning.clone(), lines));
 }
 
 /// Sways the hanging parts and slides the skyline layers with the camera.

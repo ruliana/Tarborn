@@ -923,10 +923,20 @@ pub fn arch(
     solids
 }
 
+/// A flat patch of colour drawn on the level: it looks like something but
+/// does not collide. The colour is a name in the dressing set's palette.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Paint {
+    pub color: String,
+    pub shape: Solid,
+}
+
 /// Everything static the blob can touch.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Level {
     pub solids: Vec<Solid>,
+    /// Flat colour on top of the ground, for looks only.
+    pub paints: Vec<Paint>,
     /// Things Tar can set alight: they don't block, they burn.
     pub props: Vec<crate::props::Prop>,
     /// Regions that reset Tar (spikes, water) or put a critter out for good.

@@ -643,3 +643,147 @@ fn the_entry_and_exit_cannot_be_deleted_only_moved() {
     assert!(!e.delete_at(V(0.0, 2.5)));
     assert_eq!(e.chunk.sockets, before);
 }
+
+// ----- paint -----
+
+#[test]
+fn painting_ground_gives_it_a_paint_of_the_same_shape() {
+    let mut e = blank();
+    e.paint_box(V(5.0, 2.0), V(8.5, 3.0));
+    assert!(e.paint_solid(V(6.0, 2.5), "case"));
+    assert_eq!(e.chunk.paints.len(), 1);
+    assert_eq!(
+        e.chunk.paints[0].shape,
+        Shape::Rect(V(5.0, 2.0), V(8.5, 3.0))
+    );
+    assert_eq!(e.chunk.paints[0].color, "case");
+    assert!(e.problems().is_empty(), "{:?}", e.problems());
+}
+
+#[test]
+fn painting_again_changes_the_colour_and_undo_brings_it_back() {
+    let mut e = blank();
+    e.paint_box(V(5.0, 2.0), V(8.5, 3.0));
+    e.paint_solid(V(6.0, 2.5), "case");
+    assert!(e.paint_solid(V(6.0, 2.5), "key"));
+    assert_eq!(e.chunk.paints.len(), 1);
+    assert_eq!(e.chunk.paints[0].color, "key");
+    assert!(e.undo());
+    assert_eq!(e.chunk.paints[0].color, "case");
+}
+
+#[test]
+fn painting_air_or_with_a_blank_name_does_nothing() {
+    let mut e = blank();
+    e.paint_box(V(5.0, 2.0), V(8.5, 3.0));
+    assert!(!e.paint_solid(V(12.0, 6.0), "case"));
+    assert!(!e.paint_solid(V(6.0, 2.5), "  "));
+    assert!(e.chunk.paints.is_empty());
+}
+
+#[test]
+fn a_slope_is_painted_as_the_triangle_it_is() {
+    let mut e = blank();
+    assert!(e.add_slope(V(6.0, 1.0), V(10.0, 3.0), Hang::Floor));
+    assert!(e.paint_solid(V(9.0, 1.6), "paper"));
+    assert!(matches!(e.chunk.paints[0].shape, Shape::Poly(_)));
+}
+
+#[test]
+fn a_free_paint_box_snaps_stays_inside_and_is_not_ground() {
+    let mut e = blank();
+    let ground = e.chunk.solids.len();
+    assert!(e.add_paint_box("key", V(5.1, 4.9), V(6.4, 6.2)));
+    assert_eq!(
+        e.chunk.paints[0].shape,
+        Shape::Rect(V(5.0, 5.0), V(6.5, 6.0))
+    );
+    assert_eq!(e.chunk.solids.len(), ground);
+    assert!(!e.add_paint_box("key", V(30.0, 5.0), V(31.0, 6.0)));
+    assert!(!e.add_paint_box("", V(5.0, 5.0), V(6.0, 6.0)));
+    assert_eq!(e.chunk.paints.len(), 1);
+}
+
+#[test]
+fn paint_is_picked_before_its_ground_and_deleted_first() {
+    let mut e = blank();
+    e.paint_box(V(5.0, 2.0), V(8.5, 3.0));
+    e.paint_solid(V(6.0, 2.5), "case");
+    assert_eq!(e.pick(V(6.0, 2.5)), Some(Picked::Paint(0)));
+    let ground = e.chunk.solids.len();
+    assert!(e.delete_at(V(6.0, 2.5)));
+    assert!(e.chunk.paints.is_empty());
+    assert_eq!(e.chunk.solids.len(), ground);
+    assert!(matches!(e.pick(V(6.0, 2.5)), Some(Picked::Feature(_))));
+}
+
+#[test]
+fn unpainting_ground_takes_every_paint_of_its_shape_off_and_leaves_free_boxes() {
+    let mut e = blank();
+    e.paint_box(V(5.0, 2.0), V(8.5, 3.0));
+    e.paint_solid(V(6.0, 2.5), "case");
+    e.add_paint_box("key", V(6.0, 3.0), V(7.0, 4.0));
+    assert!(e.unpaint_solid(V(6.0, 2.5)));
+    assert_eq!(e.chunk.paints.len(), 1);
+    assert_eq!(e.chunk.paints[0].color, "key");
+    assert!(!e.unpaint_solid(V(6.0, 2.5)), "nothing left to take off");
+    assert!(!e.unpaint_solid(V(12.0, 6.0)), "no ground there");
+}
+
+// ----- depth -----
+
+/// The ground boxes in depth order, back to front.
+fn boxes(e: &Editor) -> Vec<Shape> {
+    let walls = blank().chunk.solids.len();
+    e.chunk.solids.iter().skip(walls).cloned().collect()
+}
+
+fn two_overlapping() -> (Editor, Shape, Shape) {
+    let mut e = blank();
+    e.paint_box(V(5.0, 2.0), V(9.0, 4.0));
+    e.paint_box(V(7.0, 3.0), V(11.0, 5.0));
+    let (a, b) = (
+        Shape::Rect(V(5.0, 2.0), V(9.0, 4.0)),
+        Shape::Rect(V(7.0, 3.0), V(11.0, 5.0)),
+    );
+    assert_eq!(boxes(&e), vec![a.clone(), b.clone()]);
+    (e, a, b)
+}
+
+#[test]
+fn the_front_solid_can_be_sent_back_and_brought_forward_again() {
+    let (mut e, a, b) = two_overlapping();
+    // Where they overlap the front one is picked.
+    assert!(e.move_solid(V(8.0, 3.5), -1));
+    assert_eq!(boxes(&e), vec![b.clone(), a.clone()]);
+    // Now `a` is in front where they overlap, so bring `b` forward from
+    // the part of it that shows.
+    assert!(e.move_solid(V(10.5, 4.5), 1));
+    assert_eq!(boxes(&e), vec![a, b]);
+}
+
+#[test]
+fn a_solid_cannot_go_past_the_ends_and_undo_puts_it_back() {
+    let (mut e, a, b) = two_overlapping();
+    assert!(!e.move_solid(V(8.0, 3.5), 1), "already in front");
+    assert!(e.move_solid(V(8.0, 3.5), -1));
+    assert!(e.undo());
+    assert_eq!(boxes(&e), vec![a, b]);
+}
+
+#[test]
+fn depth_ignores_what_is_not_ground_and_air_moves_nothing() {
+    let mut e = blank();
+    e.paint_box(V(5.0, 2.0), V(9.0, 4.0));
+    e.add_water(V(14.0, 2.0), V(16.0, 3.0));
+    e.paint_box(V(7.0, 3.0), V(11.0, 5.0));
+    assert!(e.move_solid(V(8.0, 3.5), -1));
+    assert_eq!(
+        boxes(&e),
+        vec![
+            Shape::Rect(V(7.0, 3.0), V(11.0, 5.0)),
+            Shape::Rect(V(5.0, 2.0), V(9.0, 4.0)),
+        ]
+    );
+    assert!(!e.move_solid(V(20.0, 8.0), 1), "no ground there");
+}

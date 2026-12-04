@@ -9,7 +9,6 @@
 use serde::Deserialize;
 use tarborn_sim::event::Event;
 use tarborn_sim::motion::Motion;
-#[allow(unused_imports)] // W8.2
 use tarborn_sim::props::WorldEvent;
 
 /// Built-in run parameters, used when `assets/run.ron` can't be read.
@@ -127,6 +126,8 @@ pub struct Texts {
     pub stages: String,
     pub time: String,
     pub best_combo: String,
+    pub grade: String,
+    pub stops: String,
     pub again: String,
 }
 
@@ -150,22 +151,43 @@ pub struct RunReport {
     was_stopped: bool,
 }
 
-#[allow(dead_code)] // stubs until W8 PR B
 impl RunReport {
     /// One tick of play of `dt` seconds: Tar's `motion`, the tick's `events`
     /// and the current chain length.
-    pub fn observe(&mut self, _motion: Motion, _events: &[Event], _chain: usize, _dt: f32) {
-        // W8.3
+    pub fn observe(&mut self, motion: Motion, events: &[Event], chain: usize, dt: f32) {
+        self.seconds += dt;
+        let stopped = motion == Motion::Stopped;
+        if stopped {
+            self.stopped_seconds += dt;
+            if !self.was_stopped {
+                self.stops += 1;
+            }
+        }
+        self.was_stopped = stopped;
+        self.best_chain = self.best_chain.max(chain as u32);
+        self.resets += events
+            .iter()
+            .filter(|e| matches!(e, Event::World(WorldEvent::Reset { .. })))
+            .count() as u32;
     }
 
     /// Adds another stretch of play to this one.
-    pub fn add(&mut self, _other: &RunReport) {
-        // W8.3
+    pub fn add(&mut self, other: &RunReport) {
+        self.seconds += other.seconds;
+        self.stopped_seconds += other.stopped_seconds;
+        self.stops += other.stops;
+        self.resets += other.resets;
+        self.chunks += other.chunks;
+        self.best_chain = self.best_chain.max(other.best_chain);
     }
 
     /// The share of the time spent stopped, 0 to 1.
     pub fn stopped_share(&self) -> f32 {
-        0.0
+        if self.seconds <= 0.0 {
+            0.0
+        } else {
+            (self.stopped_seconds / self.seconds).clamp(0.0, 1.0)
+        }
     }
 }
 
@@ -198,17 +220,29 @@ pub struct Grade {
     pub letter: String,
 }
 
-/// Grades a run.
-#[allow(dead_code)] // stub until W8 PR B
-pub fn grade(_report: &RunReport, params: &GradeParams) -> Grade {
-    Grade {
-        score: 0.0,
-        letter: params
-            .letters
-            .last()
-            .map(|l| l.0.clone())
-            .unwrap_or_default(),
-    }
+/// Grades a run: flow first, speed second.
+///
+/// Flow is the time kept moving, less a cost per reset, blended with how long
+/// the chain got. Speed is par time over the time taken, at most 1. The score
+/// is their weighted mean; the letter is the first whose minimum it reaches.
+pub fn grade(report: &RunReport, params: &GradeParams) -> Grade {
+    let moving = 1.0 - report.stopped_share();
+    let clean = (1.0 - params.reset_cost * report.resets as f32).max(0.0);
+    let chain = (report.best_chain as f32 / params.chain_full.max(1) as f32).min(1.0);
+    let flow = (1.0 - params.chain_share) * moving * clean + params.chain_share * chain;
+    let par = params.par_seconds * report.chunks.max(1) as f32;
+    let speed = (par / report.seconds.max(1e-3)).min(1.0);
+    let weights = (params.flow_weight + params.speed_weight).max(1e-3);
+    let score =
+        ((params.flow_weight * flow + params.speed_weight * speed) / weights).clamp(0.0, 1.0);
+    let letter = params
+        .letters
+        .iter()
+        .find(|(_, min)| score >= *min)
+        .or(params.letters.last())
+        .map(|l| l.0.clone())
+        .unwrap_or_default();
+    Grade { score, letter }
 }
 
 /// Which screen is up.
@@ -298,7 +332,6 @@ pub enum Signal {
     /// The longest combo so far in this stage.
     Combo(u32),
     /// How the chunk just played went, sent with [`Signal::Exit`].
-    #[allow(dead_code)] // sent from W8 PR B
     Report(RunReport),
 }
 
@@ -581,13 +614,20 @@ impl Flow {
                 self.chunk_list(&mut orders);
             }
             Screen::Transition if self.timer >= p.fade_out => {
-                self.stats.cleared += 1;
-                if self.stage + 1 >= p.stages.len() {
-                    self.stats.won = true;
-                    self.enter(Screen::RunOver, &mut orders);
-                } else {
-                    self.stage += 1;
+                if self.chunk + 1 < p.stages[self.stage].len() {
+                    self.chunk += 1;
                     self.load(&mut orders);
+                } else {
+                    self.stats.cleared += 1;
+                    if self.stage + 1 >= p.stages.len() {
+                        self.stats.won = true;
+                        self.grade = Some(grade(&self.report, &p.grade));
+                        self.enter(Screen::RunOver, &mut orders);
+                    } else {
+                        self.stage += 1;
+                        self.chunk = 0;
+                        self.load(&mut orders);
+                    }
                 }
             }
             _ => {}
@@ -631,8 +671,9 @@ impl Flow {
                     self.quit(orders);
                 }
             }
-            (Screen::Playing, Signal::Report(_)) => {
-                // W8.3
+            (Screen::Playing, Signal::Report(part)) => {
+                self.report.add(part);
+                self.report.chunks += 1;
             }
             (Screen::Playing, Signal::Combo(c)) => {
                 self.stats.best_combo = self.stats.best_combo.max(*c);
@@ -1187,7 +1228,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W8.1"]
     fn a_stage_run_advances_from_chunk_to_chunk() {
         let mut f = one_stage_of(3);
         let mut orders = into_play(&mut f);
@@ -1203,7 +1243,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W8.1"]
     fn leaving_the_last_chunk_finishes_the_stage_with_a_grade() {
         let mut f = one_stage_of(2);
         into_play(&mut f);
@@ -1229,7 +1268,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W8.2"]
     fn the_run_adds_up_each_chunks_report() {
         let mut f = one_stage_of(2);
         into_play(&mut f);
@@ -1259,7 +1297,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W8.2"]
     fn the_report_counts_stops_resets_and_the_best_chain_from_play() {
         use tarborn_sim::hazard::Hazard;
         let reset = Event::World(WorldEvent::Reset {
@@ -1296,7 +1333,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W8.3"]
     fn staying_in_motion_grades_better_than_stopping() {
         let flowing = graded(&report(30.0, 0.0, 6, 0));
         let stopping = graded(&report(30.0, 20.0, 6, 0));
@@ -1304,7 +1340,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W8.3"]
     fn flow_counts_for_more_than_speed() {
         // Slow but never stopping, against fast but stopping all the time.
         let slow_smooth = graded(&report(90.0, 0.0, 8, 0));
@@ -1316,7 +1351,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W8.3"]
     fn a_faster_run_never_grades_lower_and_a_reset_never_helps() {
         let base = report(40.0, 4.0, 4, 0);
         let faster = report(30.0, 4.0, 4, 0);
@@ -1328,7 +1362,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W8.3"]
     fn the_letter_follows_the_score_and_the_ladder_is_ordered() {
         let p = RunParams::default().grade;
         let scores: Vec<f32> = p.letters.iter().map(|l| l.1).collect();
@@ -1361,7 +1394,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W8.4"]
     fn the_start_menu_lists_only_rooms_that_exist() {
         let p = RunParams::default();
         let files = crate::rooms::room_files();

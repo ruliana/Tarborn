@@ -140,6 +140,7 @@ pub fn realise(
         coats: Vec::new(),
         water: Vec::new(),
         props: out.props,
+        paints: Vec::new(),
         situations: tags,
         enemies: out.enemies,
         sockets: vec![

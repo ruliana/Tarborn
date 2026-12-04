@@ -28,6 +28,19 @@ pub struct DressingSet {
     /// The scenery items this set can show, by name (see `items.rs`).
     #[serde(default)]
     pub items: std::collections::BTreeMap<String, super::items::Recipe>,
+    /// What a chunk can paint ground with, by name: the dressing itself or a
+    /// flat colour.
+    #[serde(default)]
+    pub palette: std::collections::BTreeMap<String, Swatch>,
+}
+
+/// One entry of a set's palette. Ground gets the dressing (texture, trim,
+/// clutter) only where its swatch is `Dressed`, which is also what ground
+/// nobody painted has; a flat colour gets none of it.
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
+pub enum Swatch {
+    Dressed,
+    Flat(Rgb),
 }
 
 /// The sign that marks a way where fighting through is quicker: a board on
@@ -444,6 +457,16 @@ impl DressingSet {
             }
         }
         Ok(())
+    }
+
+    /// What a chunk's paint names: the palette's entry, or the body fill as
+    /// a flat colour when the set has no such name (a chunk written for
+    /// another set), so a mistake shows.
+    pub fn swatch(&self, name: &str) -> Swatch {
+        self.palette
+            .get(name)
+            .copied()
+            .unwrap_or(Swatch::Flat(self.body.fill))
     }
 
     /// The name of the music style for this set.

@@ -52,6 +52,7 @@ pub enum Tool {
     Surface,
     Water,
     Prop,
+    Paint,
     Enemy,
     Socket,
     Spawn,
@@ -242,6 +243,10 @@ pub struct EditSession {
     /// The flammable materials the Prop tool offers, and the one chosen.
     materials: Vec<String>,
     material: usize,
+    /// The palette colours the Paint tool offers (the dressing set's), and
+    /// the one chosen.
+    palette: Vec<(String, crate::visuals::dressing::set::Swatch)>,
+    color: usize,
     /// The situation tag the Tag tool toggles, an index into `ui.situations`.
     tag: usize,
     /// The role the Opening tool places: an index into `ui.gates` (entry or
@@ -305,6 +310,8 @@ impl EditSession {
             enemy: 0,
             materials: Editor::prop_materials(),
             material: 0,
+            palette: Vec::new(),
+            color: 0,
             tag: 0,
             gate: 0,
             surface: 0,
@@ -474,6 +481,19 @@ impl EditSession {
         self.materials
             .get(self.material)
             .map_or("paper", String::as_str)
+    }
+
+    /// The palette colour the Paint tool applies.
+    fn paint_color(&self) -> &str {
+        self.palette.get(self.color).map_or("", |(n, _)| n.as_str())
+    }
+
+    /// Whether the chosen palette entry is the dressing, not a flat colour.
+    fn paint_is_dressing(&self) -> bool {
+        matches!(
+            self.palette.get(self.color),
+            Some((_, crate::visuals::dressing::set::Swatch::Dressed))
+        )
     }
 
     fn no_surface(&self) -> String {
@@ -700,9 +720,20 @@ fn editor_input(
     mut signals: ResMut<Signals>,
     mut session: ResMut<EditSession>,
     mut typed: MessageReader<KeyboardInput>,
+    dressing: Res<crate::visuals::dressing::Dressing>,
 ) {
     if !editing(&flow) {
         return;
+    }
+    let names: Vec<_> = dressing
+        .set()
+        .palette
+        .iter()
+        .map(|(n, s)| (n.clone(), *s))
+        .collect();
+    if session.palette != names {
+        session.palette = names;
+        session.color = session.color.min(session.palette.len().saturating_sub(1));
     }
     if !flow.0.playtest && session.typing.is_some() {
         let held = keys.any_pressed([
@@ -814,11 +845,24 @@ fn editor_input(
             if keys.just_pressed(key) && s.tool == Tool::Prop {
                 s.material = cycle(s.material, s.materials.len(), back);
             }
+            if keys.just_pressed(key) && s.tool == Tool::Paint {
+                s.color = cycle(s.color, s.palette.len(), back);
+            }
             if keys.just_pressed(key) && s.tool == Tool::Tag {
                 s.tag = cycle(s.tag, s.ui.situations.len(), back);
             }
             if keys.just_pressed(key) && s.tool == Tool::Socket {
                 s.gate = cycle(s.gate, s.ui.gates.len(), back);
+            }
+        }
+        // Depth: PageUp brings the solid under the pointer forward, PageDown
+        // sends it back, past whatever it overlaps.
+        for (key, by) in [(KeyCode::PageUp, 1), (KeyCode::PageDown, -1)] {
+            if keys.just_pressed(key)
+                && let Some(p) = s.cursor
+                && !s.editor.move_solid(p, by)
+            {
+                s.status = "No solid there to move any further".to_string();
             }
         }
         if keys.just_pressed(KeyCode::KeyF) || keys.just_pressed(KeyCode::Home) {
@@ -939,6 +983,26 @@ fn editor_input(
             (Tool::Surface, Some(a)) => {
                 if !s.editor.add_surface(s.property(), a.world, Some(world)) {
                     s.status = s.no_surface();
+                }
+            }
+            // Paint: a click colours the ground under it; Shift-click, then
+            // click, lays a free box of colour over it.
+            (Tool::Paint, None) if shift => s.drag = Some(Drag { world }),
+            (Tool::Paint, None) => {
+                let color = s.paint_color().to_string();
+                let done = if s.paint_is_dressing() {
+                    s.editor.unpaint_solid(world)
+                } else {
+                    s.editor.paint_solid(world, &color)
+                };
+                if !done {
+                    s.status = "Nothing to paint there, or already so".to_string();
+                }
+            }
+            (Tool::Paint, Some(a)) => {
+                let color = s.paint_color().to_string();
+                if !s.paint_is_dressing() {
+                    s.editor.add_paint_box(&color, a.world, world);
                 }
             }
             (_, None) => s.drag = Some(Drag { world }),
@@ -1431,7 +1495,7 @@ fn editor_draw(
     }
     if let Some(drag) = s.drag {
         match s.tool {
-            Tool::Ground | Tool::Water | Tool::Prop => {
+            Tool::Ground | Tool::Water | Tool::Prop | Tool::Paint => {
                 boxed(&mut gizmos, s.editor.snap(drag.world), at, &preview);
             }
             Tool::Surface => {
@@ -1785,6 +1849,7 @@ fn tool_state(s: &EditSession) -> String {
         }
         Tool::Surface => format!("{:?}", s.property()).to_lowercase(),
         Tool::Prop => s.prop_material().to_string(),
+        Tool::Paint => s.paint_color().to_string(),
         Tool::Tag => s.ui.situations.get(s.tag).map_or(String::new(), |name| {
             let on = s.editor.chunk.situations.contains(name);
             format!("{name}: {}", if on { "on" } else { "off" })
@@ -1856,6 +1921,16 @@ pub fn chunk(session: &EditSession) -> &Chunk {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_paint_tool_is_on_the_toolbar_with_an_icon() {
+        let ui: EditorUi = ron::from_str(BUILT_IN).expect("editor.ron parses");
+        let tool = ui.tools.iter().find(|t| t.tool == Tool::Paint);
+        let tool = tool.expect("a Paint tool on the toolbar");
+        let icons: toolbar::Icons =
+            ron::from_str(include_str!("../assets/editor_icons.ron")).expect("editor_icons.ron");
+        assert!(icons.0.contains_key(&tool.icon), "no icon {}", tool.icon);
+    }
 
     #[test]
     fn the_built_in_screen_parses_and_its_tools_have_keys() {

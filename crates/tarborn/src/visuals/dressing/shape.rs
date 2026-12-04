@@ -103,6 +103,12 @@ impl Shape {
             .fold((Vec2::MAX, Vec2::MIN), |(lo, hi), v| {
                 (lo.min(*v), hi.max(*v))
             });
+        // No solids at all (a stage painted flat from edge to edge).
+        let (lo, hi) = if lo.x > hi.x {
+            (Vec2::ZERO, Vec2::ZERO)
+        } else {
+            (lo, hi)
+        };
         let origin = lo - Vec2::splat(cell * 2.0);
         let width = (((hi.x - lo.x) / cell).ceil() as usize + 4).max(4);
         let height = (((hi.y - lo.y) / cell).ceil() as usize + 4).max(4);

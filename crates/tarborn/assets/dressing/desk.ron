@@ -160,6 +160,29 @@
         ],
     ),
 
+    // What a chunk can paint ground with (see dressing/paint.rs): the
+    // dressing or a flat colour. Blocks, triangles and arcs in flat colours
+    // read as desk things.
+    palette: {
+        // The dressing is a palette entry too: ground painted with it (or
+        // not painted at all) gets the wood, strips, clutter and trim; ground
+        // painted with a flat colour gets none of it.
+        "wood": Dressed,
+        "case": Flat((0.82, 0.82, 0.8)),
+        "case_dark": Flat((0.2, 0.2, 0.22)),
+        "key": Flat((0.94, 0.94, 0.91)),
+        "screen": Flat((0.16, 0.24, 0.38)),
+        "paper": Flat((0.95, 0.93, 0.86)),
+        "ink_blue": Flat((0.2, 0.3, 0.62)),
+        "cover_red": Flat((0.72, 0.2, 0.18)),
+        "cover_green": Flat((0.2, 0.45, 0.3)),
+        "cover_blue": Flat((0.22, 0.34, 0.58)),
+        "mug": Flat((0.92, 0.9, 0.85)),
+        "coffee": Flat((0.3, 0.17, 0.1)),
+        "metal": Flat((0.62, 0.64, 0.68)),
+        "yellow": Flat((0.98, 0.85, 0.3)),
+    },
+
     // Scenery items (see items.rs). Parts are in a unit box: x 0 left to 1
     // right, y 0 bottom to 1 top; each drawn item picks one colour per slot.
     // Sizes are px (Tar is about 58 px across, about a centimetre, so a mug

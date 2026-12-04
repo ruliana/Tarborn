@@ -310,6 +310,16 @@ pub struct PropSlot {
     pub material: String,
 }
 
+/// A flat patch of colour: looks like something, does not collide. Blocks,
+/// triangles and arcs painted from the set's palette make a keyboard, a mug
+/// or a book out of the same shapes the ground is made of.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PaintSlot {
+    pub shape: Shape,
+    /// By name in the dressing set's palette.
+    pub color: String,
+}
+
 /// A self-contained piece of level.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Chunk {
@@ -341,6 +351,10 @@ pub struct Chunk {
     /// Things Tar can set alight.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub props: Vec<PropSlot>,
+    /// Flat colour drawn over the ground, for looks only. Later entries lie
+    /// over earlier ones.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paints: Vec<PaintSlot>,
     /// What the chunk is about, by name in `situations/*.ron`: its tags.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub situations: Vec<String>,
@@ -604,6 +618,20 @@ impl Chunk {
                 }
             }
         }
+        for (i, paint) in self.paints.iter().enumerate() {
+            if paint.color.trim().is_empty() {
+                problems.push(format!("paint {i} has no color name"));
+            }
+            match check_shape(&paint.shape, params) {
+                Err(e) => problems.push(format!("paint {i}: {e}")),
+                Ok(()) => {
+                    let (lo, hi) = paint.shape.solid().bounds();
+                    if !in_bounds(lo) || !in_bounds(hi) {
+                        problems.push(format!("paint {i} is outside the bounds"));
+                    }
+                }
+            }
+        }
         for (i, name) in self.situations.iter().enumerate() {
             if name.trim().is_empty() {
                 problems.push(format!("situation {i} has no name"));
@@ -640,6 +668,14 @@ impl Chunk {
                         .iter()
                         .map(|c| c.shape.solid().with_surface(c.kind)),
                 )
+                .collect(),
+            paints: self
+                .paints
+                .iter()
+                .map(|p| tarborn_sim::Paint {
+                    color: p.color.clone(),
+                    shape: p.shape.solid(),
+                })
                 .collect(),
             props: self
                 .props
@@ -736,6 +772,7 @@ impl Chunk {
             hazards: Vec::new(),
             water: Vec::new(),
             props: Vec::new(),
+            paints: Vec::new(),
             situations: Vec::new(),
             coats: sim
                 .level

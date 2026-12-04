@@ -134,8 +134,10 @@ struct Game {
     fresh: bool,
     /// Reaching this ends a run stage.
     exit: Option<rooms::Exit>,
-    /// The flow has been told the blob died or left.
+    /// The flow has been told the blob left.
     reported: bool,
+    /// How this chunk has gone: stops, resets, chain, time.
+    report: flow::RunReport,
 }
 
 impl Game {
@@ -161,6 +163,7 @@ impl Game {
             room,
             exit,
             reported: false,
+            report: flow::RunReport::default(),
             previous: sim.blob.positions.clone(),
             events: Vec::new(),
             visual_events: Vec::new(),
@@ -219,7 +222,7 @@ fn read_input(
             Room::Gym => Room::Training,
             Room::Training => Room::Dressing,
             Room::Dressing => Room::Surfaces,
-            Room::Surfaces => Room::Dark,
+            Room::Surfaces => Room::Gym,
             Room::Dark | Room::Stage | Room::Edit => Room::Gym,
         };
         *game = Game::new(other);
@@ -259,6 +262,12 @@ fn tick(
     music.conduct(&mut game.sim);
     let events = game.sim.step(&intent);
     music.observe(&game.sim, &events);
+    game.report.observe(
+        game.sim.motion,
+        &events,
+        game.sim.chain.len(),
+        1.0 / TICKS_PER_SECOND,
+    );
     if !game.sim.chain.is_empty() {
         signals
             .0
@@ -271,6 +280,7 @@ fn tick(
             .is_some_and(|exit| exit.reached(&game.sim))
     {
         game.reported = true;
+        signals.0.push(flow::Signal::Report(game.report));
         signals.0.push(flow::Signal::Exit);
     }
     sound.observe(&game.sim, &events);

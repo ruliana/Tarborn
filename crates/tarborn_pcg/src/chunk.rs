@@ -618,6 +618,20 @@ impl Chunk {
                 }
             }
         }
+        for (i, paint) in self.paints.iter().enumerate() {
+            if paint.color.trim().is_empty() {
+                problems.push(format!("paint {i} has no color name"));
+            }
+            match check_shape(&paint.shape, params) {
+                Err(e) => problems.push(format!("paint {i}: {e}")),
+                Ok(()) => {
+                    let (lo, hi) = paint.shape.solid().bounds();
+                    if !in_bounds(lo) || !in_bounds(hi) {
+                        problems.push(format!("paint {i} is outside the bounds"));
+                    }
+                }
+            }
+        }
         for (i, name) in self.situations.iter().enumerate() {
             if name.trim().is_empty() {
                 problems.push(format!("situation {i} has no name"));
@@ -655,7 +669,14 @@ impl Chunk {
                         .map(|c| c.shape.solid().with_surface(c.kind)),
                 )
                 .collect(),
-            paints: Vec::new(),
+            paints: self
+                .paints
+                .iter()
+                .map(|p| tarborn_sim::Paint {
+                    color: p.color.clone(),
+                    shape: p.shape.solid(),
+                })
+                .collect(),
             props: self
                 .props
                 .iter()

@@ -18,7 +18,8 @@ use serde::{Deserialize, Serialize};
 use tarborn_sim::level::Edge;
 
 use crate::chunk::{
-    Chunk, ChunkError, ChunkParams, EnemySlot, Gate, PropSlot, Shape, Side, Socket, SocketKind,
+    Chunk, ChunkError, ChunkParams, EnemySlot, Gate, PaintSlot, PropSlot, Shape, Side, Socket,
+    SocketKind,
 };
 use crate::feature::{self, Compiled, Feature, SurfaceProperty};
 
@@ -658,9 +659,31 @@ impl Editor {
     /// triangle, arc). Painting a painted solid again changes its colour.
     /// Refused where there is no ground, and for a blank colour name.
     pub fn paint_solid(&mut self, at: Vec2, color: &str) -> bool {
-        // W9.7 PR B
-        let _ = (self, at, color);
-        false
+        let color = color.trim();
+        let slack = self.chunk_params.snap_epsilon;
+        let Some(shape) = self
+            .chunk
+            .solids
+            .iter()
+            .rev()
+            .find(|s| contains(s, at, slack))
+            .cloned()
+        else {
+            return false;
+        };
+        if color.is_empty() {
+            return false;
+        }
+        self.edit(|e| {
+            let paints = &mut e.chunk.paints;
+            match paints.iter_mut().find(|p| p.shape == shape) {
+                Some(p) => p.color = color.to_string(),
+                None => paints.push(PaintSlot {
+                    shape,
+                    color: color.to_string(),
+                }),
+            }
+        })
     }
 
     /// Moves the solid under `at` `by` steps in depth among the ground:
@@ -670,27 +693,72 @@ impl Editor {
     /// Refused where there is no ground under `at` or when it can go no
     /// further. One undo step.
     pub fn move_solid(&mut self, at: Vec2, by: i32) -> bool {
-        // W9.9 PR B
-        let _ = (self, at, by);
-        false
+        let Some(Picked::Feature(from)) = self.pick(at) else {
+            return false;
+        };
+        let ground = |e: &Self, i: usize| {
+            !e.chunk.features[i].is_coating() && !matches!(e.chunk.features[i], Feature::Water(_))
+        };
+        if !ground(self, from) {
+            return false;
+        }
+        // The next ground feature in the direction, past anything else.
+        let mut to = from;
+        let mut steps = by;
+        while steps != 0 {
+            let next = if steps > 0 {
+                to.checked_add(1)
+            } else {
+                to.checked_sub(1)
+            };
+            let Some(n) = next.filter(|n| *n < self.chunk.features.len()) else {
+                break;
+            };
+            to = n;
+            if ground(self, to) {
+                steps -= steps.signum();
+            }
+        }
+        if to == from || steps != 0 {
+            return false;
+        }
+        self.edit(|e| {
+            let f = e.chunk.features.remove(from);
+            e.chunk.features.insert(to, f);
+        })
     }
 
     /// Takes the paint off the ground under `at`, so it is dressed again: every
     /// paint of exactly that solid's shape goes. Refused where there is no
     /// ground or nothing painted on it.
     pub fn unpaint_solid(&mut self, at: Vec2) -> bool {
-        // W9.7 PR B
-        let _ = (self, at);
-        false
+        let slack = self.chunk_params.snap_epsilon;
+        let Some(shape) = self
+            .chunk
+            .solids
+            .iter()
+            .rev()
+            .find(|s| contains(s, at, slack))
+            .cloned()
+        else {
+            return false;
+        };
+        self.edit(|e| e.chunk.paints.retain(|p| p.shape != shape))
     }
 
     /// A free patch of `color`: a box between two corners (snapped), inside
     /// the chunk, drawn over the ground and not part of it (keys on a
     /// keyboard, a label on a book).
     pub fn add_paint_box(&mut self, color: &str, a: Vec2, b: Vec2) -> bool {
-        // W9.7 PR B
-        let _ = (self, color, a, b);
-        false
+        let (min, max) = self.snap_box(a, b);
+        if color.trim().is_empty() || !self.box_fits(min, max) {
+            return false;
+        }
+        let slot = PaintSlot {
+            shape: Shape::Rect(min, max),
+            color: color.trim().to_string(),
+        };
+        self.edit(|e| e.chunk.paints.push(slot))
     }
 
     /// A pool of water: a box between two corners (snapped), inside the
@@ -918,6 +986,14 @@ impl Editor {
         let water = hit(&self.built.water);
         if let Some(i) = top(top(hit(&self.built.hazards), hit(&coats)), water) {
             return Some(Picked::Feature(i));
+        }
+        // Paint lies over the ground, so it is picked first.
+        if let Some(i) = c
+            .paints
+            .iter()
+            .rposition(|paint| contains(&paint.shape, p, self.chunk_params.snap_epsilon))
+        {
+            return Some(Picked::Paint(i));
         }
         hit(&self.built.solids).map(Picked::Feature)
     }

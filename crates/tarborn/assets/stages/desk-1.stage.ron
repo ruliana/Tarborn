@@ -2,12 +2,12 @@
     id: "desk-1",
     seed: 1,
     chunks: [
-        "library/desk-05",
-        "library/desk-07",
+        "library/desk-06",
+        "library/desk-08",
         "library/desk-09",
         "library/desk-01",
         "library/desk-03",
-        "library/desk-08",
+        "library/desk-07",
     ],
     pace: [
         Run,

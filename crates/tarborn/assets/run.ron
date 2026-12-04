@@ -7,12 +7,12 @@
     // assets/stages/desk-1.stage.ron). Chunks played from here must also be
     // listed in BUILT_IN_STAGES in rooms.rs so the web build has them.
     stages: [[
-        "library/desk-05",
-        "library/desk-07",
+        "library/desk-06",
+        "library/desk-08",
         "library/desk-09",
         "library/desk-01",
         "library/desk-03",
-        "library/desk-08",
+        "library/desk-07",
     ]],
     // How a finished run is graded: flow first, speed second.
     grade: (

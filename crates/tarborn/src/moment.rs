@@ -108,11 +108,11 @@ pub mod samples {
     use bevy::prelude::Vec2;
     use tarborn_sim::Event;
     use tarborn_sim::critters::CritterEvent;
-    use tarborn_sim::motion::MotionEvent;
     use tarborn_sim::fuel::FuelEvent;
     use tarborn_sim::hazard::Hazard;
     use tarborn_sim::hit::HitEvent;
     use tarborn_sim::ladder::Rung;
+    use tarborn_sim::motion::MotionEvent;
     use tarborn_sim::moves::{Launch, MoveEvent, MoveKind};
     use tarborn_sim::props::WorldEvent;
 

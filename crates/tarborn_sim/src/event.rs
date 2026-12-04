@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 use crate::critters::CritterEvent;
 use crate::fuel::FuelEvent;
 use crate::hit::HitEvent;
-use crate::moves::MoveEvent;
 use crate::motion::MotionEvent;
+use crate::moves::MoveEvent;
 use crate::props::WorldEvent;
 
 /// The shared key for an event: `fuel.ron`, `sfx.ron`, `camera.ron` and

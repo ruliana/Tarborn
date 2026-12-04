@@ -31,7 +31,11 @@
         restitution: 0.85,
         min_bounce_speed: 3.0,
         linear_damping: 0.3,
-        max_point_speed: 32.0,
+        // The thinnest solid a level may have, and how far under the fastest
+        // speed that cannot tunnel through it Tar's terminal speed sits. The
+        // sim holds every point to it, whatever moves Tar.
+        min_solid_thickness: 0.5,
+        terminal_margin: 0.2,
         // Surfaces pointing up more than this are floors (Tar can stand and jump).
         floor_normal_y: 0.3,
         // A normal pointing down more than this is a ceiling.

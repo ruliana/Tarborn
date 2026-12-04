@@ -127,40 +127,41 @@ fn rungs_follow_the_timing_windows_in_the_file() {
 }
 
 #[test]
-fn pinball_escalates_to_its_cap_and_never_past_it() {
-    let cap = param("moves.ron", "pinball.cap");
+fn pinball_gains_speed_on_every_bounce_up_to_terminal_speed() {
     let gain = param("moves.ron", "pinball.gain");
-    assert!(cap > 0.0 && gain > 0.0);
+    assert!(gain > 0.0);
     let mut s = Landing::floor(3.0).held().scenario();
     let rest = s.sim.blob.params.radius;
+    let terminal = s.sim.blob.terminal_speed();
     let mut apexes: Vec<f32> = Vec::new();
     let mut last_vy = 0.0;
     for _ in 0..3000 {
         s.run(1);
+        assert!(s.sim.blob.velocity().length() <= terminal + 1e-3);
         let vy = s.sim.blob.velocity().y;
         if last_vy > 0.0 && vy <= 0.0 {
             apexes.push(s.sim.blob.center().y - rest);
         }
         last_vy = vy;
-        if apexes.len() >= 9 {
+        if apexes.len() >= 5 {
             break;
         }
     }
-    assert!(apexes.len() >= 9, "Tar stopped bouncing: {apexes:?}");
-    let first = apexes[0];
-    let limit = first * (1.0 + cap).powi(2) * 1.05;
+    assert!(apexes.len() >= 5, "Tar stopped bouncing: {apexes:?}");
+    // The first bounce already beats the plain jump, and each one beats the
+    // last until the terminal speed holds it.
+    let plain = param("moves.ron", "jump_speed").powi(2) / (2.0 * -s.sim.blob.params.gravity.y);
+    assert!(apexes[0] > plain, "pinball under a plain jump: {apexes:?}");
     assert!(
-        apexes.iter().all(|&t| t <= limit),
-        "a bounce passed the cap ({limit}): {apexes:?}"
+        apexes.windows(2).all(|w| w[1] > w[0] * 1.05),
+        "bounces never escalated: {apexes:?}"
     );
-    let last = *apexes.last().unwrap();
-    assert!(last > first * 1.1, "bounces never escalated: {apexes:?}");
     assert!(
         s.moves()
             .iter()
             .filter(|m| m.kind == MoveKind::PinballBounce)
             .count()
-            >= 8,
+            >= 5,
         "each bounce should be a PinballBounce: {:?}",
         s.log
     );

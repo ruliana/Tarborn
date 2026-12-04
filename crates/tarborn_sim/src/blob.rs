@@ -47,6 +47,8 @@ impl SurfaceTable {
 /// A rebound this step.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rebound {
+    /// Tar's velocity just before it hit.
+    pub incoming: Vec2,
     /// The way the surface faces.
     pub normal: Vec2,
     /// Thrown by a spring surface, not by the player holding Jump.
@@ -88,7 +90,13 @@ pub struct BlobParams {
     pub min_bounce_speed: f32,
     /// Fraction of velocity removed per second, everywhere.
     pub linear_damping: f32,
-    pub max_point_speed: f32,
+    /// The thinnest solid the level may contain, in metres. With the step
+    /// and `point_radius` it sets the fastest a point can move without a
+    /// whole step carrying it through the solid (see `max_safe_speed`).
+    pub min_solid_thickness: f32,
+    /// Terminal speed is this share below the fastest safe speed, so a step's
+    /// own corrections cannot add up to a tunnel.
+    pub terminal_margin: f32,
     /// Surfaces whose normal points up more than this are floors: the blob
     /// can stand and jump off them.
     pub floor_normal_y: f32,
@@ -119,6 +127,9 @@ pub struct Blob {
     /// Multiplies the rolling and air pushes (`roll_accel`, `air_accel`). Steer
     /// lowers it when speed comes from steering instead.
     pub drive_scale: f32,
+    /// Multiplies the air drag (`linear_damping`). Pinball mode has none:
+    /// its speed is lost only to the bounce, and each bounce gives it back.
+    pub drag_scale: f32,
     /// Multiplies the friction against surfaces. A cling lets go of it so
     /// the slime can crawl and slide.
     pub friction_scale: f32,
@@ -151,6 +162,7 @@ impl Blob {
             gravity_scale: 1.0,
             drive_scale: 1.0,
             friction_scale: 1.0,
+            drag_scale: 1.0,
             scale: 1.0,
             rest_offsets,
             rest_edge,
@@ -158,6 +170,31 @@ impl Blob {
             scratch: vec![Vec2::ZERO; n],
             inv_mass: vec![1.0; n],
             params,
+        }
+    }
+
+    /// The fastest a point may move and still be pushed back out of the
+    /// thinnest solid: a point that starts a step touching a face (its
+    /// centre `point_radius` outside) and ends it past the middle of the
+    /// solid is pushed out of the far side. That takes a step of more than
+    /// half the thickness plus the radius.
+    pub fn max_safe_speed(&self) -> f32 {
+        // math: the centre may go half the thickness past the face.
+        (self.params.min_solid_thickness * 0.5 + self.params.point_radius) / crate::DT
+    }
+
+    /// The fastest Tar ever moves, in any situation: the safe speed less the
+    /// margin. Every way velocity changes ends in `clamp_speed`.
+    pub fn terminal_speed(&self) -> f32 {
+        self.max_safe_speed() * (1.0 - self.params.terminal_margin)
+    }
+
+    /// Holds every point to the terminal speed: the one place the limit is
+    /// enforced.
+    fn clamp_speed(&mut self) {
+        let terminal = self.terminal_speed();
+        for v in &mut self.velocities {
+            *v = v.clamp_length_max(terminal);
         }
     }
 
@@ -260,6 +297,7 @@ impl Blob {
         for v in &mut self.velocities {
             *v += delta;
         }
+        self.clamp_speed();
     }
 
     /// True if `point` is inside the blob's outline (crossing-number test, so
@@ -313,6 +351,7 @@ impl Blob {
         for v in &mut self.velocities {
             *v += delta;
         }
+        self.clamp_speed();
     }
 
     /// Removes part of the upward velocity, for variable jump height.
@@ -337,8 +376,9 @@ impl Blob {
         let gravity = p.gravity * self.gravity_scale;
         let airborne = self.touching_count() == 0;
         let center = self.center();
-        let damping = (1.0 - p.linear_damping * dt).max(0.0);
+        let damping = (1.0 - p.linear_damping * self.drag_scale * dt).max(0.0);
         let traction = self.traction();
+        let terminal = self.terminal_speed();
 
         // 1. Integrate forces and predict new positions.
         for i in 0..n {
@@ -350,8 +390,7 @@ impl Blob {
             if airborne {
                 accel.x += roll * p.air_accel * self.drive_scale;
             }
-            let v =
-                ((self.velocities[i] + accel * dt) * damping).clamp_length_max(p.max_point_speed);
+            let v = ((self.velocities[i] + accel * dt) * damping).clamp_length_max(terminal);
             self.velocities[i] = v;
             self.scratch[i] = self.positions[i] + v * dt;
         }
@@ -414,6 +453,7 @@ impl Blob {
             self.velocities[i] = v;
             self.positions[i] = self.scratch[i];
         }
+        self.clamp_speed();
 
         // 4. Bounce: reflect the body's incoming velocity off the surfaces it hit.
         // Done for the whole body, not per point, so rebounds are crisp and predictable.
@@ -437,6 +477,7 @@ impl Blob {
                 let out = (-into * traits.spring_restitution).max(traits.spring_speed);
                 self.set_velocity(incoming - normal * into + normal * out);
                 return Some(Rebound {
+                    incoming,
                     normal,
                     sprung: true,
                 });
@@ -459,6 +500,7 @@ impl Blob {
         let rebound = incoming - normal * into * (1.0 + self.params.restitution);
         self.set_velocity(rebound);
         Some(Rebound {
+            incoming,
             normal,
             sprung: false,
         })

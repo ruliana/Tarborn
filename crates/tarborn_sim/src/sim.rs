@@ -161,12 +161,13 @@ impl Sim {
                         .filter(|e| !e.condition.is_body())
                         .map(|e| e.pos + Vec2::new(0.0, e.role.size.y * 0.5)) // math: the body's middle
                         .collect();
-                    let reach = self
-                        .params
-                        .moves
-                        .lunge
-                        .floor_clearance
-                        .max(-self.blob.velocity().y * self.params.moves.landing.buffer_time);
+                    // How far a falling Tar travels before a press now would
+                    // be too early for the landing: the buffer's worth of fall.
+                    let buffer = self.params.moves.landing.buffer_time;
+                    let fall = -self.blob.velocity().y * buffer
+                        // math: distance gravity adds over the buffer, g t^2 / 2.
+                        - 0.5 * self.blob.params.gravity.y * self.blob.gravity_scale * buffer * buffer;
+                    let reach = self.params.moves.lunge.floor_clearance.max(fall);
                     let floor_close = self.blob.floor_within(&self.level, reach);
                     let foothold = self.critters.foothold_under(
                         self.blob.center(),
@@ -205,6 +206,8 @@ impl Sim {
                     let steer_params = &self.params.moves.steer;
                     let grounded = self.blob.support_normal().is_some();
                     let bouncy = moves::is_bouncy(&self.movement, &self.blob, &self.params.moves);
+                    self.movement.pinball = bouncy;
+                    self.blob.drag_scale = if bouncy { 0.0 } else { 1.0 };
                     let roll =
                         if clinging || lunging || intent.stick.x.abs() <= steer_params.deadzone {
                             0.0
@@ -224,14 +227,7 @@ impl Sim {
                         );
                     }
                     let rebound = self.blob.step(&self.level, DT, roll, bouncy);
-                    let out = moves::after_step(
-                        &mut self.movement,
-                        &self.blob,
-                        rebound,
-                        &self.params,
-                        bonus,
-                        self.tick,
-                    );
+                    let out = moves::after_step(&self.blob, rebound, &self.params, bonus);
                     for launch in &out.launches {
                         self.blob.launch(launch.velocity);
                     }

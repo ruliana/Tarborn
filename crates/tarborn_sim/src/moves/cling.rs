@@ -32,9 +32,11 @@ pub fn begin(
     state: &MoveState,
     blob: &Blob,
     grounded: bool,
+    pinball: bool,
     ladders: &SkillLadderSet,
 ) -> Option<(Cling, Launch)> {
-    if grounded || state.cling.is_some() {
+    // In pinball mode walls bounce Tar, they do not hold it.
+    if grounded || pinball || state.cling.is_some() {
         return None;
     }
     let (normal, kind) = blob.wall_contact()?;
@@ -83,14 +85,14 @@ pub fn hold(
         cling.elapsed += DT;
     }
     let ceiling = is_ceiling(cling.normal, blob.params.ceiling_normal_y);
-    let slide_end = p.hold_time + p.slide_time;
     let droop_end = p.hold_time + p.droop_time;
     let (phase, over) = if cling.elapsed < p.hold_time {
         (ClingPhase::Hold, false)
     } else if ceiling {
         (ClingPhase::Droop, cling.elapsed >= droop_end)
     } else {
-        (ClingPhase::Slide, cling.elapsed >= slide_end)
+        // A wall holds until the floor or the end of the wall.
+        (ClingPhase::Slide, false)
     };
     cling.phase = phase;
     cling.deform = (cling.elapsed / p.hold_time).min(1.0);

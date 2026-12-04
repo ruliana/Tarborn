@@ -41,8 +41,6 @@ pub struct Cling {
 pub struct ClingParams {
     /// Seconds a cling holds before a wall slides or a ceiling sags.
     pub hold_time: f32,
-    /// Seconds a sliding wall cling lasts before Tar falls free.
-    pub slide_time: f32,
     /// Seconds a ceiling sags before it drops.
     pub droop_time: f32,
     /// How fast Tar slides down a wall, in metres per second.

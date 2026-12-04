@@ -78,7 +78,7 @@ fn the_vocabulary_is_in_the_files() {
     assert!(param("moves.ron", "hop.speed") < jump);
     assert!(param("moves.ron", "high_jump.gain") > 1.0);
     assert!(param("moves.ron", "high_jump.hold_time") > 0.0);
-    assert!(param("moves.ron", "pinball.cap") > 0.0);
+    assert!(param("moves.ron", "pinball.gain") > 0.0);
     assert!(param("moves.ron", "hop.chain_window") > 0.0);
     assert!(param("moves.ron", "hop.gain") > 0.0);
     assert_eq!(
@@ -87,7 +87,6 @@ fn the_vocabulary_is_in_the_files() {
         "Dead Cells by default"
     );
     assert!(param("cling.ron", "hold_time") > 0.0);
-    assert!(param("cling.ron", "slide_time") > 0.0);
     assert!(param("cling.ron", "droop_time") > 0.0);
 }
 

@@ -41,15 +41,17 @@
         hold_time: 0.5,
     ),
 
-    // Pinball: Expand held in the air. Each bounce in a chain leaves `gain`
-    // faster than the last, as a share of the first, up to `cap` over it.
+    // Pinball: Expand pressed in the air, or held through a jump (the mode).
+    // Every bounce leaves `gain` faster than it arrived, so a chain compounds
+    // up to Tar's terminal speed (sim.ron).
     pinball: (
-        gain: 0.12,
-        cap: 0.6,
-        // A chain ends when this long passes with no bounce.
-        window: 2.0,
-        // Expand counts as held (not pressed) after this long.
+        // Expand held this long through a jump (not pressed in the air) counts
+        // as pinball, so a tap on the floor is only a jump.
         hold_time: 0.15,
+        gain: 0.15,
+        // A bounce off a wall also gives this much upward speed, so pinball
+        // in a vertical shaft climbs (faster than wall-jumping up it).
+        wall_lift: 7.0,
     ),
 
     // Kick: Expand while clinging. Strength is `speed` times the wall

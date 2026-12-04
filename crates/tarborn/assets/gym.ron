@@ -91,12 +91,9 @@
             name: "Pinball",
             from: 112.0,
             spawn: (114.0, 1.0),
-            text: "Hold Expand through landings. Tar bounces by itself and each bounce is a little higher, up to a cap. The ceiling shows the height.",
+            text: "Hold Expand through landings. Tar bounces by itself and each bounce is faster than the last, up to terminal speed. The ceiling shows the height.",
             pinned: [
                 "moves.pinball.gain",
-                "moves.pinball.cap",
-                "moves.pinball.window",
-                "moves.pinball.hold_time",
                 "sim.blob.restitution",
             ],
         ),
@@ -134,7 +131,6 @@
             text: "Touch the wall and Tar clings, then slides down. Do nothing and watch how long it holds.",
             pinned: [
                 "cling.hold_time",
-                "cling.slide_time",
                 "cling.slide_speed",
                 "cling.recling_time",
                 "cling.press_speed",

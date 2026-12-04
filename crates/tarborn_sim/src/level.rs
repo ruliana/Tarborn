@@ -946,6 +946,65 @@ pub struct Level {
 }
 
 impl Level {
+    /// How thick the ground is at its thinnest: from samples along every
+    /// plain solid's edges, how far a ray straight in from the face travels
+    /// before it comes out into the air, through however many solids touch
+    /// along the way (a ramp on a floor is as thick as both). Tar's terminal
+    /// speed is only safe if this is at least the blob's
+    /// `min_solid_thickness`. Surface coats (looks and springs on top of
+    /// ground) are not sources: they have the ground under them.
+    pub fn thinnest(&self) -> f32 {
+        // math: samples a quarter, half and three quarters along each edge.
+        const ALONG: [f32; 3] = [0.25, 0.5, 0.75];
+        // math: a tenth of a millimetre, to cross a face.
+        const NUDGE: f32 = 1e-4;
+        const HOPS: usize = 16;
+        let mut thinnest = f32::MAX;
+        for solid in self
+            .solids
+            .iter()
+            .filter(|s| s.surface == SurfaceKind::Plain)
+        {
+            // Outlines run with the air on the right when clockwise.
+            let out_sign = if solid.signed_area() < 0.0 { -1.0 } else { 1.0 };
+            for edge in solid.edges() {
+                for share in ALONG {
+                    let s = edge.length() * share;
+                    let out = edge.right_at(s) * out_sign;
+                    let dir = -out;
+                    // A face against another solid is not a surface.
+                    let outside = edge.point_at(s) + out * NUDGE;
+                    if self
+                        .solids
+                        .iter()
+                        .any(|c| c.penetration(outside, 0.0).is_some())
+                    {
+                        continue;
+                    }
+                    let mut at = edge.point_at(s) + dir * NUDGE;
+                    let mut total = NUDGE;
+                    for _ in 0..HOPS {
+                        // Out of the thickest solid holding this point.
+                        let exit = self
+                            .solids
+                            .iter()
+                            .filter(|c| c.penetration(at, 0.0).is_some())
+                            .filter_map(|c| c.raycast(at, dir, f32::MAX))
+                            .max_by(f32::total_cmp);
+                        let Some(t) = exit else { break };
+                        at += dir * (t + NUDGE);
+                        total += t + NUDGE;
+                        if !self.solids.iter().any(|c| c.penetration(at, 0.0).is_some()) {
+                            break;
+                        }
+                    }
+                    thinnest = thinnest.min(total);
+                }
+            }
+        }
+        thinnest
+    }
+
     /// Every solid a disc of `radius` at `point` overlaps, with the outward
     /// normal and depth of each overlap. The one way to ask what is touching.
     pub fn contacts(&self, point: Vec2, radius: f32) -> impl Iterator<Item = Contact<'_>> {

@@ -525,6 +525,19 @@ impl Chunk {
             .filter(|s| check_shape(s, params).is_ok())
             .map(Shape::solid)
             .collect();
+        // Tar's terminal speed is only safe against ground this thick.
+        let thinnest = tarborn_sim::Level {
+            solids: solids.clone(),
+            ..Default::default()
+        }
+        .thinnest();
+        let required = tarborn_sim::SimParams::built_in().blob.min_solid_thickness;
+        // math: a tolerance for the thickness estimate's float error.
+        if thinnest < required - 1e-3 {
+            problems.push(format!(
+                "ground is {thinnest:.3} m thick at its thinnest; the speed cap needs {required} m (min_solid_thickness in sim.ron)"
+            ));
+        }
         let inside_solid = |p: Vec2| solids.iter().any(|s| s.penetration(p, 0.0).is_some());
         let in_bounds = |p: Vec2| p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y;
 

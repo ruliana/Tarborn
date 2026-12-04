@@ -12,7 +12,7 @@
         Rect((-21.0, 14.0), (21.0, 15.0)),
         Ramp(from: (2.0, 0.0), to: (8.0, 2.5), base: 0.0),
         Rect((8.0, 0.0), (20.0, 2.5)),
-        Rect((-14.0, 4.5), (-9.0, 4.9)),
+        Rect((-14.0, 4.5), (-9.0, 5.0)),
         // Two shelves up high with flat-colour desk things on them (painted
         // below, so the dressing leaves them alone). Out of the way of the
         // route along the floor.

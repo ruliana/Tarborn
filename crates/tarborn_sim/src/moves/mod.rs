@@ -245,6 +245,31 @@ pub fn tick(
     out
 }
 
+/// What every move reads this tick.
+pub struct Ctx<'a> {
+    pub intent: &'a Intent,
+    pub params: &'a Params,
+    pub bonus: FuelBonus,
+    pub tick: u64,
+    pub around: &'a Surroundings<'a>,
+    /// What Tar stands on: the floor's normal. A knocked-out critter is a
+    /// floor too.
+    pub floor: Option<Vec2>,
+}
+
+impl Ctx<'_> {
+    fn mp(&self) -> &MoveParams {
+        &self.params.moves
+    }
+
+    fn grounded(&self) -> bool {
+        self.floor.is_some()
+    }
+}
+
+/// Each move decides in its own module; this only lists them in order of
+/// precedence: a lunge, then a cling, then what a press does off the floor
+/// or out of the air.
 fn decide(
     state: &mut MoveState,
     blob: &mut Blob,
@@ -254,17 +279,50 @@ fn decide(
     tick: u64,
     around: &Surroundings,
 ) -> Outcome {
-    let mp = &params.moves;
-    let ladders = &params.ladders;
+    let cx = Ctx {
+        intent,
+        params,
+        bonus,
+        tick,
+        around,
+        floor: blob.support_normal().or(around.foothold),
+    };
     let mut out = Outcome::default();
-    // A knocked-out critter is a floor too.
-    let floor = blob.support_normal().or(around.foothold);
-    let grounded = floor.is_some();
+    watch_floor(state, blob, &cx);
+    watch_buttons(state, &cx);
 
-    // Where Tar has been.
-    if let Some(normal) = floor {
-        if state.airborne_ticks as f32 * DT >= mp.landing.min_air_time {
-            state.contact = Some(tick.saturating_sub(1));
+    // A lunge in progress drives Tar and nothing else.
+    if lunge::drive(state, blob, &cx.mp().lunge) {
+        state.press = None;
+        return out;
+    }
+    // Clinging, and kicking off it.
+    if cling::tick(state, blob, &cx, &mut out) {
+        return out;
+    }
+
+    // Moves off the floor and out of the air.
+    let coyote = u64::from(state.ticks_since_floor) <= ticks(cx.mp().steer.coyote_time)
+        && !state.coyote_spent;
+    let floor_ok = cx.grounded() || coyote;
+    let normal = cx.floor.unwrap_or(Vec2::Y);
+    let mut launched = false;
+    if let Some(press) = state.press {
+        launched = press_move(state, blob, &cx, &mut out, press, floor_ok, normal);
+    }
+    launched |= ground::hop_buffered(state, blob, &cx, &mut out, floor_ok, normal, launched);
+    if launched {
+        state.coyote_spent = true;
+        state.steer_pause = state.steer_pause.max(cx.mp().steer.steer_pause);
+    }
+    out
+}
+
+/// Where Tar has been: contact and air time.
+fn watch_floor(state: &mut MoveState, blob: &Blob, cx: &Ctx) {
+    if let Some(normal) = cx.floor {
+        if state.airborne_ticks as f32 * DT >= cx.mp().landing.min_air_time {
+            state.contact = Some(cx.tick.saturating_sub(1));
             state.impact = (-state.air_velocity.dot(normal)).max(0.0);
         }
         state.airborne_ticks = 0;
@@ -276,8 +334,11 @@ fn decide(
         state.ticks_since_floor += 1;
         state.air_velocity = blob.velocity();
     }
+}
 
-    // What the buttons are doing.
+/// What the buttons are doing.
+fn watch_buttons(state: &mut MoveState, cx: &Ctx) {
+    let (intent, mp, tick) = (cx.intent, cx.mp(), cx.tick);
     let shrink_was = state.shrink_ticks;
     state.shrink_ticks = if intent.shrink.held {
         shrink_was + 1
@@ -309,150 +370,47 @@ fn decide(
     if released && !intent.expand.pressed {
         state.hop_buffer = Some(tick);
     }
+}
 
-    // A lunge in progress drives Tar and nothing else.
-    if lunge::drive(state, blob, &mp.lunge) {
-        state.press = None;
-        return out;
+/// What an Expand press does, in order: a lunge at an enemy in reach, a
+/// slam with the stick down, pinball mode in open air, a jump or timed
+/// bounce off the floor; otherwise it waits, and expires. Returns whether
+/// a move launched.
+fn press_move(
+    state: &mut MoveState,
+    blob: &mut Blob,
+    cx: &Ctx,
+    out: &mut Outcome,
+    press: Press,
+    floor_ok: bool,
+    normal: Vec2,
+) -> bool {
+    let mp = cx.mp();
+    let fresh_in_air = !floor_ok && !cx.around.floor_close && press.tick == cx.tick;
+    if lunge::start(state, blob, cx, out, fresh_in_air) {
+        return true;
     }
-
-    // Clinging, and kicking off it.
-    cling::tick_recling(state);
-    let mut started = false;
-    if let Some((cling, launch)) = cling::begin(
-        state,
-        blob,
-        grounded,
-        wants_pinball(state, mp),
-        ladders,
-        &params.materials,
-    ) {
-        state.cling = Some(cling);
-        state.lunge_spent = false;
-        out.events.push(Event::Move(MoveEvent {
-            kind: launch.kind,
-            rung: launch.rung,
-            launch,
-        }));
-        started = true;
-    }
-    if let (Some(press), true) = (state.press, state.cling.is_some())
-        && let Some(launch) = cling::kick(
-            state,
-            press,
-            intent,
-            mp,
-            ladders,
-            blob.params.ceiling_normal_y,
-            params.cling.recling_time,
-        )
-    {
-        state.press = None;
-        blob.set_velocity(Vec2::ZERO);
-        out.emit(launch, &ladders.wall, bonus);
-        state.coyote_spent = true;
-        state.steer_pause = mp.steer.steer_pause;
-        return out;
-    }
-    // Pinball mode wins over a cling it finds Tar in: let go and bounce.
-    if wants_pinball(state, mp)
-        && let Some(held) = state.cling.take()
-    {
-        cling::end(state, &held, params.cling.recling_time);
-    }
-    if state.cling.is_some() {
-        cling::hold(
-            state,
-            blob,
-            grounded,
-            &params.cling,
-            &params.materials,
-            started,
+    if slam::wanted(cx, press, floor_ok) {
+        out.emit(
+            slam::slam(mp, &cx.params.ladders),
+            &cx.params.ladders.landing,
+            cx.bonus,
         );
-        if state.cling.is_some() {
-            return out;
-        }
+        state.press = None;
+        return true;
     }
-
-    // Moves off the floor and out of the air.
-    let coyote =
-        u64::from(state.ticks_since_floor) <= ticks(mp.steer.coyote_time) && !state.coyote_spent;
-    let floor_ok = grounded || coyote;
-    let normal = floor.unwrap_or(Vec2::Y);
-    let mut launched = false;
-    if let Some(press) = state.press {
-        let lunge = (!floor_ok && !around.floor_close && press.tick == tick)
-            .then(|| {
-                lunge::allowed(state, intent, mp.slam.stick_down)
-                    .then(|| {
-                        lunge::pick(
-                            blob.center(),
-                            intent.stick,
-                            around.targets,
-                            &mp.lunge,
-                            ladders,
-                        )
-                    })
-                    .flatten()
-            })
-            .flatten();
-        if let Some((launch, left)) = lunge {
-            blob.set_velocity(Vec2::ZERO);
-            out.emit(launch, &ladders.landing, bonus);
-            let velocity = out.launches.last().map_or(launch.velocity, |l| l.velocity);
-            state.lunge = Some(state::Lunging { left, velocity });
-            state.held = Some(Hold {
-                velocity: None,
-                friction_scale: 1.0,
-            });
-            state.lunge_spent = true;
-            state.press = None;
-            launched = true;
-        } else if !floor_ok && press.tick == tick && intent.stick.y < -mp.slam.stick_down {
-            out.emit(slam::slam(mp, ladders), &ladders.landing, bonus);
-            state.press = None;
-            launched = true;
-        } else if !floor_ok && !around.floor_close && press.tick == tick {
-            // Expand in the air with nothing to land on or lunge at starts
-            // pinball mode, which lasts while Expand is held.
-            state.press = None;
-            state.pinball_pressed = true;
-        } else if floor_ok {
-            let offset = state.contact.map(|c| press.tick as i64 - c as i64);
-            let rung = offset.map_or(ladders.landing.miss(), |o| {
-                ladders.landing.rung_for(o as f32 * DT)
-            });
-            let launch = if rung.index > 0 {
-                bounce::timed(press, rung, normal, state.impact, mp)
-            } else {
-                ground::jump(press, normal, mp, ladders)
-            };
-            blob.cancel_along(normal);
-            out.emit(launch, &ladders.landing, bonus);
-            state.press = None;
-            state.sprung = true;
-            launched = true;
-        } else if tick.saturating_sub(press.tick) > ticks(mp.landing.buffer_time) {
-            state.press = None;
-        }
+    if fresh_in_air {
+        // Expand in the air with nothing to land on or lunge at starts
+        // pinball mode, which lasts while Expand is held.
+        state.press = None;
+        state.pinball_pressed = true;
+    } else if floor_ok {
+        ground::press_off_floor(state, blob, cx, out, press, normal);
+        return true;
+    } else if cx.tick.saturating_sub(press.tick) > ticks(mp.landing.buffer_time) {
+        state.press = None;
     }
-    if let Some(at) = state.hop_buffer {
-        if launched || tick.saturating_sub(at) > ticks(mp.hop.buffer_time) {
-            state.hop_buffer = None;
-        } else if floor_ok {
-            let vx = blob.velocity().x;
-            let launch = ground::hop(state, intent.side(mp.steer.deadzone), vx, tick, mp, ladders);
-            blob.cancel_along(normal);
-            out.emit(launch, &ladders.landing, bonus);
-            state.hop_buffer = None;
-            launched = true;
-        }
-    }
-    if launched {
-        state.coyote_spent = true;
-        state.steer_pause = state.steer_pause.max(mp.steer.steer_pause);
-    }
-    out
+    false
 }
 
 /// Expand is down in a way that asks for pinball: pressed in the air, or

@@ -4,10 +4,11 @@
 use glam::Vec2;
 
 use super::state::{Hold, MoveState, Press};
-use super::{Launch, MoveKind, MoveParams};
+use super::{Ctx, Launch, MoveEvent, MoveKind, MoveParams, Outcome, wants_pinball};
 use crate::DT;
 use crate::blob::Blob;
 use crate::cling::{Cling, ClingParams, ClingPhase};
+use crate::event::Event;
 use crate::intent::Intent;
 use crate::ladder::SkillLadderSet;
 use crate::props::MaterialSet;
@@ -23,6 +24,69 @@ pub fn tick_recling(state: &mut MoveState) {
         Some((normal, left)) if left > DT => Some((normal, left - DT)),
         _ => None,
     };
+}
+
+/// A cling's turn: it starts one if Tar meets a clingy surface, kicks off
+/// it on a press, lets go for pinball mode, or holds on. Returns true when
+/// the cling owns this tick (a kick, or still held), so no other move runs.
+pub fn tick(state: &mut MoveState, blob: &mut Blob, cx: &Ctx, out: &mut Outcome) -> bool {
+    let (params, mp, ladders) = (cx.params, &cx.params.moves, &cx.params.ladders);
+    let grounded = cx.grounded();
+    tick_recling(state);
+    let mut started = false;
+    if let Some((cling, launch)) = begin(
+        state,
+        blob,
+        grounded,
+        wants_pinball(state, mp),
+        ladders,
+        &params.materials,
+    ) {
+        state.cling = Some(cling);
+        state.lunge_spent = false;
+        out.events.push(Event::Move(MoveEvent {
+            kind: launch.kind,
+            rung: launch.rung,
+            launch,
+        }));
+        started = true;
+    }
+    if let (Some(press), true) = (state.press, state.cling.is_some())
+        && let Some(launch) = kick(
+            state,
+            press,
+            cx.intent,
+            mp,
+            ladders,
+            blob.params.ceiling_normal_y,
+            params.cling.recling_time,
+        )
+    {
+        state.press = None;
+        blob.set_velocity(Vec2::ZERO);
+        out.emit(launch, &ladders.wall, cx.bonus);
+        state.coyote_spent = true;
+        state.steer_pause = mp.steer.steer_pause;
+        return true;
+    }
+    // Pinball mode wins over a cling it finds Tar in: let go and bounce.
+    if wants_pinball(state, mp)
+        && let Some(held) = state.cling.take()
+    {
+        end(state, &held, params.cling.recling_time);
+    }
+    if state.cling.is_some() {
+        hold(
+            state,
+            blob,
+            grounded,
+            &params.cling,
+            &params.materials,
+            started,
+        );
+        return state.cling.is_some();
+    }
+    false
 }
 
 /// Starts a cling when a clingy surface is touched in the air. Returns the

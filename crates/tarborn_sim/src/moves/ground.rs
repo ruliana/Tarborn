@@ -2,9 +2,11 @@
 
 use glam::Vec2;
 
+use super::bounce;
 use super::state::{MoveState, Press};
-use super::{Launch, MoveKind, MoveParams};
+use super::{Ctx, Launch, MoveKind, MoveParams, Outcome, ticks};
 use crate::DT;
+use crate::blob::Blob;
 use crate::ladder::SkillLadderSet;
 
 /// The direction a launch off the floor takes: up, leaning a little toward
@@ -82,4 +84,67 @@ pub fn hop(
         kind: MoveKind::Hop,
         rung,
     }
+}
+
+/// A press with a floor under it: a timed bounce if it landed on a rung of
+/// the landing ladder, else a jump (or high jump).
+pub fn press_off_floor(
+    state: &mut MoveState,
+    blob: &mut Blob,
+    cx: &Ctx,
+    out: &mut Outcome,
+    press: Press,
+    normal: Vec2,
+) {
+    let (mp, ladders) = (&cx.params.moves, &cx.params.ladders);
+    let offset = state.contact.map(|c| press.tick as i64 - c as i64);
+    let rung = offset.map_or(ladders.landing.miss(), |o| {
+        ladders.landing.rung_for(o as f32 * DT)
+    });
+    let launch = if rung.index > 0 {
+        bounce::timed(press, rung, normal, state.impact, mp)
+    } else {
+        jump(press, normal, mp, ladders)
+    };
+    blob.cancel_along(normal);
+    out.emit(launch, &ladders.landing, cx.bonus);
+    state.press = None;
+    state.sprung = true;
+}
+
+/// The hop a released Shrink buffered: made once there is a floor, dropped
+/// when it expires or another move launched. Returns whether it hopped.
+pub fn hop_buffered(
+    state: &mut MoveState,
+    blob: &mut Blob,
+    cx: &Ctx,
+    out: &mut Outcome,
+    floor_ok: bool,
+    normal: Vec2,
+    launched: bool,
+) -> bool {
+    let (mp, ladders) = (&cx.params.moves, &cx.params.ladders);
+    let Some(at) = state.hop_buffer else {
+        return false;
+    };
+    if launched || cx.tick.saturating_sub(at) > ticks(mp.hop.buffer_time) {
+        state.hop_buffer = None;
+        return false;
+    }
+    if !floor_ok {
+        return false;
+    }
+    let vx = blob.velocity().x;
+    let launch = hop(
+        state,
+        cx.intent.side(mp.steer.deadzone),
+        vx,
+        cx.tick,
+        mp,
+        ladders,
+    );
+    blob.cancel_along(normal);
+    out.emit(launch, &ladders.landing, cx.bonus);
+    state.hop_buffer = None;
+    true
 }

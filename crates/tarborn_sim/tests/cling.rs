@@ -285,7 +285,6 @@ fn a_cushion_wall_clings_because_its_material_does() {
 #[test]
 fn no_kick_is_available_once_tar_has_left_the_surface() {
     let hold = param("cling.ron", "hold_time");
-    let slide = param("cling.ron", "slide_time");
     let (mut s, c) = at_wall();
     s.press(Verb::Expand).at_tick(c + 1);
     s.run(10);
@@ -294,9 +293,15 @@ fn no_kick_is_available_once_tar_has_left_the_surface() {
     s.run(10);
     assert_eq!(kicks(&s).len(), 1, "a second kick in the air: {:?}", s.log);
 
+    // The slide never lets go: Tar is still on the wall long after the
+    // hold, and leaves it only at the floor, where Expand is a jump.
     let (mut s, _) = at_wall();
-    s.run(ticks(hold + slide) + 12);
-    assert_ne!(s.sim.motion, Motion::Clinging, "should have let go");
+    s.run(ticks(hold) + 240);
+    assert_eq!(s.sim.motion, Motion::Clinging, "let go of a wall mid-slide");
+    s.run(1200);
+    assert!(s.sim.blob.center().y < 1.0, "never reached the floor");
+    s.release_stick().run(60);
+    assert!(s.grounded());
     s.press(Verb::Expand).run(6);
-    assert!(kicks(&s).is_empty(), "kick after falling off: {:?}", s.log);
+    assert!(kicks(&s).is_empty(), "kick off the floor: {:?}", s.log);
 }

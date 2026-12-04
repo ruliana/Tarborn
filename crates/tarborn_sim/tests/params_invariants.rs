@@ -87,7 +87,6 @@ fn the_vocabulary_is_in_the_files() {
         "Dead Cells by default"
     );
     assert!(param("cling.ron", "hold_time") > 0.0);
-    assert!(param("cling.ron", "slide_time") > 0.0);
     assert!(param("cling.ron", "droop_time") > 0.0);
 }
 

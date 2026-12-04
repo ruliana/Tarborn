@@ -1,9 +1,7 @@
 // The slime cling. Times in seconds, speeds in metres per second.
 (
-    // A cling holds this long, then a wall slides and a ceiling sags.
+    // A cling holds this long, then a wall slides (to the floor) and a ceiling sags.
     hold_time: 0.35,
-    // A sliding wall cling lasts this long before Tar falls free.
-    slide_time: 0.8,
     // A ceiling sags this long before it drops.
     droop_time: 0.6,
     // How fast Tar slides down a wall.

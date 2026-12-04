@@ -131,7 +131,6 @@
             text: "Touch the wall and Tar clings, then slides down. Do nothing and watch how long it holds.",
             pinned: [
                 "cling.hold_time",
-                "cling.slide_time",
                 "cling.slide_speed",
                 "cling.recling_time",
                 "cling.press_speed",

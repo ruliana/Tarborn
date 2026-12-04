@@ -35,8 +35,8 @@ const BUILT_IN_STAGES: [(&str, &str); 7] = [
         include_str!("../assets/chunks/stages/level1.ron"),
     ),
     (
-        "library/desk-05",
-        include_str!("../assets/chunks/library/desk-05.ron"),
+        "library/desk-06",
+        include_str!("../assets/chunks/library/desk-06.ron"),
     ),
     (
         "library/desk-07",

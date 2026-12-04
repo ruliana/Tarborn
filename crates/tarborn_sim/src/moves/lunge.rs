@@ -4,8 +4,8 @@
 
 use glam::Vec2;
 
-use super::state::{Hold, MoveState};
-use super::{Launch, LungeParams, MoveKind};
+use super::state::{Hold, Lunging, MoveState};
+use super::{Ctx, Launch, LungeParams, MoveKind, Outcome};
 use crate::DT;
 use crate::blob::Blob;
 use crate::intent::Intent;
@@ -38,6 +38,47 @@ pub fn pick(
         rung: ladders.landing.miss(),
     };
     Some((launch, (distance / p.speed).min(p.max_time)))
+}
+
+/// Starts a lunge off a fresh press in open air, if one is allowed and an
+/// enemy is in reach. Returns whether it did.
+pub fn start(
+    state: &mut MoveState,
+    blob: &mut Blob,
+    cx: &Ctx,
+    out: &mut Outcome,
+    fresh_in_air: bool,
+) -> bool {
+    let (mp, ladders) = (&cx.params.moves, &cx.params.ladders);
+    let Some((launch, left)) = fresh_in_air
+        .then(|| {
+            allowed(state, cx.intent, mp.slam.stick_down)
+                .then(|| {
+                    pick(
+                        blob.center(),
+                        cx.intent.stick,
+                        cx.around.targets,
+                        &mp.lunge,
+                        ladders,
+                    )
+                })
+                .flatten()
+        })
+        .flatten()
+    else {
+        return false;
+    };
+    blob.set_velocity(Vec2::ZERO);
+    out.emit(launch, &ladders.landing, cx.bonus);
+    let velocity = out.launches.last().map_or(launch.velocity, |l| l.velocity);
+    state.lunge = Some(Lunging { left, velocity });
+    state.held = Some(Hold {
+        velocity: None,
+        friction_scale: 1.0,
+    });
+    state.lunge_spent = true;
+    state.press = None;
+    true
 }
 
 /// Keeps a lunge going one tick; true while it does.

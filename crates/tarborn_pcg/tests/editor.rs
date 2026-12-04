@@ -647,7 +647,6 @@ fn the_entry_and_exit_cannot_be_deleted_only_moved() {
 // ----- paint -----
 
 #[test]
-#[ignore = "W9.8"]
 fn painting_ground_gives_it_a_paint_of_the_same_shape() {
     let mut e = blank();
     e.paint_box(V(5.0, 2.0), V(8.5, 3.0));
@@ -662,7 +661,6 @@ fn painting_ground_gives_it_a_paint_of_the_same_shape() {
 }
 
 #[test]
-#[ignore = "W9.8"]
 fn painting_again_changes_the_colour_and_undo_brings_it_back() {
     let mut e = blank();
     e.paint_box(V(5.0, 2.0), V(8.5, 3.0));
@@ -675,7 +673,6 @@ fn painting_again_changes_the_colour_and_undo_brings_it_back() {
 }
 
 #[test]
-#[ignore = "W9.8"]
 fn painting_air_or_with_a_blank_name_does_nothing() {
     let mut e = blank();
     e.paint_box(V(5.0, 2.0), V(8.5, 3.0));
@@ -685,7 +682,6 @@ fn painting_air_or_with_a_blank_name_does_nothing() {
 }
 
 #[test]
-#[ignore = "W9.8"]
 fn a_slope_is_painted_as_the_triangle_it_is() {
     let mut e = blank();
     assert!(e.add_slope(V(6.0, 1.0), V(10.0, 3.0), Hang::Floor));
@@ -694,7 +690,6 @@ fn a_slope_is_painted_as_the_triangle_it_is() {
 }
 
 #[test]
-#[ignore = "W9.8"]
 fn a_free_paint_box_snaps_stays_inside_and_is_not_ground() {
     let mut e = blank();
     let ground = e.chunk.solids.len();
@@ -710,7 +705,6 @@ fn a_free_paint_box_snaps_stays_inside_and_is_not_ground() {
 }
 
 #[test]
-#[ignore = "W9.8"]
 fn paint_is_picked_before_its_ground_and_deleted_first() {
     let mut e = blank();
     e.paint_box(V(5.0, 2.0), V(8.5, 3.0));
@@ -724,7 +718,6 @@ fn paint_is_picked_before_its_ground_and_deleted_first() {
 }
 
 #[test]
-#[ignore = "W9.8"]
 fn unpainting_ground_takes_every_paint_of_its_shape_off_and_leaves_free_boxes() {
     let mut e = blank();
     e.paint_box(V(5.0, 2.0), V(8.5, 3.0));
@@ -741,7 +734,8 @@ fn unpainting_ground_takes_every_paint_of_its_shape_off_and_leaves_free_boxes() 
 
 /// The ground boxes in depth order, back to front.
 fn boxes(e: &Editor) -> Vec<Shape> {
-    e.chunk.solids.iter().skip(2).cloned().collect()
+    let walls = blank().chunk.solids.len();
+    e.chunk.solids.iter().skip(walls).cloned().collect()
 }
 
 fn two_overlapping() -> (Editor, Shape, Shape) {
@@ -757,18 +751,18 @@ fn two_overlapping() -> (Editor, Shape, Shape) {
 }
 
 #[test]
-#[ignore = "W9.9"]
 fn the_front_solid_can_be_sent_back_and_brought_forward_again() {
     let (mut e, a, b) = two_overlapping();
     // Where they overlap the front one is picked.
     assert!(e.move_solid(V(8.0, 3.5), -1));
     assert_eq!(boxes(&e), vec![b.clone(), a.clone()]);
-    assert!(e.move_solid(V(8.0, 3.5), 1));
+    // Now `a` is in front where they overlap, so bring `b` forward from
+    // the part of it that shows.
+    assert!(e.move_solid(V(10.5, 4.5), 1));
     assert_eq!(boxes(&e), vec![a, b]);
 }
 
 #[test]
-#[ignore = "W9.9"]
 fn a_solid_cannot_go_past_the_ends_and_undo_puts_it_back() {
     let (mut e, a, b) = two_overlapping();
     assert!(!e.move_solid(V(8.0, 3.5), 1), "already in front");
@@ -778,7 +772,6 @@ fn a_solid_cannot_go_past_the_ends_and_undo_puts_it_back() {
 }
 
 #[test]
-#[ignore = "W9.9"]
 fn depth_ignores_what_is_not_ground_and_air_moves_nothing() {
     let mut e = blank();
     e.paint_box(V(5.0, 2.0), V(9.0, 4.0));

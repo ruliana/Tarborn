@@ -1923,7 +1923,6 @@ mod tests {
     use super::*;
 
     #[test]
-    #[ignore = "W9.8"]
     fn the_paint_tool_is_on_the_toolbar_with_an_icon() {
         let ui: EditorUi = ron::from_str(BUILT_IN).expect("editor.ron parses");
         let tool = ui.tools.iter().find(|t| t.tool == Tool::Paint);

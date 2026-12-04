@@ -34,7 +34,6 @@ const TWO: &str = r#"paints: [(shape: Rect((4.0, 1.0), (8.0, 2.0)), color: "case
                        (shape: Poly([(9.0, 1.0), (11.0, 1.0), (10.0, 3.0)]), color: "yellow")]"#;
 
 #[test]
-#[ignore = "W9.7"]
 fn paints_reach_the_level_in_order_with_their_color_names() {
     let c = chunk(TWO);
     assert_eq!(problems(&c), "");
@@ -46,7 +45,6 @@ fn paints_reach_the_level_in_order_with_their_color_names() {
 }
 
 #[test]
-#[ignore = "W9.7"]
 fn paint_does_not_collide() {
     let plain = chunk("").level();
     let painted = chunk(TWO).level();
@@ -70,21 +68,18 @@ fn paints_survive_a_round_trip_through_ron() {
 }
 
 #[test]
-#[ignore = "W9.7"]
 fn a_paint_with_no_color_name_is_invalid() {
     let c = chunk(r#"paints: [(shape: Rect((4.0, 1.0), (8.0, 2.0)), color: " ")]"#);
     assert!(problems(&c).contains("paint 0"), "{}", problems(&c));
 }
 
 #[test]
-#[ignore = "W9.7"]
 fn a_paint_outside_the_chunk_is_invalid() {
     let c = chunk(r#"paints: [(shape: Rect((30.0, 1.0), (31.0, 2.0)), color: "case")]"#);
     assert!(problems(&c).contains("paint 0"), "{}", problems(&c));
 }
 
 #[test]
-#[ignore = "W9.7"]
 fn an_arc_can_be_painted() {
     let c =
         chunk(r#"paints: [(shape: Curved([(4.0, 3.0), (8.0, 3.0)], [1.0, 0.0]), color: "mug")]"#);

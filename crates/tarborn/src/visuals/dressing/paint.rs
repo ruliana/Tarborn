@@ -37,10 +37,37 @@ pub fn patches(
 ) -> Vec<Patch> {
     let scale =
         |poly: Vec<Vec2>| -> Vec<Vec2> { poly.into_iter().map(|v| v * PIXELS_PER_METER).collect() };
-    // W9.7 PR B: the swatch decides what is drawn.
-    let _: Option<Swatch> = Some(set.swatch(""));
-    let _ = (solids, paints, tolerance, scale);
-    Vec::new()
+    let on_solid = |paint: &Paint| {
+        solids
+            .iter()
+            .position(|s| s.vertices == paint.shape.vertices && s.bulges == paint.shape.bulges)
+    };
+    // Paints of solids by the solid's place, then free paints in their order.
+    let mut order: Vec<(usize, usize)> = paints
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (on_solid(p).unwrap_or(usize::MAX), i))
+        .collect();
+    order.sort();
+    order
+        .into_iter()
+        .filter_map(|(_, i)| {
+            let paint = &paints[i];
+            match set.swatch(&paint.color) {
+                Swatch::Dressed => None,
+                Swatch::Flat(color) => Some(Patch {
+                    parts: paint
+                        .shape
+                        .convex_parts(tolerance)
+                        .into_iter()
+                        .map(scale)
+                        .collect(),
+                    outline: scale(paint.shape.outline(tolerance)),
+                    color,
+                }),
+            }
+        })
+        .collect()
 }
 
 /// For each solid, whether the dressing applies to it: not when it is
@@ -49,8 +76,16 @@ pub fn patches(
 /// decides, and one that names the dressing puts it back. A paint of some
 /// other shape lies over the ground without changing it.
 pub fn dressed(solids: &[Solid], paints: &[Paint], set: &DressingSet) -> Vec<bool> {
-    let _ = (paints, set);
-    vec![true; solids.len()]
+    solids
+        .iter()
+        .map(|solid| {
+            let last = paints
+                .iter()
+                .rev()
+                .find(|p| p.shape.vertices == solid.vertices && p.shape.bulges == solid.bulges);
+            !matches!(last.map(|p| set.swatch(&p.color)), Some(Swatch::Flat(_)))
+        })
+        .collect()
 }
 
 /// Draws the patches: flat fills, then a line round each in the set's ink.
@@ -98,7 +133,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.7"]
     fn a_patch_takes_the_color_its_name_has_in_the_palette() {
         let set = desk();
         let p = patches(&[], &[block("mug")], &set, 0.05);
@@ -108,7 +142,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.7"]
     fn an_unknown_name_is_a_flat_body_fill_so_the_mistake_shows() {
         let set = desk();
         let p = patches(&[], &[block("no-such-colour")], &set, 0.05);
@@ -120,7 +153,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.7"]
     fn patches_are_in_pixels_and_keep_their_order() {
         let set = desk();
         let p = patches(&[], &[block("mug"), block("key")], &set, 0.05);
@@ -135,7 +167,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.7"]
     fn an_arc_is_flattened_into_a_smooth_outline() {
         let set = desk();
         let half = Paint {
@@ -151,7 +182,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.7"]
     fn drawing_fills_flat_in_the_palette_colour() {
         let set = desk();
         let tuning = VisualTuning::default();
@@ -178,7 +208,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.7"]
     fn ground_painted_flat_gets_no_dressing_and_the_rest_does() {
         let set = desk();
         let a = Solid::rect(Vec2::new(0.0, 0.0), Vec2::new(2.0, 1.0));
@@ -191,7 +220,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.7"]
     fn painting_with_the_dressing_puts_it_back_and_the_last_paint_wins() {
         let set = desk();
         let a = Solid::rect(Vec2::new(0.0, 0.0), Vec2::new(2.0, 1.0));
@@ -214,7 +242,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.7"]
     fn a_free_paint_over_ground_leaves_the_ground_dressed() {
         let set = desk();
         let ground = Solid::rect(Vec2::new(-5.0, -1.0), Vec2::new(9.0, 0.0));
@@ -226,7 +253,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "W9.7"]
     fn patches_follow_the_order_the_solids_were_placed_and_free_paint_goes_last() {
         let set = desk();
         let low = Solid::rect(Vec2::new(0.0, 0.0), Vec2::new(4.0, 2.0));

@@ -421,7 +421,7 @@ fn update_ui(
                 format!(
                     "{} {}\n{} {}\n{} {}:{:02}\n{} {}\n{} {}\n{} {}",
                     t.grade,
-                    flow.grade.as_ref().map_or("-", |g| g.letter.as_str()),
+                    flow.grade.map_or("-".to_string(), |g| format!("{g:?}")),
                     t.seed,
                     flow.seed,
                     t.time,
@@ -429,10 +429,10 @@ fn update_ui(
                     total % 60,
                     t.stages,
                     s.cleared,
-                    t.best_combo,
-                    s.best_combo,
+                    t.best_chain,
+                    flow.best_chain(),
                     t.stops,
-                    flow.report.stops,
+                    flow.stops(),
                 ),
             )
         }

@@ -366,7 +366,7 @@
         ),
 
         // Chain link: a bright blip that climbs a whole octave as the chain
-        // fills, like a fighting game's combo counter. Fullness = intensity.
+        // fills, like a fighting game's hit counter. Fullness = intensity.
         "chain_link": (
             volume: 0.35,
             max_voices: 3,

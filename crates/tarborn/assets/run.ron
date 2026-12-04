@@ -14,17 +14,8 @@
         "library/desk-03",
         "library/desk-07",
     ]],
-    // How a finished run is graded: flow first, speed second.
-    grade: (
-        flow_weight: 0.7,   // share of the score that is flow...
-        speed_weight: 0.3,  // ...and speed
-        reset_cost: 0.1,    // each hazard reset takes this off the flow score
-        chain_share: 0.3,   // share of the flow score from the longest chain...
-        chain_full: 8,      // ...full at this many linked events
-        par_seconds: 30.0,  // seconds per chunk for the full speed score
-        // From best to worst: the letter and the lowest score it needs.
-        letters: [("S", 0.9), ("A", 0.75), ("B", 0.55), ("C", 0.35), ("D", 0.0)],
-    ),
+    // A finished run is graded by grades.ron, with the flow measures the
+    // generator's bots use (pcg/metrics.ron).
     // The debug rooms on the start menu: (room id, label).
     rooms: [
         ("gym", "Movement gym"),
@@ -102,7 +93,7 @@
         died: "Run over",
         stages: "Stages cleared",
         time: "Time",
-        best_combo: "Best combo",
+        best_chain: "Best chain",
         grade: "Grade",
         stops: "Stops",
         again: "Run again",

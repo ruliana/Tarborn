@@ -174,7 +174,7 @@ pub fn scene(sim: &Sim) -> Scene {
     Scene {
         windups: 0,
         enemies: Vec::new(),
-        combo: u32::try_from(sim.chain.len()).unwrap_or(u32::MAX),
+        chain: u32::try_from(sim.chain.len()).unwrap_or(u32::MAX),
         fuel: sim.fuel.level,
     }
 }

@@ -7,12 +7,17 @@
 //! cursor, Confirm (Jump) picks the item under it.
 
 use serde::Deserialize;
-use tarborn_sim::event::Event;
-use tarborn_sim::motion::Motion;
-use tarborn_sim::props::WorldEvent;
+use tarborn_pcg::flow::{FlowParams, FlowReport, Grade, GradeTable, stops};
+use tarborn_pcg::metrics::MetricParams;
+use tarborn_pcg::tape::Run;
 
 /// Built-in run parameters, used when `assets/run.ron` can't be read.
 pub const BUILT_IN: &str = include_str!("../assets/run.ron");
+
+/// How flow is measured: the same numbers the bots use.
+fn flow_params() -> FlowParams {
+    MetricParams::default().flow
+}
 
 /// The largest seed the start menu takes.
 pub const MAX_SEED: u64 = 999_999_999_999;
@@ -24,8 +29,6 @@ pub struct RunParams {
     /// of chunk files (relative to `assets/chunks/`, no extension), played
     /// one after the other.
     pub stages: Vec<Vec<String>>,
-    /// How a finished run is graded.
-    pub grade: GradeParams,
     /// The debug rooms on the start menu: (room id, label).
     pub rooms: Vec<(String, String)>,
     /// How far inside the exit socket the blob must get, in metres.
@@ -125,124 +128,10 @@ pub struct Texts {
     pub died: String,
     pub stages: String,
     pub time: String,
-    pub best_combo: String,
+    pub best_chain: String,
     pub grade: String,
     pub stops: String,
     pub again: String,
-}
-
-/// What the player did over a stretch of play, measured from the
-/// simulation's events and Tar's [`Motion`]. A run's grade is computed from
-/// it. (W5's bots measure the same things for generated content.)
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct RunReport {
-    /// Seconds played.
-    pub seconds: f32,
-    /// Seconds spent stopped on a surface.
-    pub stopped_seconds: f32,
-    /// Times Tar came to a stop.
-    pub stops: u32,
-    /// The longest chain of linked events.
-    pub best_chain: u32,
-    /// Times a hazard sent Tar back to the chunk start.
-    pub resets: u32,
-    /// Chunks finished.
-    pub chunks: u32,
-    was_stopped: bool,
-}
-
-impl RunReport {
-    /// One tick of play of `dt` seconds: Tar's `motion`, the tick's `events`
-    /// and the current chain length.
-    pub fn observe(&mut self, motion: Motion, events: &[Event], chain: usize, dt: f32) {
-        self.seconds += dt;
-        let stopped = motion == Motion::Stopped;
-        if stopped {
-            self.stopped_seconds += dt;
-            if !self.was_stopped {
-                self.stops += 1;
-            }
-        }
-        self.was_stopped = stopped;
-        self.best_chain = self.best_chain.max(chain as u32);
-        self.resets += events
-            .iter()
-            .filter(|e| matches!(e, Event::World(WorldEvent::Reset { .. })))
-            .count() as u32;
-    }
-
-    /// Adds another stretch of play to this one.
-    pub fn add(&mut self, other: &RunReport) {
-        self.seconds += other.seconds;
-        self.stopped_seconds += other.stopped_seconds;
-        self.stops += other.stops;
-        self.resets += other.resets;
-        self.chunks += other.chunks;
-        self.best_chain = self.best_chain.max(other.best_chain);
-    }
-
-    /// The share of the time spent stopped, 0 to 1.
-    pub fn stopped_share(&self) -> f32 {
-        if self.seconds <= 0.0 {
-            0.0
-        } else {
-            (self.stopped_seconds / self.seconds).clamp(0.0, 1.0)
-        }
-    }
-}
-
-/// How a run is graded: flow first, speed second. Everything is data, from
-/// `assets/run.ron`.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub struct GradeParams {
-    /// Weight of flow in the score...
-    pub flow_weight: f32,
-    /// ...and of speed. Flow is the bigger one.
-    pub speed_weight: f32,
-    /// Each reset takes this share off the flow score.
-    pub reset_cost: f32,
-    /// Share of the flow score that comes from the longest chain...
-    pub chain_share: f32,
-    /// ...reaching the full share at this chain length.
-    pub chain_full: u32,
-    /// Seconds a chunk takes at the full speed score.
-    pub par_seconds: f32,
-    /// Letters from best to worst, with the lowest score each one needs.
-    pub letters: Vec<(String, f32)>,
-}
-
-/// A graded run.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Grade {
-    /// 0 to 1.
-    pub score: f32,
-    /// The letter, from [`GradeParams::letters`].
-    pub letter: String,
-}
-
-/// Grades a run: flow first, speed second.
-///
-/// Flow is the time kept moving, less a cost per reset, blended with how long
-/// the chain got. Speed is par time over the time taken, at most 1. The score
-/// is their weighted mean; the letter is the first whose minimum it reaches.
-pub fn grade(report: &RunReport, params: &GradeParams) -> Grade {
-    let moving = 1.0 - report.stopped_share();
-    let clean = (1.0 - params.reset_cost * report.resets as f32).max(0.0);
-    let chain = (report.best_chain as f32 / params.chain_full.max(1) as f32).min(1.0);
-    let flow = (1.0 - params.chain_share) * moving * clean + params.chain_share * chain;
-    let par = params.par_seconds * report.chunks.max(1) as f32;
-    let speed = (par / report.seconds.max(1e-3)).min(1.0);
-    let weights = (params.flow_weight + params.speed_weight).max(1e-3);
-    let score =
-        ((params.flow_weight * flow + params.speed_weight * speed) / weights).clamp(0.0, 1.0);
-    let letter = params
-        .letters
-        .iter()
-        .find(|(_, min)| score >= *min)
-        .or(params.letters.last())
-        .map(|l| l.0.clone())
-        .unwrap_or_default();
-    Grade { score, letter }
 }
 
 /// Which screen is up.
@@ -329,10 +218,9 @@ pub enum Signal {
     Exit,
     /// The editor starts or stops playtesting its chunk.
     Playtest(bool),
-    /// The longest combo so far in this stage.
-    Combo(u32),
-    /// How the chunk just played went, sent with [`Signal::Exit`].
-    Report(RunReport),
+    /// What the chunk just played did, sent with [`Signal::Exit`]: every
+    /// event and a sample of Tar after every tick.
+    Played(Run),
 }
 
 /// What the game must do in answer.
@@ -367,7 +255,6 @@ pub struct RunStats {
     pub cleared: usize,
     /// Seconds spent playing stages.
     pub time: f32,
-    pub best_combo: u32,
     /// Finished every stage, rather than dying.
     pub won: bool,
 }
@@ -383,8 +270,8 @@ pub struct Flow {
     /// The chunk of that stage, from 0.
     pub chunk: usize,
     pub stats: RunStats,
-    /// How the run has gone so far.
-    pub report: RunReport,
+    /// Everything the run has done so far, chunk after chunk.
+    pub played: Run,
     /// The grade, once the run is finished.
     pub grade: Option<Grade>,
     /// Seconds on the current screen.
@@ -415,7 +302,7 @@ impl Flow {
             stage: 0,
             chunk: 0,
             stats: RunStats::default(),
-            report: RunReport::default(),
+            played: Run::default(),
             grade: None,
             timer: 0.0,
             cursor: 0,
@@ -547,12 +434,34 @@ impl Flow {
         });
     }
 
+    /// The grade for the run so far: the one measure the generator's bots
+    /// use, on what the player did, graded by `grades.ron`.
+    fn grade_run(&self) -> Grade {
+        let report = FlowReport::of(&self.played, &flow_params());
+        GradeTable::default().grade(&report)
+    }
+
+    /// Times Tar came to a stop over the run, as the bots count them.
+    pub fn stops(&self) -> usize {
+        stops(&self.played, &flow_params())
+    }
+
+    /// The most links the chain had at any moment of the run.
+    pub fn best_chain(&self) -> usize {
+        self.played
+            .samples
+            .iter()
+            .map(|s| s.chain)
+            .max()
+            .unwrap_or(0)
+    }
+
     fn start_run(&mut self, orders: &mut Vec<Order>) {
         self.mode = Mode::Run;
         self.stage = 0;
         self.chunk = 0;
         self.stats = RunStats::default();
-        self.report = RunReport::default();
+        self.played = Run::default();
         self.grade = None;
         self.load(orders);
     }
@@ -621,7 +530,7 @@ impl Flow {
                     self.stats.cleared += 1;
                     if self.stage + 1 >= p.stages.len() {
                         self.stats.won = true;
-                        self.grade = Some(grade(&self.report, &p.grade));
+                        self.grade = Some(self.grade_run());
                         self.enter(Screen::RunOver, &mut orders);
                     } else {
                         self.stage += 1;
@@ -671,13 +580,7 @@ impl Flow {
                     self.quit(orders);
                 }
             }
-            (Screen::Playing, Signal::Report(part)) => {
-                self.report.add(part);
-                self.report.chunks += 1;
-            }
-            (Screen::Playing, Signal::Combo(c)) => {
-                self.stats.best_combo = self.stats.best_combo.max(*c);
-            }
+            (Screen::Playing, Signal::Played(part)) => self.played.append(part.clone()),
             (Screen::Playing, Signal::Exit) if matches!(self.mode, Mode::Chunk(_)) => {
                 self.enter(Screen::Transition, orders);
             }
@@ -793,8 +696,6 @@ mod tests {
             assert!(f.fade() > 0.0, "fades in");
             wait(&mut f, p.fade_in + 0.1);
             assert_eq!(f.fade(), 0.0);
-            f.update(TICK, &[Signal::Combo(stage as u32 + 4)]);
-
             f.update(TICK, &[Signal::Exit]);
             assert_eq!(f.screen, Screen::Transition);
             assert!(!f.simulating(), "input frozen during the fade");
@@ -807,7 +708,6 @@ mod tests {
         assert_eq!(f.screen, Screen::RunOver);
         assert!(f.stats.won);
         assert_eq!(f.stats.cleared, 3);
-        assert_eq!(f.stats.best_combo, 6);
         assert!(f.stats.time > 0.0);
 
         // A held Jump doesn't skip the screen; a press after a moment does.
@@ -978,7 +878,7 @@ mod tests {
     fn restart_starts_the_run_over_from_the_first_stage() {
         let mut f = playing();
         let p = f.params.clone();
-        f.update(TICK, &[Signal::Combo(5), Signal::Exit]);
+        f.update(TICK, &[Signal::Exit]);
         wait(&mut f, p.fade_out + 0.05);
         assert_eq!(f.stage, 1);
         f.update(TICK, &[Signal::Loaded]);
@@ -1257,140 +1157,45 @@ mod tests {
         assert_eq!(f.screen, Screen::RunOver);
         assert!(f.stats.won);
         assert_eq!(f.stats.cleared, 1, "one stage cleared");
-        let grade = f.grade.as_ref().expect("a finished run is graded");
-        assert!(
-            f.params
-                .grade
-                .letters
-                .iter()
-                .any(|(l, _)| *l == grade.letter)
-        );
+        assert!(f.grade.is_some(), "a finished run is graded");
     }
 
     #[test]
-    fn the_run_adds_up_each_chunks_report() {
+    fn the_run_adds_up_each_chunks_play() {
+        use tarborn_pcg::tape::Sample;
+        use tarborn_sim::motion::Motion;
+        let sample = |tick, chain| Sample {
+            tick,
+            motion: Motion::Rolling,
+            position: Default::default(),
+            speed: 5.0,
+            fuel: 0.0,
+            chain,
+        };
+        let part = |ticks: u64, chain: usize| Run {
+            ticks,
+            events: Vec::new(),
+            samples: (1..=ticks).map(|t| sample(t, chain)).collect(),
+        };
         let mut f = one_stage_of(2);
         into_play(&mut f);
-        let part = RunReport {
-            seconds: 10.0,
-            stopped_seconds: 1.0,
-            stops: 2,
-            best_chain: 4,
-            resets: 1,
-            ..RunReport::default()
-        };
-        f.update(TICK, &[Signal::Report(part), Signal::Exit]);
+        f.update(TICK, &[Signal::Played(part(10, 4)), Signal::Exit]);
         wait(&mut f, FADE);
         f.update(TICK, &[Signal::Loaded]);
         wait(&mut f, LOAD);
-        let part2 = RunReport {
-            seconds: 5.0,
-            best_chain: 6,
-            ..RunReport::default()
-        };
-        f.update(TICK, &[Signal::Report(part2), Signal::Exit]);
-        assert_eq!(f.report.seconds, 15.0);
-        assert_eq!(f.report.stops, 2);
-        assert_eq!(f.report.resets, 1);
-        assert_eq!(f.report.best_chain, 6, "the best chain, not the sum");
-        assert_eq!(f.report.chunks, 2);
+        f.update(TICK, &[Signal::Played(part(5, 6)), Signal::Exit]);
+        assert_eq!(f.played.ticks, 15);
+        assert_eq!(f.played.samples.len(), 15);
+        assert_eq!(f.best_chain(), 6, "the best chain, not the sum");
     }
 
     #[test]
-    fn the_report_counts_stops_resets_and_the_best_chain_from_play() {
-        use tarborn_sim::hazard::Hazard;
-        let reset = Event::World(WorldEvent::Reset {
-            hazard: Hazard::Spikes,
-        });
-        let mut r = RunReport::default();
-        let dt = 0.5;
-        r.observe(Motion::Rolling, &[], 1, dt);
-        r.observe(Motion::Stopped, &[], 0, dt);
-        r.observe(Motion::Stopped, &[], 0, dt);
-        r.observe(Motion::Airborne, std::slice::from_ref(&reset), 5, dt);
-        r.observe(Motion::Stopped, &[], 2, dt);
-        assert_eq!(r.seconds, 2.5);
-        assert_eq!(r.stopped_seconds, 1.5);
-        assert_eq!(r.stops, 2, "a stop is the moment Tar comes to rest");
-        assert_eq!(r.resets, 1);
-        assert_eq!(r.best_chain, 5);
-        assert!((r.stopped_share() - 0.6).abs() < 1e-6);
-    }
-
-    fn report(seconds: f32, stopped: f32, chain: u32, resets: u32) -> RunReport {
-        RunReport {
-            seconds,
-            stopped_seconds: stopped,
-            best_chain: chain,
-            resets,
-            chunks: 1,
-            ..RunReport::default()
-        }
-    }
-
-    fn graded(r: &RunReport) -> f32 {
-        grade(r, &RunParams::default().grade).score
-    }
-
-    #[test]
-    fn staying_in_motion_grades_better_than_stopping() {
-        let flowing = graded(&report(30.0, 0.0, 6, 0));
-        let stopping = graded(&report(30.0, 20.0, 6, 0));
-        assert!(flowing > stopping, "{flowing} vs {stopping}");
-    }
-
-    #[test]
-    fn flow_counts_for_more_than_speed() {
-        // Slow but never stopping, against fast but stopping all the time.
-        let slow_smooth = graded(&report(90.0, 0.0, 8, 0));
-        let fast_halting = graded(&report(20.0, 14.0, 0, 0));
-        assert!(
-            slow_smooth > fast_halting,
-            "{slow_smooth} vs {fast_halting}"
-        );
-    }
-
-    #[test]
-    fn a_faster_run_never_grades_lower_and_a_reset_never_helps() {
-        let base = report(40.0, 4.0, 4, 0);
-        let faster = report(30.0, 4.0, 4, 0);
-        let reset = report(40.0, 4.0, 4, 2);
-        assert!(graded(&faster) >= graded(&base));
-        assert!(graded(&reset) < graded(&base));
-        let longer_chain = report(40.0, 4.0, 8, 0);
-        assert!(graded(&longer_chain) > graded(&base));
-    }
-
-    #[test]
-    fn the_letter_follows_the_score_and_the_ladder_is_ordered() {
-        let p = RunParams::default().grade;
-        let scores: Vec<f32> = p.letters.iter().map(|l| l.1).collect();
-        assert!(scores.windows(2).all(|w| w[0] > w[1]), "best to worst");
-        assert_eq!(*scores.last().unwrap(), 0.0, "every run gets a letter");
-        let perfect = grade(&report(10.0, 0.0, p.chain_full, 0), &p);
-        assert_eq!(perfect.letter, p.letters[0].0);
-        let awful = grade(&report(600.0, 590.0, 0, 5), &p);
-        assert_eq!(awful.letter, p.letters.last().unwrap().0);
-        // A grade's letter is the first whose minimum the score reaches.
-        for (letter, min) in &p.letters {
-            let probe = RunReport {
-                seconds: 1.0,
-                chunks: 1,
-                ..RunReport::default()
-            };
-            let g = grade(&probe, &p);
-            if g.score >= *min {
-                assert_eq!(&g.letter, letter);
-                break;
-            }
-        }
-    }
-
-    #[test]
-    fn the_shipped_grade_weights_put_flow_first() {
-        let p = RunParams::default().grade;
-        assert!(p.flow_weight > p.speed_weight);
-        assert!(p.par_seconds > 0.0 && p.chain_full > 0);
+    fn the_run_is_graded_by_the_same_table_the_editor_uses() {
+        let mut f = one_stage_of(1);
+        into_play(&mut f);
+        f.update(TICK, &[Signal::Exit]);
+        wait(&mut f, FADE);
+        assert_eq!(f.grade, Some(Grade::D), "an empty run is the last grade");
     }
 
     #[test]

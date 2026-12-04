@@ -136,8 +136,8 @@ struct Game {
     exit: Option<rooms::Exit>,
     /// The flow has been told the blob left.
     reported: bool,
-    /// How this chunk has gone: stops, resets, chain, time.
-    report: flow::RunReport,
+    /// What this chunk has seen: every event and a sample after each tick.
+    played: tarborn_pcg::tape::Run,
 }
 
 impl Game {
@@ -163,7 +163,7 @@ impl Game {
             room,
             exit,
             reported: false,
-            report: flow::RunReport::default(),
+            played: Default::default(),
             previous: sim.blob.positions.clone(),
             events: Vec::new(),
             visual_events: Vec::new(),
@@ -262,17 +262,7 @@ fn tick(
     music.conduct(&mut game.sim);
     let events = game.sim.step(&intent);
     music.observe(&game.sim, &events);
-    game.report.observe(
-        game.sim.motion,
-        &events,
-        game.sim.chain.len(),
-        1.0 / TICKS_PER_SECOND,
-    );
-    if !game.sim.chain.is_empty() {
-        signals
-            .0
-            .push(flow::Signal::Combo(game.sim.chain.len() as u32));
-    }
+    game.played.record(&game.sim, &events);
     if game.room == Room::Stage
         && game
             .exit
@@ -280,7 +270,7 @@ fn tick(
             .is_some_and(|exit| exit.reached(&game.sim))
     {
         game.reported = true;
-        signals.0.push(flow::Signal::Report(game.report));
+        signals.0.push(flow::Signal::Played(game.played.clone()));
         signals.0.push(flow::Signal::Exit);
     }
     sound.observe(&game.sim, &events);

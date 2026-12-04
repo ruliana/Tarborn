@@ -326,6 +326,12 @@ pub fn tick(
         state.steer_pause = mp.steer.steer_pause;
         return out;
     }
+    // Pinball mode wins over a cling it finds Tar in: let go and bounce.
+    if wants_pinball(state, mp)
+        && let Some(held) = state.cling.take()
+    {
+        cling::end(state, &held, params.cling.recling_time);
+    }
     if state.cling.is_some() {
         cling::hold(state, blob, grounded, &params.cling, started);
         if state.cling.is_some() {

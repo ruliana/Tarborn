@@ -155,16 +155,14 @@
     ],
     enemies: [
         (
-            kind: Dummy,
+            role: "dummy",
             at: (15.935682, 3.8000002),
             facing: -1.0,
-            state: Unaware,
         ),
         (
-            kind: Dummy,
+            role: "dummy",
             at: (29.807047, 7.0),
             facing: -1.0,
-            state: Unaware,
         ),
     ],
     sockets: [

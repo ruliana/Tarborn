@@ -15,8 +15,6 @@
     pan_speed: 22.0,
     // A new chunk's size in screens.
     new_screens: (1, 1),
-    // The enemy kinds the Enemy tool cycles through with [ and ].
-    enemies: [Dummy],
     // The properties the Surface tool lays along a surface ([ and ] pick).
     surfaces: [Spikes, Slippery, Bouncy],
     // Situation tags the Tag tool offers ([ ] picks, a click toggles it on the

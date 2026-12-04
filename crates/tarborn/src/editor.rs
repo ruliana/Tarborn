@@ -15,8 +15,9 @@ use bevy::tasks::{AsyncComputeTaskPool, Task, TaskPool, block_on, futures_lite::
 use tarborn_pcg::check::{Check, Checker};
 use tarborn_pcg::flow::GradeTable;
 use tarborn_pcg::tape::Tape;
-use tarborn_pcg::{Chunk, EnemyKind, Feature, Gate, Shape, SocketKind, SurfaceProperty};
+use tarborn_pcg::{Chunk, Feature, Gate, Shape, SocketKind, SurfaceProperty};
 use tarborn_sim::TICKS_PER_SECOND;
+use tarborn_sim::critters::RoleBook;
 
 use crate::flow::{Screen, Signal};
 use crate::screens::{RunFlow, Signals};
@@ -155,6 +156,10 @@ struct Texts {
     stale: String,
 }
 
+fn role_names() -> Vec<String> {
+    RoleBook::built_in().names().map(str::to_string).collect()
+}
+
 /// Everything in `assets/editor.ron`.
 #[derive(Clone, Debug, Deserialize)]
 struct EditorUi {
@@ -166,7 +171,10 @@ struct EditorUi {
     zoom_step: f32,
     pan_speed: f32,
     new_screens: (u32, u32),
-    enemies: Vec<EnemyKind>,
+    /// The roles the Enemy tool cycles through with [ and ]: every role
+    /// there is, so a new role file shows up here with no code.
+    #[serde(skip, default = "role_names")]
+    enemies: Vec<String>,
     surfaces: Vec<SurfaceProperty>,
     situations: Vec<String>,
     gates: Vec<Gate>,
@@ -930,13 +938,10 @@ fn editor_input(
         let first = s.drag.take();
         match (s.tool, first) {
             (Tool::Enemy, _) => {
-                let kind =
-                    s.ui.enemies
-                        .get(s.enemy)
-                        .copied()
-                        .unwrap_or(EnemyKind::Grub);
-                s.editor
-                    .add_enemy(kind, world, if shift { -1.0 } else { 1.0 });
+                if let Some(role) = s.ui.enemies.get(s.enemy) {
+                    s.editor
+                        .add_enemy(role, world, if shift { -1.0 } else { 1.0 });
+                }
             }
             (Tool::Spawn, _) => {
                 s.editor.set_spawn(world);
@@ -1841,12 +1846,7 @@ fn update_ui(
 /// thickness, which way the slope hangs, the opening's kind.
 fn tool_state(s: &EditSession) -> String {
     match s.tool {
-        Tool::Enemy => {
-            s.ui.enemies
-                .get(s.enemy)
-                .map(|k| format!("{k:?}"))
-                .unwrap_or_default()
-        }
+        Tool::Enemy => s.ui.enemies.get(s.enemy).cloned().unwrap_or_default(),
         Tool::Surface => format!("{:?}", s.property()).to_lowercase(),
         Tool::Prop => s.prop_material().to_string(),
         Tool::Paint => s.paint_color().to_string(),

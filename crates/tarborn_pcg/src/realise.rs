@@ -16,8 +16,8 @@ use tarborn_sim::SurfaceKind;
 
 use crate::Rng;
 use crate::chunk::{
-    CHUNK_FORMAT, Chunk, ChunkError, ChunkParams, EnemyKind, EnemySlot, Gate, Meta, PropSlot,
-    Shape, Side, Socket, SocketKind, State,
+    CHUNK_FORMAT, Chunk, ChunkError, ChunkParams, EnemySlot, Gate, Meta, PropSlot, Shape, Side,
+    Socket, SocketKind,
 };
 use crate::feature::Feature;
 use crate::grammar::{Derivation, Situation, SituationSet, Template};
@@ -330,10 +330,9 @@ impl Builder<'_> {
             piece.props.push(hung);
             if i % 2 == 1 {
                 piece.enemies.push(EnemySlot {
-                    kind: EnemyKind::Dummy,
+                    role: "dummy".to_string(),
                     at: Vec2::new(centre, top + self.params.dummy_lift),
                     facing: -1.0,
-                    state: State::Unaware,
                 });
             }
         }

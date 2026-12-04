@@ -12,7 +12,6 @@
 
 use std::path::Path;
 
-use crate::chunk::{EnemyKind, State};
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tarborn_sim::level::Edge;
@@ -889,14 +888,13 @@ impl Editor {
         self.edit(|e| e.chunk.notices[i].points = -e.chunk.notices[i].points)
     }
 
-    pub fn add_enemy(&mut self, kind: EnemyKind, at: Vec2, facing: f32) -> bool {
+    pub fn add_enemy(&mut self, role: &str, at: Vec2, facing: f32) -> bool {
         let at = self.snap(at);
         self.edit(|e| {
             e.chunk.enemies.push(EnemySlot {
-                kind,
+                role: role.to_string(),
                 at,
                 facing: if facing < 0.0 { -1.0 } else { 1.0 },
-                state: State::Unaware,
             })
         })
     }

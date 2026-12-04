@@ -109,6 +109,11 @@ impl RoleBook {
         self.roles.insert(role.name.clone(), Arc::new(role));
     }
 
+    /// Every role's name, in order.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.roles.keys().map(String::as_str)
+    }
+
     /// The role called `name`.
     pub fn get(&self, name: &str) -> Option<&Arc<Role>> {
         self.roles.get(name)

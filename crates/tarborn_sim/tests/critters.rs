@@ -127,7 +127,10 @@ fn the_dummy_turns_at_the_wall_and_the_ledge_and_never_leaves_the_platform() {
 #[test]
 fn an_undisturbed_dummy_makes_no_events() {
     let mut sim = platform();
-    let log = run(&mut sim, 1200);
+    let log: Vec<_> = run(&mut sim, 1200)
+        .into_iter()
+        .filter(|(_, e)| !matches!(e, tarborn_sim::Event::Motion(_)))
+        .collect();
     assert!(log.is_empty(), "{log:?}");
 }
 

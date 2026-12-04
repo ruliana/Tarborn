@@ -232,12 +232,26 @@ impl Sim {
                         self.blob.launch(launch.velocity);
                     }
                     events.extend(out.events);
+                    let before = self.motion;
                     self.motion = motion::classify(
                         clinging,
                         self.blob.support_normal().is_some(),
                         self.blob.velocity().length(),
                         steer_params.rest_speed,
                     );
+                    let impact = self
+                        .blob
+                        .support_normal()
+                        .map_or(0.0, |n| (-self.movement.air_velocity.dot(n)).max(0.0));
+                    let landed = motion::landed(
+                        before,
+                        self.motion,
+                        self.movement.airborne_ticks as f32 * DT,
+                        impact,
+                        events.iter().any(|e| matches!(e, Event::Move(_))),
+                        &self.params.moves.landing,
+                    );
+                    events.extend(landed.map(Event::Motion));
                 }
                 // The chain folds this tick's events into fuel; the meter
                 // then drains by Motion. Both are W2's, in chain.rs and fuel.rs.

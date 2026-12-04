@@ -31,22 +31,6 @@
     cues: (
         master_volume: 0.7,
 
-        // Landing: falling speed (m/s) that starts making a sound, and the
-        // speed that plays it at full intensity.
-        land_min_speed: 2.5,
-        land_full_speed: 14.0,
-        // Seconds airborne before touching down counts as a landing.
-        land_min_air_time: 0.08,
-
-        // Stick: a shrunk (sticky) blob touching a surface. Same speed ramp
-        // as landing; a stick fires even when slow, at `stick_min_intensity`.
-        stick_min_intensity: 0.25,
-        stick_full_speed: 10.0,
-        stick_min_air_time: 0.05,
-        // A contact normal with y below this is a wall or ceiling. Gripping
-        // one while already touching the floor also sticks.
-        stick_wall_normal_y: 0.3,
-
         // Enemy sounds fade with distance (m) from the blob: full volume
         // inside `near`, `far_volume` at `far` and beyond.
         hearing_near: 6.0,
@@ -63,8 +47,7 @@
         // The sound each moment of play makes (names in src/moment.rs).
         // intensity (0..1) = base + per_power * charge + per_speed * m/s
         // + per_damage * damage; a bounce reads the blob's speed. heard_at:
-        // it sounds where it happens, quieter far from the blob. landing: it
-        // is the blob touching down, so no landing sound plays too.
+        // it sounds where it happens, quieter far from the blob.
         moments: {
             // Every event the simulation announces has a row: a sound, or
             // sound: "" for an explicit silence. A move's rung (0 a miss,
@@ -72,38 +55,41 @@
             // move sounds bigger.
 
             // Moves.
-            "Move.Roll": (sound: "", intensity: (), heard_at: false, landing: false),
-            "Move.Hop": (sound: "hop", intensity: (base: 0.4, per_speed: 0.03), heard_at: false, landing: false),
-            "Move.Jump": (sound: "jump", intensity: (base: 1.0), heard_at: false, landing: false),
-            "Move.HighJump": (sound: "launch", intensity: (base: 0.7, per_power: 0.3), heard_at: false, landing: false),
-            "Move.PinballBounce": (sound: "pogo", intensity: (base: 1.0), heard_at: false, landing: true),
-            "Move.TimedBounce": (sound: "bounce", intensity: (base: 0.5, per_power: 0.5), heard_at: false, landing: true),
-            "Move.ShrinkBounce": (sound: "launch", intensity: (base: 0.6, per_power: 0.4), heard_at: false, landing: true),
-            "Move.Cling": (sound: "cling", intensity: (base: 0.4, per_speed: 0.04), heard_at: false, landing: true),
-            "Move.WallKick": (sound: "kick", intensity: (base: 0.3, per_power: 0.7), heard_at: false, landing: false),
-            "Move.CeilingKick": (sound: "kick", intensity: (base: 0.3, per_power: 0.7), heard_at: false, landing: false),
-            "Move.ShrinkKick": (sound: "kick", intensity: (base: 0.6, per_power: 0.4), heard_at: false, landing: false),
-            "Move.Lunge": (sound: "lunge", intensity: (base: 1.0), heard_at: false, landing: false),
-            "Move.Slam": (sound: "slam", intensity: (per_speed: 0.04), heard_at: false, landing: true),
+            // A touchdown, speed = how hard it came in (the sim only says it
+            // for a fall of 2.5 m/s or more): silent below that, full at 14.
+            "Motion.Landed": (sound: "land", intensity: (base: -0.217, per_speed: 0.087), heard_at: false),
+            "Move.Roll": (sound: "", intensity: (), heard_at: false),
+            "Move.Hop": (sound: "hop", intensity: (base: 0.4, per_speed: 0.03), heard_at: false),
+            "Move.Jump": (sound: "jump", intensity: (base: 1.0), heard_at: false),
+            "Move.HighJump": (sound: "launch", intensity: (base: 0.7, per_power: 0.3), heard_at: false),
+            "Move.PinballBounce": (sound: "pogo", intensity: (base: 1.0), heard_at: false),
+            "Move.TimedBounce": (sound: "bounce", intensity: (base: 0.5, per_power: 0.5), heard_at: false),
+            "Move.ShrinkBounce": (sound: "launch", intensity: (base: 0.6, per_power: 0.4), heard_at: false),
+            "Move.Cling": (sound: "cling", intensity: (base: 0.4, per_speed: 0.04), heard_at: false),
+            "Move.WallKick": (sound: "kick", intensity: (base: 0.3, per_power: 0.7), heard_at: false),
+            "Move.CeilingKick": (sound: "kick", intensity: (base: 0.3, per_power: 0.7), heard_at: false),
+            "Move.ShrinkKick": (sound: "kick", intensity: (base: 0.6, per_power: 0.4), heard_at: false),
+            "Move.Lunge": (sound: "lunge", intensity: (base: 1.0), heard_at: false),
+            "Move.Slam": (sound: "slam", intensity: (per_speed: 0.04), heard_at: false),
 
             // Hits.
-            "Hit.Landed": (sound: "impact", intensity: (base: 0.9), heard_at: false, landing: false),
-            "Hit.Shrugged": (sound: "block", intensity: (base: 1.0), heard_at: false, landing: false),
-            "Hit.Bumped": (sound: "impact", intensity: (base: 0.3), heard_at: false, landing: false),
+            "Hit.Landed": (sound: "impact", intensity: (base: 0.9), heard_at: false),
+            "Hit.Shrugged": (sound: "block", intensity: (base: 1.0), heard_at: false),
+            "Hit.Bumped": (sound: "impact", intensity: (base: 0.3), heard_at: false),
 
             // Critters, heard where they are.
-            "Critter.KnockedOut": (sound: "knockout", intensity: (base: 1.0), heard_at: true, landing: false),
-            "Critter.GotUp": (sound: "", intensity: (), heard_at: false, landing: false),
-            "Critter.Died": (sound: "kill", intensity: (base: 1.0), heard_at: true, landing: false),
+            "Critter.KnockedOut": (sound: "knockout", intensity: (base: 1.0), heard_at: true),
+            "Critter.GotUp": (sound: "", intensity: (), heard_at: false),
+            "Critter.Died": (sound: "kill", intensity: (base: 1.0), heard_at: true),
 
             // The world and the flame.
-            "World.Ignited": (sound: "ignite", intensity: (base: 1.0), heard_at: false, landing: false),
-            "World.BurnedOut": (sound: "", intensity: (), heard_at: false, landing: false),
-            "World.Reset": (sound: "death", intensity: (base: 1.0), heard_at: false, landing: false),
-            "Fuel.Full": (sound: "fuel_full", intensity: (base: 1.0), heard_at: false, landing: false),
+            "World.Ignited": (sound: "ignite", intensity: (base: 1.0), heard_at: false),
+            "World.BurnedOut": (sound: "", intensity: (), heard_at: false),
+            "World.Reset": (sound: "death", intensity: (base: 1.0), heard_at: false),
+            "Fuel.Full": (sound: "fuel_full", intensity: (base: 1.0), heard_at: false),
 
             // The game's own.
-            "death": (sound: "death", intensity: (base: 1.0), heard_at: false, landing: false),
+            "death": (sound: "death", intensity: (base: 1.0), heard_at: false),
         },
 
         // The sound each link of the chain adds, climbing with the chain.
@@ -158,29 +144,6 @@
                 (wave: Noise, freq: 7000, gain: 0.55,
                  lowpass: 1400, lowpass_end: 300, resonance: 0.5,
                  decay: 0.09, decay_curve: 2.2, seed: 5),
-            ],
-        ),
-
-        // Stick: a shrunk blob grabbing a surface. Wet, resonant squelch
-        // with a sucking tail.
-        "stick": (
-            volume: 0.38,
-            pitch_jitter: 1.5,
-            volume_jitter: 0.15,
-            intensity_volume: (0.5, 1.0),
-            intensity_pitch: (1.1, 0.9),
-            cooldown: 0.08,
-            layers: [
-                // The squelch: noise through a resonant low-pass sweeping down.
-                (wave: Noise, freq: 11000,
-                 lowpass: 3200, lowpass_end: 350, resonance: 0.85,
-                 attack: 0.003, decay: 0.16, decay_curve: 1.3, seed: 7),
-                // The splat body.
-                (wave: Sine, freq: 260, freq_end: 120, slide_time: 0.06,
-                 gain: 0.6, decay: 0.08, decay_curve: 1.8, punch: 0.4),
-                // Suction: a little rising pull, slightly late.
-                (wave: Triangle, freq: 180, freq_end: 340, delay: 0.05,
-                 gain: 0.25, attack: 0.02, decay: 0.1, lowpass: 900),
             ],
         ),
 

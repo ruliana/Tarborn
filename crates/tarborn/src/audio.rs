@@ -1,9 +1,8 @@
 //! Sound: turns what happens in the simulation into procedural sound effects.
 //!
 //! Two halves:
-//! - [`CueTracker`] watches the simulation each tick (its events, plus state
-//!   changes it has no event for, like landing, sticking, and enemy windups)
-//!   and emits [`Cue`]s. It is plain logic, unit tested without Bevy.
+//! - [`CueTracker`] reads the simulation's events each tick and emits
+//!   [`Cue`]s. Nothing is inferred from physics: a landing is an event too. It is plain logic, unit tested without Bevy.
 //! - [`SoundPlugin`] renders every sound in `assets/sfx.ron` with
 //!   `tarborn_sfx`, plays cues with per-play pitch and volume variation, and
 //!   reloads the file whenever it changes on disk.
@@ -18,8 +17,7 @@ use std::num::NonZero;
 use std::sync::Arc;
 use std::time::Duration;
 use tarborn_sfx::{Library, SAMPLE_RATE, Sfx};
-use tarborn_sim::form::Form;
-use tarborn_sim::{DT, Event, Sim};
+use tarborn_sim::{Event, Sim};
 
 use crate::moment::{Amount, moment};
 use crate::toggles::{AddToggle, Toggles};
@@ -34,13 +32,6 @@ pub(crate) const BUILT_IN: &str = include_str!("../assets/sfx.ron");
 #[serde(deny_unknown_fields)]
 pub struct CueParams {
     pub master_volume: f32,
-    pub land_min_speed: f32,
-    pub land_full_speed: f32,
-    pub land_min_air_time: f32,
-    pub stick_min_intensity: f32,
-    pub stick_full_speed: f32,
-    pub stick_min_air_time: f32,
-    pub stick_wall_normal_y: f32,
     pub hearing_near: f32,
     pub hearing_far: f32,
     pub far_volume: f32,
@@ -64,8 +55,6 @@ pub struct SoundMoment {
     pub intensity: Amount,
     /// It sounds where it happens, quieter far from the blob.
     pub heard_at: bool,
-    /// It is the blob touching down, so no separate landing sound plays.
-    pub landing: bool,
 }
 
 #[derive(Deserialize)]
@@ -104,10 +93,8 @@ pub struct Cue {
 #[derive(Debug, Default)]
 pub struct CueTracker {
     last_tick: u64,
-    touching: bool,
-    on_wall: bool,
-    air_time: f32,
-    /// Blob velocity at the end of the previous tick: the speed it hit with.
+    /// Blob velocity at the end of the previous tick, for a moment that
+    /// doesn't report its own speed.
     velocity: Vec2,
     /// Cues waiting to be played.
     pub cues: Vec<Cue>,
@@ -117,24 +104,10 @@ pub struct CueTracker {
     pub cut_all: bool,
 }
 
-fn ramp(value: f32, from: f32, to: f32) -> f32 {
-    ((value - from) / (to - from).max(1e-3)).clamp(0.0, 1.0)
-}
-
 impl CueTracker {
     /// Call once after every simulation tick, with the events it returned.
     pub fn observe(&mut self, sim: &Sim, events: &[Event], p: &CueParams) {
-        let blob = &sim.blob;
-        let center = blob.center();
-        let shrunk = sim.form == Form::Shrunk;
-        let touching = blob.touching_count() > 0;
-        let on_wall = shrunk
-            && blob
-                .contacts
-                .iter()
-                .flatten()
-                .any(|n| n.y < p.stick_wall_normal_y);
-
+        let center = sim.blob.center();
         if sim.tick <= self.last_tick {
             // A new room: start over without sounding everything that differs.
             *self = Self {
@@ -142,71 +115,41 @@ impl CueTracker {
                 cut_all: true,
                 ..Self::default()
             };
-            self.remember(sim, touching, on_wall);
+            self.remember(sim);
             return;
         }
 
-        let mut play = |sound: &str, intensity: f32, at: Option<Vec2>, owner: Option<usize>| {
-            self.cues.push(Cue {
-                sound: sound.to_owned(),
-                intensity: intensity.clamp(0.0, 1.0),
-                gain: at.map_or(1.0, |at| p.hearing(at.distance(center))),
-                owner,
-            });
-        };
-
-        let mut landed_by_move = false;
         for event in events {
             let moment = moment(event, sim);
             let Some(sound) = p.moments.get(&moment.name) else {
                 continue;
             };
-            landed_by_move |= sound.landing;
             let at = moment.at.filter(|_| sound.heard_at);
             if !sound.sound.is_empty() {
                 let intensity = sound.intensity.of(&moment, self.velocity.length());
-                play(&sound.sound, intensity, at, None);
+                self.cues.push(Cue {
+                    sound: sound.sound.clone(),
+                    intensity: intensity.clamp(0.0, 1.0),
+                    gain: at.map_or(1.0, |at| p.hearing(at.distance(center))),
+                    owner: None,
+                });
             }
             // A link of the chain: one more note of the run's rising phrase.
             if sim.params.fuel.links.contains_key(&moment.name) {
                 let full = sim.chain.len() as f32 / sim.params.fuel.max_len.max(1) as f32;
-                play(&p.chain_sound, full, None, None);
+                self.cues.push(Cue {
+                    sound: p.chain_sound.clone(),
+                    intensity: full.clamp(0.0, 1.0),
+                    gain: 1.0,
+                    owner: None,
+                });
             }
         }
-
-        // Touching down. A slam or bounce already made its own sound.
-        if touching && !self.touching && !landed_by_move {
-            if shrunk {
-                if self.air_time >= p.stick_min_air_time {
-                    let k =
-                        (self.velocity.length() / p.stick_full_speed).max(p.stick_min_intensity);
-                    play("stick", k, None, None);
-                }
-            } else if self.air_time >= p.land_min_air_time {
-                let fall = -self.velocity.y;
-                if fall >= p.land_min_speed {
-                    play(
-                        "land",
-                        ramp(fall, p.land_min_speed, p.land_full_speed),
-                        None,
-                        None,
-                    );
-                }
-            }
-        } else if on_wall && !self.on_wall && self.touching {
-            // Rolled from the floor onto a wall or ceiling and gripped it.
-            let k = (self.velocity.length() / p.stick_full_speed).max(p.stick_min_intensity);
-            play("stick", k, None, None);
-        }
-
-        self.air_time = if touching { 0.0 } else { self.air_time + DT };
-        self.remember(sim, touching, on_wall);
+        self.remember(sim);
     }
 
-    fn remember(&mut self, sim: &Sim, touching: bool, on_wall: bool) {
+    fn remember(&mut self, sim: &Sim) {
         self.last_tick = sim.tick;
-        self.touching = touching;
-        self.on_wall = on_wall;
         self.velocity = sim.blob.velocity();
     }
 }
@@ -507,7 +450,7 @@ fn fade_voices(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tarborn_sim::{Button, Intent, Level, Solid};
+    use tarborn_sim::{Button, DT, Intent, Level, Solid};
 
     fn params() -> CueParams {
         CueParams::from_ron(BUILT_IN).expect("the sound file parses")
@@ -537,7 +480,6 @@ mod tests {
     #[test]
     fn the_cue_section_parses() {
         let p = params();
-        assert!(p.land_full_speed > p.land_min_speed);
         assert!(p.hearing_far > p.hearing_near);
     }
 
@@ -545,8 +487,8 @@ mod tests {
     fn every_cue_the_game_can_fire_has_a_sound() {
         let library = Library::from_ron(BUILT_IN).unwrap();
         let p = params();
-        // The tracker fires these itself; the rest come through moment rows.
-        let mut expected: Vec<String> = vec!["land".into(), "stick".into(), p.chain_sound.clone()];
+        // The chain sound is the tracker's own; the rest come through moment rows.
+        let mut expected: Vec<String> = vec![p.chain_sound.clone()];
         expected.extend(p.moments.values().map(|m| m.sound.clone()));
         for name in expected.iter().filter(|name| !name.is_empty()) {
             assert!(library.sounds.contains_key(name), "no sound for {name}");
@@ -748,7 +690,7 @@ mod tests {
         let p = params();
         let library = Library::from_ron(BUILT_IN).unwrap();
         // Fired by the tracker itself, not through a moment row.
-        let by_tracker = ["land", "stick", p.chain_sound.as_str()];
+        let by_tracker = [p.chain_sound.as_str()];
         let used: HashSet<&str> = p
             .moments
             .values()

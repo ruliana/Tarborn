@@ -12,6 +12,9 @@
         // Tar must have been in the air this long for a landing to count as
         // one (a rolling bump does not).
         min_air_time: 0.1,
+        // A touchdown at this impact speed (m/s) or more is a landing event
+        // (a sound, a puff); a gentler one is not worth announcing.
+        min_impact: 2.5,
         // A timed bounce leaves at least this share of the impact speed.
         impact_share: 0.85,
         // A shrink-expand at the same timing is this much stronger.

@@ -88,6 +88,10 @@ fn readers_report_what_happened() {
         s.log
     );
     assert!(s.rung_of(MoveKind::Jump).is_some());
-    assert!(s.log.iter().all(|(_, e)| matches!(e, Event::Move(_))));
+    assert!(
+        s.log
+            .iter()
+            .all(|(_, e)| matches!(e, Event::Move(_) | Event::Motion(_)))
+    );
     assert_eq!(s.fuel().level, 0.0);
 }

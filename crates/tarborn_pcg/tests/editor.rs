@@ -1,7 +1,6 @@
 //! The chunk editor's document: edits snap, undo, and stay valid chunks.
 
 use glam::Vec2;
-use tarborn_pcg::EnemyKind;
 use tarborn_pcg::editor::{Editor, EditorParams, Hang, Picked};
 use tarborn_pcg::{ChunkParams, Feature, Shape, Side, SocketKind, SurfaceProperty};
 
@@ -275,7 +274,7 @@ fn a_placed_gate_snaps_to_a_border_and_keeps_its_width_on_the_grid() {
 #[test]
 fn picking_prefers_things_over_ground_and_the_topmost_solid() {
     let mut e = blank();
-    e.add_enemy(EnemyKind::Guard, V(10.0, 1.4), -1.0);
+    e.add_enemy("dummy", V(10.0, 1.4), -1.0);
     e.paint_box(V(9.0, 1.0), V(12.0, 3.0));
     assert_eq!(e.pick(V(10.2, 1.5)), Some(Picked::Enemy(0)));
     assert_eq!(e.pick(V(11.5, 2.5)), Some(Picked::Feature(4)));
@@ -290,7 +289,7 @@ fn picking_prefers_things_over_ground_and_the_topmost_solid() {
 fn the_chunk_round_trips_through_ron_as_the_generator_writes_it() {
     let mut e = blank();
     e.add_slope(V(6.0, 1.0), V(10.0, 3.0), Hang::Floor);
-    e.add_enemy(EnemyKind::Grub, V(12.0, 2.0), 1.0);
+    e.add_enemy("dummy", V(12.0, 2.0), 1.0);
     let text = e.chunk.to_ron();
     assert_eq!(tarborn_pcg::Chunk::from_ron(&text).unwrap(), e.chunk);
 }

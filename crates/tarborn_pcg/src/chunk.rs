@@ -12,6 +12,7 @@ use std::path::Path;
 use crate::feature::{self, Feature};
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
+use tarborn_sim::critters::RoleBook;
 use tarborn_sim::hazard::{Hazard, HazardRegion};
 use tarborn_sim::level::Edge;
 use tarborn_sim::props::{MaterialSet, Prop};
@@ -216,65 +217,19 @@ impl Socket {
     }
 }
 
-/// What kind of enemy a slot holds. A data-only placeholder: the sticky-era
-/// roster stays here so existing room files and the editor keep working, and
-/// W3 replaces it with role names from `roles/*.ron` (W4 migrates the files).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum EnemyKind {
-    Dummy,
-    Grub,
-    Guard,
-    Spitter,
-    Skitter,
-    Brute,
-}
-
-impl EnemyKind {
-    /// Every kind, in a fixed order.
-    pub const ALL: [EnemyKind; 6] = [
-        EnemyKind::Dummy,
-        EnemyKind::Grub,
-        EnemyKind::Guard,
-        EnemyKind::Spitter,
-        EnemyKind::Skitter,
-        EnemyKind::Brute,
-    ];
-}
-
-/// The state an enemy starts in. A data-only placeholder like [`EnemyKind`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum State {
-    #[default]
-    Unaware,
-    Surprised,
-    Searching,
-    Chasing,
-    Defending,
-    Dizzy,
-    Prone,
-    Fleeing,
-    Dodging,
-}
-
 /// An enemy placed in a chunk.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EnemySlot {
-    pub kind: EnemyKind,
+    /// The name of a role in `roles/*.ron`.
+    pub role: String,
     pub at: Vec2,
     /// 1 faces right, -1 faces left.
     #[serde(default = "right")]
     pub facing: f32,
-    /// The state it starts in.
-    #[serde(default = "unaware")]
-    pub state: State,
 }
 
 fn right() -> f32 {
     1.0
-}
-
-fn unaware() -> State {
-    State::Unaware
 }
 
 /// Where a chunk came from.
@@ -368,8 +323,8 @@ pub struct Chunk {
     /// Half the screen around the player, in metres, if not the default.
     #[serde(default)]
     pub view: Option<Vec2>,
-    /// Waves of enemies dropping in, for an arena. Facing and state are
-    /// ignored: wave enemies face the middle and start unaware.
+    /// Waves of enemies dropping in, for an arena. Facing is ignored:
+    /// wave enemies face the middle.
     #[serde(default)]
     pub waves: Vec<Vec<EnemySlot>>,
     /// Signs with words on them, read when the player stands near.
@@ -537,6 +492,13 @@ impl Chunk {
             problems.push(format!(
                 "ground is {thinnest:.3} m thick at its thinnest; the speed cap needs {required} m (min_solid_thickness in sim.ron)"
             ));
+        }
+        // Every slot names a role that exists.
+        let roles = RoleBook::built_in();
+        for slot in self.enemies.iter().chain(self.waves.iter().flatten()) {
+            if roles.get(&slot.role).is_none() {
+                problems.push(format!("enemy role \"{}\" does not exist", slot.role));
+            }
         }
         let inside_solid = |p: Vec2| solids.iter().any(|s| s.penetration(p, 0.0).is_some());
         let in_bounds = |p: Vec2| p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y;
@@ -750,14 +712,13 @@ impl Chunk {
 
     /// A simulation of this chunk with the blob starting at `spawn`.
     pub fn sim_at(&self, spawn: Vec2) -> Sim {
-        // Waves and the view are not instantiated yet. Of the enemy slots
-        // only the dummy exists so far; its slot position is where its feet
-        // stand.
+        // Waves and the view are not instantiated yet. A slot's position is
+        // where its feet stand.
         let mut level = self.level();
         level.start = spawn;
         let mut sim = Sim::new(level, spawn);
-        for slot in self.enemies.iter().filter(|s| s.kind == EnemyKind::Dummy) {
-            if let Some(id) = sim.critters.spawn("dummy", slot.at) {
+        for slot in &self.enemies {
+            if let Some(id) = sim.critters.spawn(&slot.role, slot.at) {
                 sim.critters.enemies[id].facing = slot.facing.signum();
             }
         }

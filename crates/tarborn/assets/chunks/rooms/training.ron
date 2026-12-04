@@ -31,7 +31,7 @@
         (shape: Rect((16.5, 0.0), (17.0, 3.0)), material: "rope"),
     ],
     situations: ["slam pit", "bounce run"],
-    enemies: [(kind: Dummy, at: (4.0, 0.6), facing: 1.0, state: Unaware)],
+    enemies: [(role: "dummy", at: (4.0, 0.6), facing: 1.0, state: Unaware)],
     sockets: [
         (side: Left, at: 1.5, width: 3.0, kind: Walk, gate: Entry),
         (side: Right, at: 1.5, width: 3.0, kind: Walk, gate: Exit),

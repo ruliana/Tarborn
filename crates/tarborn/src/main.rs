@@ -402,13 +402,16 @@ pub(crate) fn follow_camera(
     camera.rotation = Quat::from_rotation_z(pose.angle);
 }
 
-/// The blob's state as a color, or `None` in its resting state. The line look
+/// The blob's state as a color (green small, blue in pinball mode), or
+/// `None` in its resting state. The line look
 /// colors the outline with it; the filled looks show it as a rim on the tar.
 fn tar_state_color(game: &Game) -> Option<Color> {
     match game.sim.form {
-        Form::Normal => None,
         // Green while small.
         Form::Shrinking | Form::Shrunk | Form::Expanding => Some(Color::srgb(0.45, 0.85, 0.3)),
+        // Blue in pinball mode: Expand held in the air.
+        Form::Normal if game.sim.movement.pinball => Some(Color::srgb(0.4, 0.7, 1.0)),
+        Form::Normal => None,
     }
 }
 

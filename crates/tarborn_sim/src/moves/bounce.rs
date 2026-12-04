@@ -4,9 +4,8 @@
 
 use glam::Vec2;
 
-use super::state::{MoveState, Press};
+use super::state::Press;
 use super::{Launch, MoveKind, MoveParams};
-use crate::DT;
 use crate::ladder::{Rung, SkillLadderSet};
 
 /// A timed bounce: a press that reached a rung of the landing ladder. It
@@ -33,40 +32,27 @@ pub fn timed(
     }
 }
 
-/// True when Expand has been held long enough to count as held, not
-/// pressed.
-pub fn is_held(state: &MoveState, params: &MoveParams) -> bool {
-    state.expand_ticks as f32 * DT >= params.pinball.hold_time
-}
-
 /// A pinball bounce happened (the body already rebounded): works out how
-/// much faster than the rebound this bounce leaves. Each bounce in a chain
-/// leaves a gain faster than the last, as a share of the first, up to the
-/// cap. Returns the extra launch, along the way Tar now moves.
+/// much faster than that rebound Tar leaves. The speed the surface threw
+/// back (along its normal) leaves `gain` faster than it arrived, so a chain
+/// compounds; what Tar had along the surface is left alone. The limit is
+/// the blob's terminal speed. A bounce off a wall also lifts, so a shaft is
+/// a way up. Returns the extra launch.
 pub fn pinball(
-    state: &mut MoveState,
+    incoming: Vec2,
+    normal: Vec2,
     velocity: Vec2,
-    tick: u64,
     params: &MoveParams,
     ladders: &SkillLadderSet,
 ) -> Launch {
     let p = &params.pinball;
-    let speed = velocity.length();
-    let window = (p.window / DT) as u64;
-    let live = state
-        .pinball
-        .last_tick
-        .is_some_and(|last| tick.saturating_sub(last) <= window);
-    if !live {
-        state.pinball.count = 0;
-        state.pinball.reference = speed;
-    }
-    let share = (p.gain * state.pinball.count as f32).min(p.cap);
-    let target = (state.pinball.reference * (1.0 + share)).max(speed);
-    state.pinball.count += 1;
-    state.pinball.last_tick = Some(tick);
+    let arrived = (-incoming.dot(normal)).max(0.0);
+    let left = velocity.dot(normal);
     Launch {
-        velocity: velocity.normalize_or_zero() * (target - speed),
+        velocity: normal * (arrived * (1.0 + p.gain) - left).max(0.0)
+            // A wall faces sideways (normal.x of 1); a floor or ceiling,
+            // up or down, lifts nothing.
+            + Vec2::Y * p.wall_lift * normal.x.abs(),
         kind: MoveKind::PinballBounce,
         rung: Rung {
             index: 0,

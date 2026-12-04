@@ -121,10 +121,11 @@ pub struct HighJumpParams {
 /// Expand held in the air.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PinballParams {
-    pub gain: f32,
-    pub cap: f32,
-    pub window: f32,
+    /// Expand held this long through a jump (not pressed in the air) is
+    /// pinball intent: a tap on the floor is only a jump.
     pub hold_time: f32,
+    pub gain: f32,
+    pub wall_lift: f32,
 }
 
 /// Expand while clinging.
@@ -269,6 +270,9 @@ pub fn tick(
     } else {
         0
     };
+    if state.expand_ticks == 0 {
+        state.pinball_pressed = false;
+    }
     if intent.stick.x.abs() > mp.steer.deadzone {
         state.facing = intent.stick.x.signum();
     }
@@ -292,7 +296,9 @@ pub fn tick(
     // Clinging, and kicking off it.
     cling::tick_recling(state);
     let mut started = false;
-    if let Some((cling, launch)) = cling::begin(state, blob, grounded, ladders) {
+    if let Some((cling, launch)) =
+        cling::begin(state, blob, grounded, wants_pinball(state, mp), ladders)
+    {
         state.cling = Some(cling);
         state.lunge_spent = false;
         out.events.push(Event::Move(MoveEvent {
@@ -361,6 +367,11 @@ pub fn tick(
             out.emit(slam::slam(mp, ladders), &ladders.landing, bonus);
             state.press = None;
             launched = true;
+        } else if !floor_ok && !around.floor_close && press.tick == tick {
+            // Expand in the air with nothing to land on or lunge at starts
+            // pinball mode, which lasts while Expand is held.
+            state.press = None;
+            state.pinball_pressed = true;
         } else if floor_ok {
             let offset = state.contact.map(|c| press.tick as i64 - c as i64);
             let rung = offset.map_or(
@@ -411,25 +422,43 @@ pub fn tick(
     out
 }
 
-/// Expand held long enough, in the air, makes the body bouncy: the pinball.
+/// Expand is down in a way that asks for pinball: pressed in the air, or
+/// held through a jump long enough.
+fn wants_pinball(state: &MoveState, params: &MoveParams) -> bool {
+    let held = state.expand_ticks as f32 * DT >= params.pinball.hold_time;
+    state.expand_ticks > 0 && (state.pinball_pressed || held)
+}
+
+/// Pinball mode: Expand pressed in the air, or held through a jump, makes
+/// the body bouncy. A press
+/// still waiting for the floor is a timed bounce instead, and a cling or a
+/// lunge has Tar already.
 pub fn is_bouncy(state: &MoveState, blob: &Blob, params: &MoveParams) -> bool {
-    !state.clinging() && blob.support_normal().is_none() && bounce::is_held(state, params)
+    wants_pinball(state, params)
+        && state.press.is_none()
+        && !state.clinging()
+        && !state.lunging()
+        && blob.support_normal().is_none()
 }
 
 /// After the body stepped: a pinball bounce adds its escalation.
 pub fn after_step(
-    state: &mut MoveState,
     blob: &Blob,
     rebound: Option<Rebound>,
     params: &Params,
     bonus: FuelBonus,
-    tick: u64,
 ) -> Outcome {
     let mut out = Outcome::default();
     if let Some(r) = rebound
         && !r.sprung
     {
-        let launch = bounce::pinball(state, blob.velocity(), tick, &params.moves, &params.ladders);
+        let launch = bounce::pinball(
+            r.incoming,
+            r.normal,
+            blob.velocity(),
+            &params.moves,
+            &params.ladders,
+        );
         out.emit(launch, &params.ladders.landing, bonus);
     }
     out

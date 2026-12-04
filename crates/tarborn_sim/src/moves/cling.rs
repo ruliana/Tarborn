@@ -32,9 +32,11 @@ pub fn begin(
     state: &MoveState,
     blob: &Blob,
     grounded: bool,
+    pinball: bool,
     ladders: &SkillLadderSet,
 ) -> Option<(Cling, Launch)> {
-    if grounded || state.cling.is_some() {
+    // In pinball mode walls bounce Tar, they do not hold it.
+    if grounded || pinball || state.cling.is_some() {
         return None;
     }
     let (normal, kind) = blob.wall_contact()?;

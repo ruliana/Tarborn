@@ -26,17 +26,6 @@ pub struct HopChain {
     pub last_tick: Option<u64>,
 }
 
-/// A run of pinball bounces.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Pinball {
-    /// Bounces so far in this chain.
-    pub count: u32,
-    /// The speed the chain's first bounce left at.
-    pub reference: f32,
-    /// The tick of the last bounce.
-    pub last_tick: Option<u64>,
-}
-
 /// A lunge under way.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lunging {
@@ -72,7 +61,13 @@ pub struct MoveState {
     /// let go and pressed again.
     pub sprung: bool,
     pub hop: HopChain,
-    pub pinball: Pinball,
+    /// Pinball mode: Expand is held in the air, so Tar rebounds off
+    /// whatever it hits. Set each tick by the sim.
+    pub pinball: bool,
+    /// Expand was pressed in the air with nothing to land on or lunge at:
+    /// the mode starts at once, not after `pinball.hold_time`. Lasts while
+    /// Expand is held.
+    pub pinball_pressed: bool,
     pub cling: Option<Cling>,
     pub lunge: Option<Lunging>,
     /// A lunge since the surface (or the last hit) is spent.

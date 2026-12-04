@@ -151,7 +151,7 @@ pub struct WorldStep {
 /// A hazard sends Tar back to `level.start` and puts every fire out, so an
 /// attempt starts clean. Otherwise an unlit flammable prop Tar touches
 /// catches fire (once) and burning props count down to ash.
-pub fn step(level: &mut Level, center: Vec2, radius: f32) -> WorldStep {
+pub fn step(materials: &MaterialSet, level: &mut Level, center: Vec2, radius: f32) -> WorldStep {
     let mut out = WorldStep::default();
     let touched = level
         .hazards
@@ -166,7 +166,6 @@ pub fn step(level: &mut Level, center: Vec2, radius: f32) -> WorldStep {
         out.reset = Some(level.start);
         return out;
     }
-    let materials = MaterialSet::built_in();
     for (index, prop) in level.props.iter_mut().enumerate() {
         match prop.burn {
             Burn::Unlit => {

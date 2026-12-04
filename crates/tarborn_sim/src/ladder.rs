@@ -48,6 +48,14 @@ pub struct SkillLadderSet {
 }
 
 impl SkillLadder {
+    /// Where a move with no timing lands: the miss rung (0) of this ladder.
+    pub fn miss(&self) -> Rung {
+        Rung {
+            index: 0,
+            of: self.rungs.len(),
+        }
+    }
+
     /// The rung a press `offset` seconds from contact reaches. Early and
     /// late count the same; the tightest window that holds it is the best
     /// rung, and outside every window is a miss (rung 0).

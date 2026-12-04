@@ -55,3 +55,21 @@ pub struct Intent {
     /// Press to expand, instantly.
     pub expand: Button,
 }
+
+impl Intent {
+    /// The stick's horizontal push, or 0 while it is inside `deadzone`: the
+    /// one place the deadzone is applied.
+    pub fn push(&self, deadzone: f32) -> f32 {
+        if self.stick.x.abs() > deadzone {
+            self.stick.x
+        } else {
+            0.0
+        }
+    }
+
+    /// Which way the stick points sideways, -1, 0 or 1, past `deadzone`.
+    pub fn side(&self, deadzone: f32) -> f32 {
+        let push = self.push(deadzone);
+        if push == 0.0 { 0.0 } else { push.signum() }
+    }
+}

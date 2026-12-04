@@ -24,8 +24,11 @@ fn stander() -> Role {
 
 fn world(tar_at: Vec2) -> Scenario {
     let mut s = Scenario::new(Room::floor()).tar_at(tar_at);
-    s.sim.critters.roles.insert(stander());
-    s.sim.critters.spawn("stander", Vec2::ZERO).unwrap();
+    s.sim.params.roles.insert(stander());
+    s.sim
+        .critters
+        .spawn(&s.sim.params.roles, "stander", Vec2::ZERO)
+        .unwrap();
     s
 }
 

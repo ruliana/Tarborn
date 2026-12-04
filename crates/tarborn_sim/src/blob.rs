@@ -229,14 +229,14 @@ impl Blob {
 
     /// The averaged normal of the walls and ceilings the blob touches, with
     /// the kind of the surface that clings best, if any cling at all.
-    pub fn wall_contact(&self) -> Option<(Vec2, SurfaceKind)> {
+    pub fn wall_contact(&self, materials: &MaterialSet) -> Option<(Vec2, SurfaceKind)> {
         let walls: Vec<(Vec2, SurfaceKind)> = self
             .touching()
             .filter(|&(n, _)| n.y <= self.params.floor_normal_y)
             .collect();
         let normal = walls.iter().map(|w| w.0).sum::<Vec2>().try_normalize()?;
         let kind = walls.iter().map(|w| w.1).max_by(|a, b| {
-            let gain = |k: &SurfaceKind| MaterialSet::built_in().surface(*k).cling_gain;
+            let gain = |k: &SurfaceKind| materials.surface(*k).cling_gain;
             gain(a).total_cmp(&gain(b))
         })?;
         Some((normal, kind))

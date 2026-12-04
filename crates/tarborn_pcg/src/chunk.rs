@@ -734,7 +734,7 @@ impl Chunk {
         level.start = spawn;
         let mut sim = Sim::new(level, spawn);
         for slot in &self.enemies {
-            if let Some(id) = sim.critters.spawn(&slot.role, slot.at) {
+            if let Some(id) = sim.critters.spawn(&sim.params.roles, &slot.role, slot.at) {
                 sim.critters.enemies[id].facing = slot.facing.signum();
             }
         }

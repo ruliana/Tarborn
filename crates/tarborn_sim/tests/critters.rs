@@ -15,7 +15,9 @@ const DUMMY: &str = include_str!("../../tarborn/assets/roles/dummy.ron");
 fn platform() -> Sim {
     let room = Room::floor().with_gap(6.0, 90.0).with_wall(-4.0, 3.0);
     let mut sim = Sim::new(room.level, Vec2::new(-50.0, 1.0));
-    sim.critters.spawn("dummy", Vec2::ZERO).expect("dummy role");
+    sim.critters
+        .spawn(&sim.params.roles, "dummy", Vec2::ZERO)
+        .expect("dummy role");
     sim
 }
 
@@ -194,7 +196,7 @@ fn a_water_zone_kills_too() {
 fn critter_events_say_which_critter_and_where() {
     let mut sim = platform();
     sim.critters
-        .spawn("dummy", Vec2::new(1.5, 0.0))
+        .spawn(&sim.params.roles, "dummy", Vec2::new(1.5, 0.0))
         .expect("a second dummy");
     sim.critters.enemies[0].condition = Condition::Out { left: 0.05 };
     sim.critters.enemies[1].condition = Condition::Out { left: 5.0 };

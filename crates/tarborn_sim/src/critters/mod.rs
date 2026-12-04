@@ -58,29 +58,18 @@ pub struct Outcome {
 }
 
 /// Every critter in the world.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Critters {
-    pub roles: RoleBook,
     pub enemies: Vec<Enemy>,
     /// The moves Tar made lately, by event name and tick.
     recent: Vec<(u64, EventName)>,
 }
 
-impl Default for Critters {
-    fn default() -> Self {
-        Self {
-            roles: RoleBook::built_in(),
-            enemies: Vec::new(),
-            recent: Vec::new(),
-        }
-    }
-}
-
 impl Critters {
     /// Puts a critter of `role` with its feet at `feet`, facing right.
     /// Returns its id, or none if there is no such role.
-    pub fn spawn(&mut self, role: &str, feet: Vec2) -> Option<usize> {
-        let role = self.roles.get(role)?.clone();
+    pub fn spawn(&mut self, roles: &RoleBook, role: &str, feet: Vec2) -> Option<usize> {
+        let role = roles.get(role)?.clone();
         let id = self.enemies.len();
         self.enemies.push(Enemy {
             id,

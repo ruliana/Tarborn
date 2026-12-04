@@ -9,7 +9,7 @@ use super::{Launch, LungeParams, MoveKind};
 use crate::DT;
 use crate::blob::Blob;
 use crate::intent::Intent;
-use crate::ladder::{Rung, SkillLadderSet};
+use crate::ladder::SkillLadderSet;
 
 /// The enemy to lunge at: the nearest in reach (and, with the stick pushed,
 /// within the aim angle of it), not too far below. Returns the launch and
@@ -35,10 +35,7 @@ pub fn pick(
     let launch = Launch {
         velocity: direction * p.speed,
         kind: MoveKind::Lunge,
-        rung: Rung {
-            index: 0,
-            of: ladders.landing.rungs.len(),
-        },
+        rung: ladders.landing.miss(),
     };
     Some((launch, (distance / p.speed).min(p.max_time)))
 }

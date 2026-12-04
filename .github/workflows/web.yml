@@ -72,7 +72,7 @@ jobs:
   # The github-pages environment only accepts main, so a push to rebuild asks
   # main's run of this workflow to publish (it picks up this run's site).
   publish-rebuild:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/rebuild'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/rebuild'
     needs: build
     runs-on: ubuntu-latest
     permissions:

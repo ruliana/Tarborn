@@ -4,7 +4,7 @@ use glam::Vec2;
 use tarborn_sim::critters::{Condition, Critters, Role, RoleBook, TarBody};
 use tarborn_sim::event::Event;
 use tarborn_sim::hazard::Hazard;
-use tarborn_sim::hit::{Hit, HitMeans, HitOutcome, HitRule, Hitter};
+use tarborn_sim::hit::{Hit, HitOutcome, HitRule, Hitter, TarHit};
 use tarborn_sim::ladder::Rung;
 use tarborn_sim::moves::{Launch, MoveEvent, MoveKind};
 use tarborn_sim::testkit::{Room, Scenario};
@@ -18,15 +18,23 @@ fn rule() -> HitRule {
     dummy().hit_rule.clone()
 }
 
+fn lunge() -> TarHit {
+    TarHit::Move("Move.Lunge".into())
+}
+
+fn slam() -> TarHit {
+    TarHit::Move("Move.Slam".into())
+}
+
 fn hit(by: Hitter) -> Hit {
     Hit { by, dir: Vec2::Y }
 }
 
 #[test]
 fn every_way_tar_can_hit_knocks_the_dummy_out() {
-    for means in [HitMeans::Lunge, HitMeans::Slam, HitMeans::Bounce] {
+    for means in [lunge(), slam(), TarHit::Stomp] {
         assert_eq!(
-            rule().resolve(&hit(Hitter::Tar(means))),
+            rule().resolve(&hit(Hitter::Tar(means.clone()))),
             HitOutcome::KnockedOut,
             "{means:?}"
         );
@@ -44,29 +52,34 @@ fn only_hazards_kill() {
         HitOutcome::Killed
     );
     for by in [
-        Hitter::Tar(HitMeans::Lunge),
-        Hitter::Tar(HitMeans::Slam),
-        Hitter::Tar(HitMeans::Bounce),
+        Hitter::Tar(lunge()),
+        Hitter::Tar(slam()),
+        Hitter::Tar(TarHit::Stomp),
         Hitter::Enemy(1),
     ] {
-        assert_ne!(rule().resolve(&hit(by)), HitOutcome::Killed, "{by:?}");
+        assert_ne!(
+            rule().resolve(&hit(by.clone())),
+            HitOutcome::Killed,
+            "{by:?}"
+        );
     }
 }
 
 #[test]
 fn a_way_the_rule_does_not_list_is_shrugged_off() {
     let mut armoured = rule();
-    armoured.by = vec![HitMeans::Slam];
+    armoured.by = vec!["Move.Slam".into()];
+    armoured.stomp_speed = None;
     assert_eq!(
-        armoured.resolve(&hit(Hitter::Tar(HitMeans::Slam))),
+        armoured.resolve(&hit(Hitter::Tar(slam()))),
         HitOutcome::KnockedOut
     );
     assert_eq!(
-        armoured.resolve(&hit(Hitter::Tar(HitMeans::Lunge))),
+        armoured.resolve(&hit(Hitter::Tar(lunge()))),
         HitOutcome::Shrugged
     );
     assert_eq!(
-        armoured.resolve(&hit(Hitter::Tar(HitMeans::Bounce))),
+        armoured.resolve(&hit(Hitter::Tar(TarHit::Stomp))),
         HitOutcome::Shrugged
     );
 }
@@ -187,9 +200,9 @@ fn a_lunge_made_long_ago_no_longer_counts() {
 }
 
 #[test]
-fn arriving_fast_in_the_air_is_a_bounce_that_knocks_it_out() {
+fn arriving_fast_in_the_air_is_a_stomp_that_knocks_it_out() {
     let mut c = one_dummy();
-    let fast = dummy().hit_rule.bounce_speed + 1.0;
+    let fast = dummy().hit_rule.stomp_speed.unwrap() + 1.0;
     let out = c.hit_stage(&tar(ON_TOP, Vec2::new(0.0, -fast), true), 1, &[]);
     assert_eq!(
         names(&out.events)
@@ -205,7 +218,7 @@ fn arriving_fast_in_the_air_is_a_bounce_that_knocks_it_out() {
 #[test]
 fn arriving_slowly_or_on_the_ground_is_a_bump_not_a_hit() {
     let role = dummy();
-    let fast = role.hit_rule.bounce_speed + 1.0;
+    let fast = role.hit_rule.stomp_speed.unwrap() + 1.0;
     // Slow in the air.
     let mut c = one_dummy();
     let out = c.hit_stage(&tar(ON_TOP, Vec2::new(0.0, -0.5), true), 1, &[]);

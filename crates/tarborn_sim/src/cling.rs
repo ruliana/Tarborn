@@ -17,8 +17,6 @@ pub enum ClingPhase {
     Slide,
     /// A ceiling: sagging into a drip.
     Droop,
-    /// A ceiling: the drip lets go.
-    Drop,
 }
 
 /// A cling to one surface.
@@ -26,8 +24,6 @@ pub enum ClingPhase {
 pub struct Cling {
     /// Outward normal of the surface.
     pub normal: Vec2,
-    /// What it is made of, by name in `materials.ron`.
-    pub material: String,
     /// Seconds since contact.
     pub elapsed: f32,
     /// How far the body is deformed toward the surface, 0 to 1; also drives
@@ -51,6 +47,8 @@ pub struct ClingParams {
     pub press_speed: f32,
     /// After a cling ends, the same surface cannot be clung to for this long.
     pub recling_time: f32,
+    /// Ticks a cling may lose contact with its surface before it lets go.
+    pub lost_ticks: u32,
 }
 
 impl ClingParams {

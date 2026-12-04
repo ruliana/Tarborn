@@ -9,6 +9,6 @@ rust-version.workspace = true
 [dependencies]
 glam = { workspace = true, features = ["serde"] }
 # Every tuning number lives in RON (`crates/tarborn/assets/sim.ron` and
-# `feel.ron`); the built-in copies are parsed for the defaults.
+# the rules files); the built-in copies are parsed for the defaults.
 serde.workspace = true
 ron.workspace = true

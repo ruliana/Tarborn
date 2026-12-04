@@ -302,7 +302,13 @@ impl CameraTuning {
     fn load() -> Self {
         let mut tuning = Self {
             params: CameraParams::default(),
-            file: Watched::env_or("TARBORN_CAMERA", Watched::new(PathBuf::from("camera.ron"))),
+            file: Watched::env_or(
+                "TARBORN_CAMERA",
+                Watched::new(PathBuf::from(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/assets/camera.ron"
+                ))),
+            ),
             effects_override: None,
         };
         if let Some(text) = tuning.file.changed() {
@@ -379,7 +385,7 @@ pub(crate) fn follow_camera(
     let subject = Subject {
         position: center,
         velocity: game.sim.blob.velocity(),
-        gripping: game.sim.form == Form::Shrunk,
+        shrunk: game.sim.form == Form::Shrunk,
         base_zoom: game.room.zoom(params),
         half_view: Vec2::new(window.width(), window.height()) / (2.0 * PIXELS_PER_METER),
         field: field.0.as_ref(),

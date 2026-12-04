@@ -10,7 +10,6 @@ use crate::blob::Blob;
 use crate::cling::{Cling, ClingParams, ClingPhase};
 use crate::intent::Intent;
 use crate::ladder::SkillLadderSet;
-use crate::level::SurfaceKind;
 use crate::props::MaterialSet;
 
 /// True when `normal` faces down: a ceiling, not a wall.
@@ -49,7 +48,6 @@ pub fn begin(
     }
     let cling = Cling {
         normal,
-        material: material_name(kind),
         elapsed: 0.0,
         deform: 0.0,
         phase: ClingPhase::Hold,
@@ -61,10 +59,6 @@ pub fn begin(
         rung,
     };
     Some((cling, launch))
-}
-
-fn material_name(kind: SurfaceKind) -> String {
-    format!("{kind:?}")
 }
 
 /// Advances a cling one tick: its phase, and how Tar is held. Returns true
@@ -103,7 +97,7 @@ pub fn hold(
     } else {
         state.cling_lost + 1
     };
-    if over || grounded || state.cling_lost > 3 {
+    if over || grounded || state.cling_lost > p.lost_ticks {
         end(state, &cling, p.recling_time);
         return false;
     }

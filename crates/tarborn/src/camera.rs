@@ -1,5 +1,5 @@
 //! The camera rig: follow with look-ahead, zoom out at speed, zoom in while
-//! gripping, and screen shake on impacts.
+//! shrunk, and screen shake on impacts.
 //!
 //! Everything here is plain math with no Bevy systems, so it is unit tested
 //! headlessly. Every number lives in [`CameraParams`], which loads from
@@ -22,7 +22,7 @@ use crate::moment::{Amount, Moment};
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct CameraParams {
-    /// Master switch for look-ahead, speed zoom, grip zoom and shake. Plain
+    /// Master switch for look-ahead, speed zoom, shrink zoom and shake. Plain
     /// follow stays on. The C key flips it in game, for A/B comparison.
     pub effects: bool,
     pub follow: FollowParams,
@@ -96,19 +96,19 @@ pub struct ZoomParams {
     pub speed_out_time: f32,
     pub speed_in_time: f32,
 
-    /// Gripping zooms in by this fraction of the base: 0.08 shows 8% less.
-    pub grip_in: f32,
-    /// Grip has to be held this long before the zoom starts, so quick taps
+    /// Shrinkping zooms in by this fraction of the base: 0.08 shows 8% less.
+    pub shrink_in: f32,
+    /// Shrink has to be held this long before the zoom starts, so quick taps
     /// (dodges, bursts) don't twitch the view.
-    pub grip_delay: f32,
-    /// Spring times (seconds) for the grip zoom going in and letting go.
-    pub grip_in_time: f32,
-    pub grip_out_time: f32,
+    pub shrink_delay: f32,
+    /// Spring times (seconds) for the shrink zoom going in and letting go.
+    pub shrink_in_time: f32,
+    pub shrink_out_time: f32,
 
     /// Hard cap on how fast any zoom channel may change, as a fraction of
     /// the base per second. The anti-snap guarantee.
     pub max_rate: f32,
-    /// The final zoom factor (speed and grip combined) stays in this range.
+    /// The final zoom factor (speed and shrink combined) stays in this range.
     pub min_factor: f32,
     pub max_factor: f32,
 }
@@ -230,10 +230,10 @@ impl Default for ZoomParams {
             speed_hold: 0.6,
             speed_out_time: 0.5,
             speed_in_time: 0.9,
-            grip_in: 0.07,
-            grip_delay: 0.2,
-            grip_in_time: 0.45,
-            grip_out_time: 0.35,
+            shrink_in: 0.07,
+            shrink_delay: 0.2,
+            shrink_in_time: 0.45,
+            shrink_out_time: 0.35,
             max_rate: 0.5,
             min_factor: 0.8,
             max_factor: 1.4,
@@ -289,8 +289,8 @@ pub struct Subject<'a> {
     pub position: Vec2,
     /// Blob velocity, m/s.
     pub velocity: Vec2,
-    /// Grip is held (the blob is shrunk).
-    pub gripping: bool,
+    /// Shrink is held (the blob is shrunk).
+    pub shrunk: bool,
     /// The room's base zoom.
     pub base_zoom: f32,
     /// Half the window in metres at zoom 1 (times the zoom: the view).
@@ -324,9 +324,9 @@ pub struct CameraRig {
     /// Speed zoom-out amount (fraction of base) and its spring velocity.
     speed_zoom: f32,
     speed_zoom_velocity: f32,
-    grip_for: f32,
-    grip_zoom: f32,
-    grip_zoom_velocity: f32,
+    shrink_for: f32,
+    shrink_zoom: f32,
+    shrink_zoom_velocity: f32,
     trauma: f32,
     kick: Vec2,
     kick_velocity: Vec2,
@@ -540,31 +540,31 @@ impl CameraRig {
             dt,
         );
 
-        // Grip zoom, after a short delay.
-        self.grip_for = if subject.gripping {
-            self.grip_for + dt
+        // Shrink zoom, after a short delay.
+        self.shrink_for = if subject.shrunk {
+            self.shrink_for + dt
         } else {
             0.0
         };
-        let grip_target = if effects && self.grip_for >= z.grip_delay {
-            z.grip_in
+        let shrink_target = if effects && self.shrink_for >= z.shrink_delay {
+            z.shrink_in
         } else {
             0.0
         };
-        let time = if grip_target > self.grip_zoom {
-            z.grip_in_time
+        let time = if shrink_target > self.shrink_zoom {
+            z.shrink_in_time
         } else {
-            z.grip_out_time
+            z.shrink_out_time
         };
-        self.grip_zoom = smooth_damp(
-            self.grip_zoom,
-            grip_target,
-            &mut self.grip_zoom_velocity,
+        self.shrink_zoom = smooth_damp(
+            self.shrink_zoom,
+            shrink_target,
+            &mut self.shrink_zoom_velocity,
             time,
             z.max_rate,
             dt,
         );
-        let factor = ((1.0 + self.speed_zoom) * (1.0 - self.grip_zoom)).clamp(
+        let factor = ((1.0 + self.speed_zoom) * (1.0 - self.shrink_zoom)).clamp(
             z.min_factor.min(z.max_factor),
             z.max_factor.max(z.min_factor),
         );
@@ -682,11 +682,11 @@ mod tests {
 
     const FRAME: f32 = 1.0 / 60.0;
 
-    fn subject(velocity: Vec2, gripping: bool) -> Subject<'static> {
+    fn subject(velocity: Vec2, shrunk: bool) -> Subject<'static> {
         Subject {
             position: Vec2::ZERO,
             velocity,
-            gripping,
+            shrunk,
             base_zoom: 1.0,
             half_view: Vec2::new(8.0, 4.5),
             field: None,
@@ -701,7 +701,7 @@ mod tests {
 
     #[test]
     fn shipped_camera_file_parses_and_matches_defaults() {
-        let text = include_str!("../../../camera.ron");
+        let text = include_str!("../assets/camera.ron");
         let parsed: CameraParams = ron::from_str(text).expect("camera.ron parses");
         assert_eq!(parsed, CameraParams::default());
     }
@@ -791,19 +791,19 @@ mod tests {
     }
 
     #[test]
-    fn grip_tap_does_nothing_but_holding_zooms_in() {
+    fn shrink_tap_does_nothing_but_holding_zooms_in() {
         let p = CameraParams::default();
         let mut rig = CameraRig::at(Vec2::ZERO);
         let tap = run(
             &mut rig,
             subject(Vec2::ZERO, true),
             &p,
-            p.zoom.grip_delay * 0.5,
+            p.zoom.shrink_delay * 0.5,
             FRAME,
         );
         assert!(tap.iter().all(|pose| pose.zoom == 1.0));
         let hold = run(&mut rig, subject(Vec2::ZERO, true), &p, 2.0, FRAME);
-        assert!((hold.last().unwrap().zoom - (1.0 - p.zoom.grip_in)).abs() < 0.005);
+        assert!((hold.last().unwrap().zoom - (1.0 - p.zoom.shrink_in)).abs() < 0.005);
         let release = run(&mut rig, subject(Vec2::ZERO, false), &p, 2.0, FRAME);
         assert!((release.last().unwrap().zoom - 1.0).abs() < 0.005);
     }
@@ -818,7 +818,7 @@ mod tests {
             &mut rig,
             subject(Vec2::ZERO, true),
             &p,
-            p.zoom.grip_delay,
+            p.zoom.shrink_delay,
             FRAME,
         );
         let poses = run(&mut rig, subject(Vec2::ZERO, true), &p, 0.5, FRAME);
@@ -1067,7 +1067,7 @@ mod magnet_tests {
         Subject {
             position,
             velocity: Vec2::new(-6.0, 0.0),
-            gripping: false,
+            shrunk: false,
             base_zoom: 1.0,
             half_view: Vec2::new(8.0, 4.5),
             field: Some(grid),

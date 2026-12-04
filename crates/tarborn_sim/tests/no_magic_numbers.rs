@@ -1,4 +1,4 @@
-//! Every tuning number lives in `sim.ron` or `feel.ron`, never in the code.
+//! Every tuning number lives in `sim.ron` or a rules file in `assets/`, never in the code.
 //!
 //! This scans the simulation's source for decimal literals other than 0.0
 //! and 1.0. Room fixtures (`fixtures.rs`, copies of the room files) and unit
@@ -117,7 +117,7 @@ fn simulation_code_has_no_tuning_numbers() {
     }
     assert!(
         problems.is_empty(),
-        "tuning numbers belong in sim.ron or feel.ron (or mark real maths with `// math:`):\n{}",
+        "tuning numbers belong in sim.ron or a rules file in assets/ (or mark real maths with `// math:`):\n{}",
         problems.join("\n")
     );
 }

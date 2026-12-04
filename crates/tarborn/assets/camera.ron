@@ -53,10 +53,10 @@
         speed_out_time: 0.5,   // spring time zooming out
         speed_in_time: 0.9,    // spring time zooming back in
 
-        grip_in: 0.07,         // gripping shows 7% less
-        grip_delay: 0.2,       // seconds of Grip before it starts (taps don't twitch)
-        grip_in_time: 0.45,    // spring time zooming in
-        grip_out_time: 0.35,   // spring time letting go
+        shrink_in: 0.07,         // shrunk shows 7% less
+        shrink_delay: 0.2,       // seconds of Shrink before it starts (taps don't twitch)
+        shrink_in_time: 0.45,    // spring time zooming in
+        shrink_out_time: 0.35,   // spring time letting go
 
         max_rate: 0.5,         // hard cap: any zoom moves at most 50% of base per second
         min_factor: 0.8,       // overall zoom stays within these multiples of base
@@ -76,7 +76,7 @@
     ),
 
     // Trauma (0..1) each moment of play adds (names in src/moment.rs):
-    // base + per_power * charge + per_speed * m/s + per_damage * damage.
+    // base + per_power * charge + per_speed * m/s.
     // Moments that fade count fully within `near` metres of the blob and
     // not at all past `far`. A kick pushes the view Toward where it
     // happened or Down, by `pixels` (screen pixels, same formula).

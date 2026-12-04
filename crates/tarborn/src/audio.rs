@@ -17,7 +17,7 @@ use std::num::NonZero;
 use std::sync::Arc;
 use std::time::Duration;
 use tarborn_sfx::{Library, SAMPLE_RATE, Sfx};
-use tarborn_sim::{DT, Event, Sim};
+use tarborn_sim::{Event, Sim};
 
 use crate::moment::{Amount, moment};
 use crate::toggles::{AddToggle, Toggles};
@@ -450,7 +450,7 @@ fn fade_voices(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tarborn_sim::{Button, Intent, Level, Solid};
+    use tarborn_sim::{Button, DT, Intent, Level, Solid};
 
     fn params() -> CueParams {
         CueParams::from_ron(BUILT_IN).expect("the sound file parses")

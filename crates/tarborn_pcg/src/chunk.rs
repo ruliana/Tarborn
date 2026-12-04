@@ -10,6 +10,7 @@ use std::fmt;
 use std::path::Path;
 
 use crate::feature::{self, Feature};
+use crate::planner::Goal;
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tarborn_sim::critters::RoleBook;
@@ -58,6 +59,9 @@ pub struct ChunkParams {
     pub surface_probe: f32,
     /// How thick the walls are that close a chunk played on its own.
     pub plug: f32,
+    /// A chunk is finished once Tar's centre is this deep (metres) inside
+    /// its exit. The one number: the bots, the checker and the game share it.
+    pub exit_depth: f32,
 }
 
 impl Default for ChunkParams {
@@ -684,6 +688,18 @@ impl Chunk {
                 None => (self.bounds.0 + self.bounds.1) * 0.5,
             }
         })
+    }
+
+    /// The socket Tar leaves through.
+    pub fn exit_socket(&self) -> Option<&Socket> {
+        self.sockets.iter().find(|s| s.gate == Gate::Exit)
+    }
+
+    /// The goal for leaving this chunk: Tar's centre inside the exit
+    /// opening, `params.exit_depth` metres deep. `None` if there is no exit.
+    pub fn exit_goal(&self, params: &ChunkParams) -> Option<Goal> {
+        let (at, half) = self.exit_socket()?.region(self.bounds, params.exit_depth);
+        Some(Goal::region(at, half))
     }
 
     /// This chunk with every socket closed by a [`Socket::plug`], played as a

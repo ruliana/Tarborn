@@ -434,7 +434,7 @@ fn draw(
         );
     }
 
-    for door in game.exit.iter().flat_map(|exit| &exit.doors) {
+    for door in game.exit.iter().filter_map(|exit| exit.door.as_ref()) {
         draw_exit(
             &mut gizmos,
             door,

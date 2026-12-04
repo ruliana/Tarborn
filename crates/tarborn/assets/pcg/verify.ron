@@ -1,9 +1,6 @@
 // How the bots verify a chunk: from its start to its exit, both bots.
 // Units are metres; times are ticks at 120 Hz unless they say seconds.
 (
-    // The exit counts as reached once Tar's centre is this deep inside the
-    // opening.
-    exit_depth: 1.5,
     // Share of enemy variations the no-chain bot's route must hold on.
     pass_target: 0.75,
 )

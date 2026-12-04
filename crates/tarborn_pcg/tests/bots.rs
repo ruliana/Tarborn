@@ -4,7 +4,7 @@
 use tarborn_pcg::bots::{Bot, BotParams};
 use tarborn_pcg::planner::{PlannerParams, met_enemy};
 use tarborn_pcg::tape::play_until;
-use tarborn_pcg::verify::{Verifier, exit_goal};
+use tarborn_pcg::verify::Verifier;
 use tarborn_sim::Event;
 
 mod common;
@@ -15,7 +15,9 @@ fn proves(id: &str) {
     let chunk = room(id);
     let v = Verifier::standard();
     let verdict = v.verify(&chunk);
-    let goal = exit_goal(&chunk, v.params.exit_depth).expect("a proving room has an exit");
+    let goal = chunk
+        .exit_goal(&v.chunk)
+        .expect("a proving room has an exit");
 
     let safe = &verdict.safe;
     assert!(

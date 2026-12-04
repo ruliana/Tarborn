@@ -15,6 +15,10 @@ on:
       - crates/tarborn/Cargo.toml
       - .github/workflows/web.yml
   workflow_dispatch:
+    inputs:
+      rebuild_run:
+        description: Run id whose site-rebuild artifact to publish (set by pushes to rebuild)
+        required: false
 
 # Auto-merge starts this with workflow_dispatch after each merge. When merges
 # land close together, only the newest main build carries on to deploy.
@@ -65,8 +69,21 @@ jobs:
           path: dist
           retention-days: 90
 
+  # The github-pages environment only accepts main, so a push to rebuild asks
+  # main's run of this workflow to publish (it picks up this run's site).
+  publish-rebuild:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/rebuild'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run web.yml --repo "$GITHUB_REPOSITORY" --ref main -f rebuild_run=${{ github.run_id }}
+
   deploy:
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/rebuild'
+    if: github.ref == 'refs/heads/main'
     needs: build
     continue-on-error: true
     runs-on: ubuntu-latest
@@ -89,8 +106,9 @@ jobs:
       # has none yet, that half is simply left out.
       - name: Fetch the other branch's site
         run: |
-          other=$([ "$GITHUB_REF_NAME" = main ] && echo rebuild || echo main)
-          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow web.yml --branch "$other" \
+          other=rebuild
+          run='${{ inputs.rebuild_run }}'
+          [ -n "$run" ] || run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow web.yml --branch "$other" \
             --status success --limit 10 --json databaseId,event --jq '[.[] | select(.event != "pull_request")][0].databaseId // empty')
           mkdir other
           if [ -n "$run" ]; then
@@ -99,13 +117,8 @@ jobs:
       - name: Assemble the site
         run: |
           mkdir site
-          if [ "$GITHUB_REF_NAME" = main ]; then
-            cp -r mine/. site/
-            [ -f other/index.html ] && mkdir site/rebuild && cp -r other/. site/rebuild/ || true
-          else
-            mkdir site/rebuild && cp -r mine/. site/rebuild/
-            [ -f other/index.html ] && cp -r other/. site/ || true
-          fi
+          cp -r mine/. site/
+          if [ -f other/index.html ]; then mkdir site/rebuild && cp -r other/. site/rebuild/; fi
           find site -maxdepth 2 | head -20
       - uses: actions/upload-pages-artifact@v3
         with:

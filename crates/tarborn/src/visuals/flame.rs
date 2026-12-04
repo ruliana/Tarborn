@@ -1,11 +1,12 @@
 //! The flame: what the Fuel meter looks like. Pure maths; `mod.rs` draws it.
 //!
 //! Tar's body stays black and its size never depends on Fuel. The level only
-//! sets how hot the cracks burn, how strong the glow is and how tall the
-//! tongues of flame are.
+//! sets how hot the cracks burn, how strong the glow is and how many embers
+//! (and how big) the fire sheds; see `embers.rs`.
 
 use serde::Deserialize;
 
+use super::embers::EmberTuning;
 use super::tuning::Rgb;
 
 /// `flame` in `visuals.ron`. Pairs are (empty, full).
@@ -15,11 +16,11 @@ pub struct FlameTuning {
     pub curve: f32,
     pub glow: (f32, f32),
     pub crack: (f32, f32),
-    /// Height of the tallest tongue, px.
-    pub tongue: (f32, f32),
-    pub tongues: usize,
-    pub flicker_hz: f32,
-    pub flicker: f32,
+    /// Embers born per second.
+    pub rate: (f32, f32),
+    /// Mean ember radius, px.
+    pub size: (f32, f32),
+    pub embers: EmberTuning,
     pub ember: Rgb,
     pub hot: Rgb,
     /// Crack pattern cell size and line width, px.
@@ -37,8 +38,10 @@ pub struct FlameLook {
     pub glow: f32,
     /// How bright the cracks burn, 0..1.
     pub crack: f32,
-    /// Height of the tallest tongue, px.
-    pub tongue: f32,
+    /// Embers born per second.
+    pub rate: f32,
+    /// Mean ember radius, px.
+    pub size: f32,
 }
 
 /// The look at a Fuel `level` (0 empty, 1 full; values outside are clamped).
@@ -48,7 +51,8 @@ pub fn flame_look(level: f32, tuning: &FlameTuning) -> FlameLook {
     FlameLook {
         glow: between(tuning.glow),
         crack: between(tuning.crack),
-        tongue: between(tuning.tongue),
+        rate: between(tuning.rate),
+        size: between(tuning.size),
     }
 }
 
@@ -72,7 +76,8 @@ mod tests {
         for pair in looks.windows(2) {
             assert!(pair[1].glow >= pair[0].glow, "glow fell: {pair:?}");
             assert!(pair[1].crack >= pair[0].crack, "crack fell: {pair:?}");
-            assert!(pair[1].tongue >= pair[0].tongue, "tongue fell: {pair:?}");
+            assert!(pair[1].rate >= pair[0].rate, "rate fell: {pair:?}");
+            assert!(pair[1].size >= pair[0].size, "size fell: {pair:?}");
         }
     }
 
@@ -82,7 +87,7 @@ mod tests {
         let (empty, full) = (flame_look(0.0, &t), flame_look(1.0, &t));
         assert!(full.glow > empty.glow);
         assert!(full.crack > empty.crack);
-        assert!(full.tongue > empty.tongue);
+        assert!(full.rate > empty.rate);
     }
 
     #[test]
@@ -91,10 +96,10 @@ mod tests {
         let (empty, full) = (flame_look(0.0, &t), flame_look(1.0, &t));
         assert_eq!(empty.glow, t.glow.0);
         assert_eq!(empty.crack, t.crack.0);
-        assert_eq!(empty.tongue, t.tongue.0);
+        assert_eq!(empty.rate, t.rate.0);
         assert_eq!(full.glow, t.glow.1);
         assert_eq!(full.crack, t.crack.1);
-        assert_eq!(full.tongue, t.tongue.1);
+        assert_eq!(full.rate, t.rate.1);
         assert_eq!(flame_look(-3.0, &t), empty);
         assert_eq!(flame_look(7.0, &t), full);
     }
@@ -106,7 +111,7 @@ mod tests {
         let straight = flame_look(0.5, &t);
         t.curve = 3.0;
         let bent = flame_look(0.5, &t);
-        assert!(bent.tongue < straight.tongue);
+        assert!(bent.rate < straight.rate);
     }
 
     #[test]
@@ -116,7 +121,7 @@ mod tests {
             let look = flame_look(l, &t);
             assert!((0.0..=1.0).contains(&look.glow), "{look:?}");
             assert!((0.0..=1.0).contains(&look.crack), "{look:?}");
-            assert!(look.tongue >= 0.0, "{look:?}");
+            assert!(look.rate >= 0.0 && look.size >= 0.0, "{look:?}");
         }
     }
 }

@@ -10,6 +10,7 @@ use tarborn_sim::sim::Sim;
 
 use super::burn::{BurnTuning, prop_look};
 use super::critters::{CritterTuning, critter_look};
+use super::embers::Embers;
 use super::face::{Eye, draw_eye};
 use super::feedback::{ChainFeedback, ChainTuning, ring_radius};
 use super::fill::Fill;
@@ -83,46 +84,16 @@ pub fn halo(fill: &mut Fill, outline: &[Vec2], look: FlameLook, t: &FlameTuning)
     );
 }
 
-/// Tongues of flame rising from the top of Tar's outline.
-pub fn flame(fill: &mut Fill, outline: &[Vec2], look: FlameLook, t: &FlameTuning, time: f32) {
-    if outline.len() < 3 {
-        return;
-    }
-    let (lo, hi) = bounds(outline);
-    let radius = (hi - lo).min_element() * 0.5;
-    let ember = srgb(t.ember);
-    let n = t.tongues.max(1);
-    let width = (hi.x - lo.x) / n as f32 * 2.0;
-    for k in 0..n {
-        let across = if n == 1 {
-            0.5
-        } else {
-            k as f32 / (n - 1) as f32
-        };
-        let x = lo.x + (hi.x - lo.x) * (0.15 + 0.7 * across);
-        // The body's top at this x: the highest outline point near it.
-        let top = outline
-            .iter()
-            .filter(|p| (p.x - x).abs() <= (hi.x - lo.x) / n as f32)
-            .map(|p| p.y)
-            .fold(f32::MIN, f32::max);
-        if top == f32::MIN {
-            continue;
-        }
-        // The middle tongues are the tallest; each sways on its own phase.
-        let centre_weight = 1.0 - (across - 0.5).abs() * 1.2;
-        let phase = time * t.flicker_hz * std::f32::consts::TAU + k as f32 * 2.1;
-        let height = look.tongue * centre_weight * (1.0 + t.flicker * phase.sin());
-        // Sink the base a little into the body so it never floats.
-        tongue(
-            fill,
-            Vec2::new(x, top - radius * 0.12),
-            width,
-            height.max(0.0),
-            (phase * 0.7).sin(),
-            ember.with_alpha(0.85 * look.glow.max(0.3)),
-            srgb(t.hot).with_alpha(0.9),
-        );
+/// The fire: one soft round particle per ember, hot at birth, cooling to ember
+/// and fading.
+pub fn embers(fill: &mut Fill, embers: &Embers, t: &FlameTuning) {
+    let e = &t.embers;
+    let (ember, hot) = (srgb(t.ember), srgb(t.hot));
+    for p in embers.particles() {
+        let k = (p.age / p.life).clamp(0.0, 1.0);
+        let cool = ((k - e.hot_share) / (1.0 - e.hot_share).max(f32::EPSILON)).clamp(0.0, 1.0);
+        let color = hot.mix(&ember, cool).with_alpha(e.alpha * (1.0 - k));
+        fill.circle(p.pos, p.size * (1.0 - e.shrink * k), 8, color);
     }
 }
 
